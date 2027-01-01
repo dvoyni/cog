@@ -254,12 +254,12 @@ static void render_asking(void *, cog_gfx_texture target) {
     const cog_gfx_targets forward = {{screen}, COG_GFX_FORMAT_DEPTH32F, 1}, no_depth = {{screen}, 0, 1},
                           half = {{COG_GFX_FORMAT_RGBA16F}, COG_GFX_FORMAT_DEPTH32F, 1};
     const scene_flag_names no_flags = {};
-    asked.got[0] = scene_material_pipeline(asked.first, "color", quad, false, no_flags, &forward, "test").pipeline;
-    asked.got[1] = scene_material_pipeline(asked.first, "color", quad, false, no_flags, &no_depth, "test").pipeline;
-    asked.got[2] = scene_material_pipeline(asked.first, "color", quad, false, no_flags, &half, "test").pipeline;
-    asked.got[3] = scene_material_pipeline(asked.first, "other", quad, false, no_flags, &forward, "test").pipeline;
-    asked.got[4] = scene_material_pipeline(asked.first, "color", mesh, false, no_flags, &forward, "test").pipeline;
-    asked.got[5] = scene_material_pipeline(asked.second, "color", quad, false, no_flags, &forward, "test").pipeline;
+    asked.got[0] = scene_material_pipeline(asked.first, "color", quad, false, false, no_flags, &forward, "test").pipeline;
+    asked.got[1] = scene_material_pipeline(asked.first, "color", quad, false, false, no_flags, &no_depth, "test").pipeline;
+    asked.got[2] = scene_material_pipeline(asked.first, "color", quad, false, false, no_flags, &half, "test").pipeline;
+    asked.got[3] = scene_material_pipeline(asked.first, "other", quad, false, false, no_flags, &forward, "test").pipeline;
+    asked.got[4] = scene_material_pipeline(asked.first, "color", mesh, false, false, no_flags, &forward, "test").pipeline;
+    asked.got[5] = scene_material_pipeline(asked.second, "color", quad, false, false, no_flags, &forward, "test").pipeline;
 }
 
 // A shader's source, given by "late/*.shader" once a held read lands.

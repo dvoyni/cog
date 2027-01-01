@@ -6,10 +6,12 @@
 // draws as if white. It samples the texture only under HAS_BASE_COLOR_TEXTURE, the variants for the materials that set
 // it, where HAS_UV is there too. Under HAS_ALPHA_CUTOFF, the variants for the materials that have one, it discards what
 // is below the alpha whose bits ALPHA_CUTOFF_BITS holds. Under FACE_CAMERA, a material's feature, a card, a flat mesh
-// with normals, read at 1 under HAS_NORMAL for that alone, turns to the camera by cog:wgsl/face_camera. Group 1 is
-// declared the same in every variant, so they share its layout and a material's bindings.
+// with normals, read at 1 under HAS_NORMAL for that alone, turns to the camera by cog:wgsl/face_camera. Under IS_FADING,
+// the variant for the two levels of what fades from one into the other, it drops the other's pixels by cog:wgsl/fade.
+// Group 1 is declared the same in every variant, so they share its layout and a material's bindings.
 
 #include cog:wgsl/face_camera
+#include cog:wgsl/fade
 #include cog:wgsl/scene
 #include cog:wgsl/morph
 #include cog:wgsl/skin
@@ -51,6 +53,9 @@ struct Fragment {
     @builtin(position) position: vec4f,
     @location(0) uv: vec2f,
     @location(1) color: vec4f,
+//#if IS_FADING
+    @location(2) @interpolate(flat) instance: u32,
+//#endif
 }
 
 // Where in stands in the world, after what its morph targets do, then its joints and its entity's world transform,
@@ -81,6 +86,9 @@ fn place_vertex(in: Vertex, instance: u32, vertex: u32) -> vec4f {
     out.color = in.color;
 //#endif
     out.color *= cog_tint_get(in.instance);
+//#if IS_FADING
+    out.instance = in.instance;
+//#endif
     return out;
 }
 
@@ -91,6 +99,9 @@ fn place_vertex(in: Vertex, instance: u32, vertex: u32) -> vec4f {
 //#endif
 //#if HAS_ALPHA_CUTOFF
     if color.a < bitcast<f32>(ALPHA_CUTOFF_BITS) { discard; }
+//#endif
+//#if IS_FADING
+    cog_fade(in.instance, in.position.xy);
 //#endif
     return color;
 }

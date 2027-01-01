@@ -10,10 +10,12 @@
 // where HAS_UV is there too, and under HAS_NORMAL_TEXTURE where HAS_NORMAL and HAS_TANGENT are. A back face, drawn
 // where the material culls none, is shaded by its own side. Under HAS_ALPHA_CUTOFF, the variants for the materials that
 // have one, it discards what is below the alpha whose bits ALPHA_CUTOFF_BITS holds. Under FACE_CAMERA, a material's
-// feature, a card, a flat mesh with normals, turns to the camera by cog:wgsl/face_camera. Group 1 is declared the same
-// in every variant, so they share its layout and a material's bindings.
+// feature, a card, a flat mesh with normals, turns to the camera by cog:wgsl/face_camera. Under IS_FADING,
+// the variant for the two levels of what fades from one into the other, it drops the other's pixels by cog:wgsl/fade.
+// Group 1 is declared the same in every variant, so they share its layout and a material's bindings.
 
 #include cog:wgsl/face_camera
+#include cog:wgsl/fade
 #include cog:wgsl/lighting
 #include cog:wgsl/material
 #include cog:wgsl/morph
@@ -63,6 +65,9 @@ struct Fragment {
     @location(3) tangent: vec4f,
     @location(4) color: vec4f,
     @location(5) @interpolate(flat) layers: u32,
+//#if IS_FADING
+    @location(6) @interpolate(flat) instance: u32,
+//#endif
 }
 
 // Where in stands: its shape after what its morph targets do, and the matrix that places it in the world, its entity's
@@ -117,6 +122,9 @@ fn place_vertex(in: Vertex, instance: u32, vertex: u32) -> PlacedVertex {
     out.color = in.color;
 //#endif
     out.color *= cog_tint_get(in.instance);
+//#if IS_FADING
+    out.instance = in.instance;
+//#endif
     return out;
 }
 
@@ -160,6 +168,9 @@ fn read_0_as_1(value: f32) -> f32 {
 //#endif
 //#if HAS_NORMAL
     if !front_facing { normal = -normal; }
+//#endif
+//#if IS_FADING
+    cog_fade(in.instance, in.position.xy);
 //#endif
     let surface = CogSurface(in.world_position, normal, base_color.rgb, metallic, roughness, occlusion);
     return vec4f(cog_lighting(surface, in.layers) + emissive, base_color.a);

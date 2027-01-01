@@ -1,9 +1,9 @@
 // Which level of detail each view draws (api.md, scene; architecture.md, Scene, Levels of detail), read by a plugin of
 // the test's own from what a view tells its subscribers, in children on headless: by size, with each level's given or
 // worked out, by each of two cameras, at a box's nearest point, and while a level is not ready; with which material;
-// what stands under its smallest size, and is not drawn; which keeps what at a border, where levels switch at once, in
-// each camera's picture, whatever the order of its passes; and by pixels, a simpler level mirrored, clipped, tinted and
-// ordered as its entity is.
+// what stands under its smallest size, and is not drawn; which two while one fades into the next, in a row each; which
+// keeps what at a border, where levels switch at once, as in all the others here, in each camera's picture, whatever
+// the order of its passes; and by pixels, a simpler level mirrored, clipped, tinted and ordered as its entity is.
 
 #include "cog.h"
 #include "metrics.h"
@@ -85,12 +85,14 @@ static cog_entity make_listed(cog_mesh_lods list, cog_vec3 position, cog_vec3 sc
                        (const void *const[]){&transform, &list}, 2);
 }
 
+// Runs body where levels switch at once, until it says otherwise.
 static void run_choosing(cog_test_fn body) {
     test_register_headless();
     cog_core_metrics_register();
     cog_hook_subscribe(COG_SCENE_DRAW_HOOK, keep_rows, nullptr);
     test_get_apis();
     platform_api->on_render(render_views, nullptr);
+    scene_api->set_detail_fade(0);
     run_offscreen(body);
 }
 
@@ -313,6 +315,95 @@ TEST(a_level_is_drawn_with_the_material_at_its_place_or_the_last_once_both_are_r
     struct test_child child;
     SPAWN(chooses_materials, &child);
     check_child(&child);
+}
+
+// ---- while one fades into the next
+
+// Checks that view draws entity in two rows, one after the other, by first and then by second, or for 0 by first alone.
+static void check_fading(uint32_t view, cog_entity entity, cog_mesh first, cog_mesh second) {
+    const struct told_row *row = find_row(view, entity), *end = &rows[view][row_counts[view]];
+    CHECK_EQ_UINT(first.id, row ? row->mesh.id : 0);
+    if (!row) return;
+    const bool has_second = row + 1 < end && same_entity(row[1].entity, entity);
+    CHECK_EQ_UINT(second.id, has_second ? row[1].mesh.id : 0);
+    uint32_t count = 0;
+    for (const struct told_row *at = rows[view]; at < end; at++) count += same_entity(at->entity, entity);
+    CHECK_EQ_UINT(1 + has_second, count);
+}
+
+static void fading_between(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    const cog_mesh full = make_mesh(1, false), one = make_mesh(1, false), two = make_mesh(1, false),
+                   last = make_mesh(1, false), none = {}, late = {core_api->new_resource_id().id};
+    const cog_mesh_lods list = make_list((cog_mesh_lod[]){{full}, {one, 50}, {two, 45}, {none, 20}, {last, 10}}, 5),
+                        unsorted = make_list((cog_mesh_lod[]){{full}, {one, 20}, {two, 50}}, 3),
+                        loading = make_list((cog_mesh_lod[]){{full}, {late, 50}, {two, 30}}, 3);
+    // A metre is a pixel, and a mesh 10 metres across.
+    const struct {
+        cog_mesh_lods list;
+        float size;
+        cog_mesh first, second;
+    } cases[] = {
+        {list, 5, full, none},
+        {list, 4.95f, full, one},
+        {list, 4.51f, full, one}, // a zone ends where the next begins
+        {list, 4.49f, one, two},
+        {list, 3.61f, one, two},
+        {list, 3.59f, two, none},
+        {list, .95f, last, none}, // with nothing beside it
+        {unsorted, 4.95f, full, two},
+        {unsorted, 4.01f, full, two},
+        {unsorted, 1.9f, two, none},
+        {loading, 4.5f, full, none}, // full stands in for late
+        {loading, 2.7f, full, two},
+    };
+    constexpr uint32_t case_count = sizeof cases / sizeof *cases;
+    cog_entity entities[case_count];
+    for (uint32_t i = 0; i < case_count; i++) {
+        const float size = cases[i].size;
+        entities[i] = make_listed(cases[i].list, (cog_vec3){}, (cog_vec3){size, size, size});
+    }
+    const cog_material bark = make_unlit_into(core_api->new_resource_id()),
+                       picture = make_unlit_into(core_api->new_resource_id());
+    const cog_material_lods materials =
+        scene_api->material_lods_create(core_api->new_resource_id(), (cog_material[]){bark, picture}, 2);
+    put(scene_world, entities[1], scene_api->material_lods_component(), &materials);
+    scene_api->set_detail_fade(.2f);
+    CHECK(step_until_mesh_ready(last) && settle_shader(gfx_api->shader_get("cog:shaders/unlit")));
+    // From a level kept while everything was as large, and after everything was smaller, all the same.
+    for (int i = 0; i < 2; i++) {
+        CHECK(platform_api->test_step());
+        for (uint32_t n = 0; n < case_count; n++) check_fading(0, entities[n], cases[n].first, cases[n].second);
+        check_drawn_with(0, entities[1], full, bark);
+        CHECK_EQ_UINT(picture.id, find_row(0, entities[1])[1].material.id);
+        CHECK_EQ_FLOAT(case_count, find_metric("cog.scene.drawn").value, 0);
+        scene_api->set_detail(.5f);
+        CHECK(platform_api->test_step());
+        scene_api->set_detail(1);
+    }
+
+    const float refused[] = {-.1f, 1, NAN};
+    for (int i = 0; i < 3; i++) scene_api->set_detail_fade(refused[i]);
+    CHECK_EQ_STR("scene_api->set_detail_fade: part is nan, not a number from 0 to below 1", core_api->get_last_error());
+    scene_api->set_detail_fade(.1f);
+    CHECK(platform_api->test_step());
+    check_fading(0, entities[4], two, none);
+    check_fading(0, entities[7], full, two);
+    check_fading(0, entities[8], two, none);
+}
+
+BODY(fading_between)
+
+TEST_CHILD(fades_between) {
+    run_choosing(body_fading_between);
+}
+
+TEST(an_entity_has_a_row_for_each_of_two_levels_from_ones_size_to_a_fifth_less_or_to_the_next_ones) {
+    struct test_child child;
+    SPAWN(fades_between, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK(strstr(child.output, "set_detail_fade: part is -0.1"));
+    CHECK(!strstr(child.output, "level_tests.c"));
 }
 
 // ---- what is too small

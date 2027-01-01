@@ -39,13 +39,14 @@
 #include <stdio.h>
 #include <string.h>
 
-// A pipeline made for a pass, a mesh layout and its flag, mirrored or not, the formats of a pass's targets, the count of
-// textures its material set and the flags given with an entity's drawing.
+// A pipeline made for a pass, a mesh layout and its flag, mirrored or not, fading or not, the formats of a pass's
+// targets, the count of textures its material set and the flags given with an entity's drawing.
 typedef struct variant {
     char *pass;
     cog_mesh_layout layout;
     const char *mesh_flag; // NULL too where the shader does not test it, so that it makes no pipeline more
     bool mirrored;
+    bool is_fading; // false too where the shader does not test it, as for mesh_flag
     cog_gfx_targets targets;
     uint32_t texture_count;
     scene_flag_names given; // its own copy
@@ -817,8 +818,8 @@ static bool has_same_flags(scene_flag_names a, scene_flag_names b) {
 }
 
 scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
-                                            bool mirrored, scene_flag_names given, const cog_gfx_targets *targets,
-                                            const char *call) {
+                                            bool mirrored, bool is_fading, scene_flag_names given,
+                                            const cog_gfx_targets *targets, const char *call) {
     const cog_core_api *core = core_api;
     cog_resource_state state;
     struct material *m = core->resource_object(material.id, &material_type, call, &state, nullptr);
@@ -826,12 +827,14 @@ scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *p
     take_waiting(m);
     // Those made before a device loss went with it.
     if (gfx_api->lost_since(&m->losses)) drop_pipelines(m);
-    const char *mesh_flag =
-        mesh->flag && scene_flag_is_tested(gfx_api->shader_reflection(m->desc.shader), mesh->flag) ? mesh->flag : nullptr;
+    const cog_wgsl_reflection *reflection = gfx_api->shader_reflection(m->desc.shader);
+    const char *mesh_flag = mesh->flag && scene_flag_is_tested(reflection, mesh->flag) ? mesh->flag : nullptr;
+    is_fading = is_fading && scene_flag_is_tested(reflection, scene_fading_flag);
     for (uint32_t i = 0; i < m->count; i++) {
         const variant *v = &m->variants[i];
-        if (v->mirrored == mirrored && v->mesh_flag == mesh_flag && v->texture_count == m->texture_count &&
-            !memcmp(&v->targets, targets, sizeof v->targets) && strcmp(v->pass, pass) == 0 &&
+        if (v->mirrored == mirrored && v->is_fading == is_fading && v->mesh_flag == mesh_flag &&
+            v->texture_count == m->texture_count && !memcmp(&v->targets, targets, sizeof v->targets) &&
+            strcmp(v->pass, pass) == 0 &&
             !memcmp(&v->layout, &mesh->layout, sizeof v->layout) && has_same_flags(v->given, given))
             return v->drawn_with;
     }
@@ -845,6 +848,7 @@ scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *p
                                                                   .feature_count = m->desc.feature_count,
                                                                   .given = given,
                                                                   .mesh_flag = mesh_flag,
+                                                                  .is_fading = is_fading,
                                                               });
     if (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING) return (scene_mesh_pipeline){};
     if (m->count == m->capacity) {
@@ -859,6 +863,7 @@ scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *p
         .layout = mesh->layout,
         .mesh_flag = mesh_flag,
         .mirrored = mirrored,
+        .is_fading = is_fading,
         .targets = *targets,
         .texture_count = m->texture_count,
         .given = given,

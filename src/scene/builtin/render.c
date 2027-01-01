@@ -23,18 +23,19 @@
 // The first draw of a view in a frame lays it out, and later draws of that view, such as a second pipeline's, reuse it:
 // the entities in its layers whose world bounds reach its frustum and that do not stand under their smallest size in it,
 // the rest culled, many culled on several threads at once, each that has levels of detail by the one for how large it
-// stands in the view, by a margin the one its camera chose in the last frame (levels.c), ordered opaque first, front to
-// back, then the others by cog_draw_order, then back to front, those at one order and depth in tree order. Each has a
-// number that says so, and they are ordered by its bytes, comparing none, neighbours of one number and look as one, or
-// left where tree order is already that, as in a 2D scene at one depth. They are batched into instanced draws of
-// entities sharing a mesh, a material and the atlases they draw from, mirrored ones apart. Opaque entities batch
-// whatever their order; the others only in runs, so their order holds. The layout is group 0's one buffer for the view,
-// kept until the next prepare, since WebGPU applies a frame's buffer writes before its draws: the view with the scene's
-// time and ambient light, the lights the view sees, then the indices, each instance's slot in the mirror, one draw's
-// after another's, bound once for the view: a draw reads its own from its first instance, so a view of many draws makes
-// no bind group for each. Each draw binds the mirror's buffer of its material's instance component where that changes,
-// beside the mirror's other columns, its material's group 1 where the material changes, and its atlas in group 3 where
-// the atlas changes.
+// stands in the view, and where that one is still coming by the one before too, each with its share of the pixels, or
+// where levels switch at once by a margin the one its camera chose in the last frame (levels.c), ordered opaque first,
+// front to back, then the others by cog_draw_order, then back to front, those at one order and depth in tree order.
+// Each has a number that says so, and they are ordered by its bytes, comparing none, neighbours of one number and look
+// as one, or left where tree order is already that, as in a 2D scene at one depth. They are batched into instanced
+// draws of entities sharing a mesh, a material and the atlases they draw from, mirrored ones and the levels of those
+// that fade apart. Opaque entities batch whatever their order; the others only in runs, so their order holds. The
+// layout is group 0's one buffer for the view, kept until the next prepare, since WebGPU applies a frame's buffer
+// writes before its draws: the view with the scene's time and ambient light, the lights the view sees, then the
+// indices, each instance's slot in the mirror and its share, one draw's after another's, bound once for the view: a
+// draw reads its own from its first instance, so a view of many draws makes no bind group for each. Each draw binds the
+// mirror's buffer of its material's instance component where that changes, beside the mirror's other columns, its
+// material's group 1 where the material changes, and its atlas in group 3 where the atlas changes.
 //
 // Once a view is culled COG_SCENE_DRAW_HOOK's subscribers, where there are any, are told what it draws and may give
 // those entities joints' matrices and moved vertices, kept for the views laid out after it until the next prepare, in
@@ -129,6 +130,13 @@ static bool is_sprite_or_text(const look *p) {
     return p->atlas.texture.id;
 }
 
+// Set in a look's place among the render's for a level of what fades, which draws apart from the look's others, by a
+// variant of its own.
+constexpr uint32_t fading_look = 1u << 31;
+
+// An opaque node's key is its look's place above this bit, which one that fades has set, and its depth below.
+constexpr uint64_t fading_key = 1ull << 32;
+
 // An entity a prepare kept, at its slot in the mirror: its look, among the prepare's, its full mesh's where it has a
 // list of levels, and its world bounds. Small, as every frame writes and reads one for each. One not kept has no
 // entity.
@@ -138,7 +146,8 @@ typedef struct prepared {
     uint32_t look;
     int32_t draw_order; // its cog_draw_order's, 0 without one
     uint32_t levels : 31; // those of its list of levels, by their place among the prepare's plus 1, 0 for none
-    uint32_t is_level_kept : 1; // for the next frame: it has a list, or a smallest size that was set
+    uint32_t is_level_kept : 1; // for the next frame: where levels switch at once, one that has a list, or a
+                                // smallest size that was set
     float size_squared; // the diagonal of its full mesh's own box times its largest scale in the world, squared
     float over_smallest_squared; // find_over_smallest_squared's
     cog_box bounds;
@@ -160,6 +169,7 @@ typedef struct view {
 typedef struct batch {
     uint32_t first, count;
     uint32_t look; // its first entity's
+    bool is_fading; // its instances are levels of entities that fade
     uint32_t depth; // depth_key's
     uint32_t tree;
 } batch;
@@ -178,23 +188,26 @@ constexpr cog_gfx_format depth_format = COG_GFX_FORMAT_DEPTH32F;
 
 // How a view being laid out sees a node: not at all, being of another layer, at a level with no mesh or drawn no times;
 // outside its frustum or under its smallest size; within it with no mesh, which only a subscriber has drawn; or drawn.
-typedef enum node_visibility : uint32_t { UNSEEN, CULLED, UNMESHED, OPAQUE, BLENDED } node_visibility;
+typedef enum node_visibility : uint8_t { UNSEEN, CULLED, UNMESHED, OPAQUE, BLENDED } node_visibility;
 
-// A node as such a view sees it: the key it sorts by, as an entry's, and its look, both for one drawn alone.
+// A node as such a view sees it: the key it sorts by, as an entry's, and its look, both for one drawn alone. One that
+// fades from a level into the next has a share, and a second, its fuller level in the first.
 typedef struct seen_node {
     uint64_t key;
     uint32_t look;
     node_visibility visibility;
+    uint8_t share; // of a level that fades, as the top 8 bits of its instance's index have it, 0 for any other
 } seen_node;
 
 // Nodes of one key and look in a view's layout, neighbours in the tree's order, as they sort, by key alone: opaque
 // ones, by look, so those batching together are neighbours, then front to back; the others, by draw order, then back to
 // front. Those of one key keep the order they were listed in, the tree's, so neighbours of one key stay together and
-// sort as one: a layer of tiles, or an emitter's particles.
+// sort as one: a layer of tiles, or an emitter's particles. A level of one that fades is an entry of its own.
 typedef struct entry {
     uint64_t key;
-    uint32_t first; // the first of its nodes, by its place among the prepared nodes in tree order
-    uint32_t look;
+    uint32_t first; // the first of its nodes, by its place among the prepared nodes in tree order, its share above it
+                    // as an index has it
+    uint32_t look;  // with fading_look for a level of one that fades
 } entry;
 
 // A view's draws in a frame, as its first draw laid them out, and their buffer: 0 with nothing to draw.
@@ -202,29 +215,30 @@ typedef struct layout {
     view v;
     cog_gfx_buffer buffer;
     uint32_t lights;
-    // The slots of the entities drawn, one for each instance, draw by draw.
+    // The slots of the entities drawn, one for each instance, draw by draw, each with its share in its top 8 bits.
     uint32_t *order;
     uint32_t order_count, order_capacity;
-    // Room for every prepared entity in each: the slots of those culled, and the draws.
+    // Room for every prepared entity, and every second of one, in each: the slots of those culled, and the draws.
     uint32_t *culled;
     batch *batches;
     uint32_t culled_count, batch_count, capacity;
-    uint32_t repeated_count; // of its order, beyond one for each entity
+    uint32_t second_count;   // the entities that fade from a level into the next
+    uint32_t repeated_count; // of its order, by number, beyond one for each entity
     // Whether an entity it draws was given joints' matrices or moved vertices, and whether one is drawn by number:
     // where either, a number for each instance, leading to what it was given or its own, follows its order.
     bool has_moved, has_numbers;
 } layout;
 
-// What a view shows, as COG_SCENE_DRAW_HOOK's subscribers are told of it, with room for every prepared entity: each
-// entity, what it draws, its place among the prepared nodes in tree order, and where its joints' matrices and its moved
-// vertices begin.
+// What a view shows, as COG_SCENE_DRAW_HOOK's subscribers are told of it, a row for each entity, and two for one that
+// fades, one after the other: the entity, what the row draws, its place among the prepared nodes in tree order, and
+// where its joints' matrices and its moved vertices begin.
 typedef struct told_view {
     cog_entity *entities;
     cog_mesh *meshes;
     cog_material *materials;
     uint32_t *nodes;
     uint32_t *first_joints, *first_vertices; // in one block at first_joints
-    uint32_t count;
+    uint32_t count, capacity;
 } told_view;
 
 struct scene_render {
@@ -240,11 +254,13 @@ struct scene_render {
     prepared *nodes;
     uint32_t *ordered; // the count slots kept, in tree order
     uint32_t count, capacity;
-    // Room for every prepared entity in each, for a layout to order its opaque and its blended ones in: kept, since an
-    // arena would take memory this large from the system again every frame.
+    // Room for all that a layout draws in each, to order its opaque and its blended ones in: kept, since an arena would
+    // take memory this large from the system again every frame.
     entry *opaque, *blended, *spare;
-    uint32_t *run_counts;  // a layout's entries' nodes, each at its entry's first
-    seen_node *seen_nodes; // the nodes as a layout's view sees them, in tree order
+    uint32_t entry_capacity;
+    uint32_t *run_counts;    // a layout's entries' nodes, each at its entry's first, but for those of a level that fades
+    seen_node *seen_nodes;   // the nodes as a layout's view sees them, in tree order
+    seen_node *second_nodes; // the second of each that has one, at the same place
     look *looks;
     uint32_t look_count, look_capacity;
     // A table over the looks a gather found, kept for the next frame's: each one's place plus 1, 0 for none, where its
@@ -321,6 +337,7 @@ void scene_render_free(scene_render *r) {
     core->free(r->spare);
     core->free(r->run_counts);
     core->free(r->seen_nodes);
+    core->free(r->second_nodes);
     core->free(r->looks);
     core->free(r->look_table);
     core->free(r->levels);
@@ -443,6 +460,7 @@ typedef struct gathering {
     const uint32_t *starts;
     cog_material unnamed; // what an entity with a mesh and no material draws
     float smallest_size;  // of an entity with none of its own
+    float fade;           // the part of a level's size that it takes to come, 0 where levels switch at once
     const char *call;
     cog_mutex looks; // guards render's looks
 } gathering;
@@ -569,7 +587,7 @@ static uint32_t find_levels(const gathering *g, found_looks *found, uint32_t pla
         const uint32_t triangles = (drawn->index_count ? drawn->index_count : drawn->vertex_count) / 3;
         scene_level *level = &levels.items[i];
         pixels = scene_find_level_pixels(lod->pixels, pixels, triangles);
-        *level = (scene_level){pixels * pixels, scene_no_look};
+        *level = (scene_level){.pixels_squared = pixels * pixels, .look = scene_no_look};
         if (!lod->mesh.id) continue;
         wanted.mesh = lod->mesh;
         if (materials) wanted.material = materials->items[i].id ? materials->items[i] : g->unnamed;
@@ -577,6 +595,7 @@ static uint32_t find_levels(const gathering *g, found_looks *found, uint32_t pla
         if (level->look == scene_no_look) level->look = levels.items[i - 1].look;
         else drawn = r->looks[level->look].drawn;
     }
+    scene_find_level_fades(&levels, g->fade);
     r->levels = scene_make_room(r->levels, &r->levels_capacity, r->levels_count + 1, sizeof *r->levels);
     r->levels[r->levels_count++] = levels;
     return r->looks[place].first_levels = r->levels_count;
@@ -690,7 +709,7 @@ static inline bool keep(gathering *g, const kept_from *c, uint32_t row, prepared
         .layers = own->layers,
         .look = shown->place,
         .levels = shown->levels,
-        .is_level_kept = shown->levels || (c->is_smallest_set && smallest > 0),
+        .is_level_kept = !g->fade && (shown->levels || (c->is_smallest_set && smallest > 0)),
         .size_squared = shown->diagonal_squared * scale_squared,
         .over_smallest_squared = find_over_smallest_squared(smallest, diagonal_squared, scale_squared),
         .draw_order = c->draw_orders ? c->draw_orders[row].order : 0,
@@ -799,7 +818,7 @@ static void gather(scene_render *r, scene_tree *tree, const char *call) {
     scene_tree_settle(tree, world);
     uint32_t tree_count = number_tree(r, world, tree);
     gathering g = {.render = r, .unnamed = default_material(), .smallest_size = scene_get_smallest_size(),
-                   .call = call};
+                   .fade = scene_get_detail_fade(), .call = call};
     uint32_t count, slots = 0;
     g.chunks = scene_mirror_chunks(r->mirror, &g.starts, &count);
     for (uint32_t i = 0; i < count; i++)
@@ -808,21 +827,10 @@ static void gather(scene_render *r, scene_tree *tree, const char *call) {
         while (r->capacity < slots) r->capacity = r->capacity ? r->capacity * 2 : 64;
         r->nodes = core->realloc(r->nodes, r->capacity * sizeof *r->nodes);
         r->ordered = core->realloc(r->ordered, r->capacity * sizeof *r->ordered);
-        r->opaque = core->realloc(r->opaque, r->capacity * sizeof *r->opaque);
-        r->blended = core->realloc(r->blended, r->capacity * sizeof *r->blended);
-        r->spare = core->realloc(r->spare, r->capacity * sizeof *r->spare);
-        if (r->draw_hook.id) {
-            told_view *told = &r->told;
-            told->entities = core->realloc(told->entities, r->capacity * sizeof *told->entities);
-            told->meshes = core->realloc(told->meshes, r->capacity * sizeof *told->meshes);
-            told->materials = core->realloc(told->materials, r->capacity * sizeof *told->materials);
-            told->nodes = core->realloc(told->nodes, r->capacity * sizeof *told->nodes);
-            told->first_joints = core->realloc(told->first_joints, r->capacity * 2 * sizeof *told->first_joints);
-            told->first_vertices = told->first_joints + r->capacity;
-            r->moved.given = core->realloc(r->moved.given, r->capacity * sizeof *r->moved.given);
-        }
+        if (r->draw_hook.id) r->moved.given = core->realloc(r->moved.given, r->capacity * sizeof *r->moved.given);
         r->run_counts = core->realloc(r->run_counts, r->capacity * sizeof *r->run_counts);
         r->seen_nodes = core->realloc(r->seen_nodes, r->capacity * sizeof *r->seen_nodes);
+        r->second_nodes = core->realloc(r->second_nodes, r->capacity * sizeof *r->second_nodes);
     }
     if (r->moved.given) memset(r->moved.given, 0, slots * sizeof *r->moved.given);
     scene_split_chunks(count, keep_chunks, &g);
@@ -999,15 +1007,24 @@ typedef struct entry_list {
 static inline void list_node(entry_list *list, uint32_t *run_counts, uint64_t key, uint32_t look, uint32_t index) {
     if (list->count) {
         const entry *last = &list->items[list->count - 1];
-        uint32_t *count = &run_counts[last->first];
-        if (last->key == key && last->look == look && last->first + *count == index) {
-            ++*count;
+        if (last->key == key && last->look == look && last->first + run_counts[last->first] == index) {
+            run_counts[last->first]++;
             return;
         }
         list->sorted = list->sorted && last->key <= key;
     }
     run_counts[index] = 1;
     list->items[list->count++] = (entry){key, index, look};
+}
+
+// Lists the node at index in tree order, which fades, as seen, in one of opaque and blended.
+static void list_fading(entry_list *opaque, entry_list *blended, const seen_node *seen, uint32_t index) {
+    entry_list *list = seen->visibility == BLENDED ? blended : opaque;
+    // Opaque ones sort by look, and these apart from the look's others.
+    const uint64_t key = seen->key | (list == opaque ? fading_key : 0);
+    list->sorted = list->sorted && (!list->count || list->items[list->count - 1].key <= key);
+    list->items[list->count++] =
+        (entry){key, (uint32_t)seen->share << scene_share_shift | index, seen->look | fading_look};
 }
 
 // A number as its bits, in depth's order: a negative float's bits count away from zero. -0 is 0.
@@ -1064,24 +1081,33 @@ static uint32_t add_numbered(const scene_render *r, const layout *l, uint32_t at
 // Adds list's entries, in order, to l's order and draws: a draw is where an entry's look is another than the one
 // before it, no two of a view's being alike.
 static void batch_entries(const scene_render *r, layout *l, const entry_list *list) {
-    const look *looks = r->looks;
+    // Read once: what the loop writes might be any of these, as far as the compiler knows.
+    const look *const looks = r->looks;
+    const entry *const items = list->items;
+    const uint32_t *const ordered = r->ordered, *const run_counts = r->run_counts;
+    uint32_t *const order = l->order;
     batch *b = nullptr;
     bool numbered = false;
     uint32_t at = l->order_count;
     for (uint32_t i = 0; i < list->count; i++) {
-        const entry *e = &list->items[i];
-        const uint32_t count = r->run_counts[e->first];
+        const entry *e = &items[i];
         if (!i || e->look != e[-1].look) {
             if (b) b->count = at - b->first;
             b = &l->batches[l->batch_count++];
-            *b = (batch){.first = at, .look = e->look, .depth = (uint32_t)e->key, .tree = e->first};
-            numbered = looks[e->look].numbered;
+            *b = (batch){.first = at, .look = e->look & ~fading_look, .is_fading = e->look & fading_look,
+                         .depth = (uint32_t)e->key, .tree = e->first & scene_slot_mask};
+            numbered = looks[b->look].numbered;
         }
+        if (b->is_fading) {
+            order[at++] = ordered[e->first & scene_slot_mask] | (e->first & ~scene_slot_mask);
+            continue;
+        }
+        const uint32_t count = run_counts[e->first];
         if (numbered) {
             at = add_numbered(r, l, at, e->first, count);
             continue;
         }
-        for (uint32_t n = 0; n < count; n++) l->order[at + n] = r->ordered[e->first + n];
+        for (uint32_t n = 0; n < count; n++) order[at + n] = ordered[e->first + n];
         at += count;
     }
     if (b) b->count = at - b->first;
@@ -1095,35 +1121,63 @@ typedef struct cull_work {
     scene_frustum frustum;
     const scene_kept_levels *last; // its camera's in the last frame, NULL for none
     uint8_t *kept;                 // where its own are kept, NULL for not at all
+    uint32_t second_count;         // the nodes with a second, added to atomically
 } cull_work;
 
 // The nodes a thread culls at a time.
 constexpr uint32_t nodes_an_item = 4096;
 
-// The look of p, whose level is kept, in work's view, in which a metre covers a pixel where pixels_squared and
-// distance_squared are the same: by the margin from the level its camera kept in the last frame, and kept for the next.
-// scene_no_look, and why in *visibility, where it is too small or its level has no mesh.
-static uint32_t choose_look(const cull_work *work, const prepared *p, float pixels_squared, float distance_squared,
-                            node_visibility *visibility) {
+// What a node is drawn with: one look, or, where it fades and has a share, that of the level it leaves, then that of
+// the one it comes to, and how far that one has come.
+typedef struct chosen_looks {
+    uint32_t look, second;
+    uint8_t share;
+} chosen_looks;
+
+// The looks of p, which has levels or whose level is kept, in work's view, in which a metre covers a pixel where
+// pixels_squared and distance_squared are the same: where levels are kept, by the margin from the one its camera kept in
+// the last frame, and kept for the next. Its look scene_no_look, and why in *visibility, where it is too small or its
+// level has no mesh.
+static chosen_looks choose_looks(const cull_work *work, const prepared *p, float pixels_squared, float distance_squared,
+                                 node_visibility *visibility) {
     const uint32_t kept_level = work->last ? scene_get_kept_level(work->last, p->entity) : 0;
     const float simpler_squared = kept_level ? distance_squared * scene_margin_squared : distance_squared;
     *visibility = CULLED;
-    if (p->over_smallest_squared * pixels_squared < simpler_squared) return scene_no_look;
-    uint32_t look = p->look, level = 0;
+    if (p->over_smallest_squared * pixels_squared < simpler_squared)
+        return (chosen_looks){scene_no_look};
+    chosen_looks chosen = {p->look};
+    uint32_t level = 0;
     if (p->levels) {
         const scene_levels *levels = &work->render->levels[p->levels - 1];
-        level = scene_choose_level(levels, p->size_squared * pixels_squared, distance_squared, simpler_squared,
-                                   kept_level);
-        look = levels->items[level].look;
+        const float size_squared = p->size_squared * pixels_squared;
+        level = scene_choose_level(levels, size_squared, distance_squared, simpler_squared, kept_level);
+        const scene_level *coming = &levels->items[level];
+        chosen.look = coming->look;
+        if (scene_is_fading(coming, size_squared, distance_squared))
+            chosen = (chosen_looks){coming->look_before, coming->look,
+                                    scene_get_share(coming, size_squared, distance_squared)};
     }
     if (work->kept) work->kept[p->entity.index] = (uint8_t)(level + 1);
     *visibility = UNSEEN;
-    return look;
+    return chosen;
 }
 
-// Finds how the view sees the nodes from first to end in tree order, each that has levels at the one it chooses.
+// A node of draw_order drawn with the look at place among r's, at depth, depth_key's.
+static inline seen_node see_node(const scene_render *r, uint32_t place, int32_t draw_order, uint32_t depth) {
+    const look *drawn = &r->looks[place];
+    // A draw order's sign flipped, so a negative one is the lower number.
+    seen_node seen = drawn->blended
+                         ? (seen_node){(uint64_t)((uint32_t)draw_order ^ 1u << 31) << 32 | ~depth, place, BLENDED}
+                         : (seen_node){place * 2 * fading_key | depth, place, OPAQUE};
+    if (!drawn->drawn) seen.visibility = UNMESHED;
+    return seen;
+}
+
+// Finds how the view sees the nodes from first to end in tree order, each that has levels at the one it chooses, or
+// the two it fades between.
 static void cull_nodes(void *payload, uint32_t first, uint32_t end) {
-    const cull_work *work = payload;
+    cull_work *work = payload;
+    uint32_t second_count = 0;
     const scene_render *r = work->render;
     const float pixels_squared = work->v->detail.pixels * work->v->detail.pixels;
     for (uint32_t i = first; i < end; i++) {
@@ -1139,9 +1193,11 @@ static void cull_nodes(void *payload, uint32_t first, uint32_t end) {
         }
         const float distance_squared = scene_get_distance_squared(&work->v->detail, p->bounds);
         uint32_t place = p->look;
-        // One that keeps none has its test here, which takes less than going through choose_look.
-        if (p->is_level_kept) {
-            place = choose_look(work, p, pixels_squared, distance_squared, &seen->visibility);
+        chosen_looks chosen = {};
+        // One with no levels that keeps none has its test here, which takes less than going through choose_looks.
+        if (p->levels | p->is_level_kept) {
+            chosen = choose_looks(work, p, pixels_squared, distance_squared, &seen->visibility);
+            place = chosen.look;
             if (place == scene_no_look) continue;
         } else if (p->over_smallest_squared * pixels_squared < distance_squared) {
             seen->visibility = CULLED;
@@ -1149,33 +1205,41 @@ static void cull_nodes(void *payload, uint32_t first, uint32_t end) {
         }
         cog_vec3 c = cog_vec3_scale(cog_vec3_add(p->bounds.min, p->bounds.max), 0.5f);
         uint32_t depth = depth_key(-cog_mat4_transform_point(work->v->view, c).z);
-        const look *drawn = &r->looks[place];
-        // A draw order's sign flipped, so a negative one is the lower number.
-        if (drawn->blended)
-            *seen = (seen_node){(uint64_t)((uint32_t)p->draw_order ^ 1u << 31) << 32 | ~depth, place, BLENDED};
-        else
-            *seen = (seen_node){(uint64_t)place << 32 | depth, place, OPAQUE};
-        if (!drawn->drawn) seen->visibility = UNMESHED;
+        *seen = see_node(r, place, p->draw_order, depth);
+        if (!chosen.share) continue;
+        seen->share = chosen.share | scene_share_going;
+        r->second_nodes[i] = see_node(r, chosen.second, p->draw_order, depth);
+        r->second_nodes[i].share = chosen.share;
+        second_count++;
     }
+    __atomic_fetch_add(&work->second_count, second_count, __ATOMIC_RELAXED);
 }
 
-// Finds how v sees r's nodes: those in its layers, culled to its frustum.
-static void cull(scene_render *r, const view *v) {
+// Finds how v sees r's nodes: those in its layers, culled to its frustum. Gives how many have a second.
+static uint32_t cull(scene_render *r, const view *v) {
     cull_work work = {r, v, scene_frustum_of(cog_mat4_mul(v->projection, v->view))};
     if (r->newest_switching && v->camera.index)
         work.kept = scene_keep_levels(&r->kept_levels, v->camera, r->frame, v->detail.pixels, r->tree_capacity,
                                       r->newest_switching, &work.last);
     scene_split(r->count, nodes_an_item, cull_nodes, &work);
+    return work.second_count;
 }
 
 // Lays out r's nodes into l as its view sees them, sorted and batched.
 static void lay_out(scene_render *r, layout *l) {
-    if (r->count + l->repeated_count > l->order_capacity) {
-        l->order_capacity = r->count + l->repeated_count;
+    const uint32_t count = r->count + l->second_count;
+    if (count + l->repeated_count > l->order_capacity) {
+        l->order_capacity = count + l->repeated_count;
         l->order = core_api->realloc(l->order, l->order_capacity * sizeof *l->order);
     }
-    if (r->count > l->capacity) {
-        l->capacity = r->count;
+    if (count > r->entry_capacity) {
+        while (r->entry_capacity < count) r->entry_capacity = r->entry_capacity ? r->entry_capacity * 2 : 64;
+        r->opaque = core_api->realloc(r->opaque, r->entry_capacity * sizeof *r->opaque);
+        r->blended = core_api->realloc(r->blended, r->entry_capacity * sizeof *r->blended);
+        r->spare = core_api->realloc(r->spare, r->entry_capacity * sizeof *r->spare);
+    }
+    if (count > l->capacity) {
+        while (l->capacity < count) l->capacity = l->capacity ? l->capacity * 2 : 64;
         l->culled = core_api->realloc(l->culled, l->capacity * sizeof *l->culled);
         l->batches = core_api->realloc(l->batches, l->capacity * sizeof *l->batches);
     }
@@ -1183,10 +1247,16 @@ static void lay_out(scene_render *r, layout *l) {
     entry_list opaque = {r->opaque, 0, true}, blended = {r->blended, 0, true};
     for (uint32_t i = 0; i < r->count; i++) {
         const seen_node *seen = &r->seen_nodes[i];
-        if (seen->visibility == CULLED)
+        if (seen->visibility == CULLED) {
             l->culled[l->culled_count++] = r->ordered[i];
-        else if (seen->visibility >= OPAQUE)
-            list_node(seen->visibility == BLENDED ? &blended : &opaque, r->run_counts, seen->key, seen->look, i);
+        } else if (seen->visibility >= OPAQUE) {
+            if (!seen->share) {
+                list_node(seen->visibility == BLENDED ? &blended : &opaque, r->run_counts, seen->key, seen->look, i);
+                continue;
+            }
+            list_fading(&opaque, &blended, seen, i);
+            list_fading(&opaque, &blended, &r->second_nodes[i], i);
+        }
     }
     order_entries(&opaque, &r->spare);
     order_entries(&blended, &r->spare);
@@ -1221,7 +1291,7 @@ static void write_instance_numbers(scene_render *r, const layout *l, uint32_t *n
         const uint32_t end = b->first + b->count;
         if (!r->looks[b->look].numbered) {
             for (uint32_t i = b->first; i < end; i++) {
-                const scene_moved_pair moved = r->moved.given[l->order[i]];
+                const scene_moved_pair moved = r->moved.given[l->order[i] & scene_slot_mask];
                 numbers[i] = moved.first_vertex ? scene_moved_add_pair(&r->moved, moved) : moved.first_joint;
             }
             continue;
@@ -1392,6 +1462,9 @@ static void apply_drawings(scene_render *r, layout *l, cog_arena *arena) {
         }
         seen_node *seen = &r->seen_nodes[drawing->node];
         seen->visibility = UNSEEN;
+        // Drawn by number it does not fade, for now: as its fuller level, whole.
+        if (seen->share) l->second_count--;
+        seen->share = 0;
         if (!drawing->count || !make_numbered_look(r->looks[seen->look], drawing, call, &nodes[count].look)) continue;
         nodes[count++].drawing = drawing;
     }
@@ -1410,10 +1483,36 @@ static void apply_drawings(scene_render *r, layout *l, cog_arena *arena) {
         const look *drawn = &r->looks[place];
         seen->look = place;
         seen->visibility = drawn->blended ? BLENDED : OPAQUE;
-        if (!drawn->blended) seen->key = (uint64_t)place << 32 | (uint32_t)seen->key;
+        if (!drawn->blended) seen->key = place * 2 * fading_key | (uint32_t)seen->key;
         l->has_numbers = true;
         l->repeated_count += drawing->count - 1;
     }
+}
+
+// Has told have room for count rows.
+static void reserve_told(told_view *told, uint32_t count) {
+    if (count <= told->capacity) return;
+    const cog_core_api *core = core_api;
+    while (told->capacity < count) told->capacity = told->capacity ? told->capacity * 2 : 64;
+    told->entities = core->realloc(told->entities, told->capacity * sizeof *told->entities);
+    told->meshes = core->realloc(told->meshes, told->capacity * sizeof *told->meshes);
+    told->materials = core->realloc(told->materials, told->capacity * sizeof *told->materials);
+    told->nodes = core->realloc(told->nodes, told->capacity * sizeof *told->nodes);
+    told->first_joints = core->realloc(told->first_joints, told->capacity * 2 * sizeof *told->first_joints);
+    told->first_vertices = told->first_joints + told->capacity;
+}
+
+// Adds to r's told a row of the node at index in tree order, as seen.
+static void add_told(scene_render *r, uint32_t index, const seen_node *seen) {
+    told_view *told = &r->told;
+    const uint32_t slot = r->ordered[index], row = told->count++;
+    const look *drawn = &r->looks[seen->look];
+    told->entities[row] = r->nodes[slot].entity;
+    told->meshes[row] = drawn->mesh;
+    told->materials[row] = drawn->material;
+    told->nodes[row] = index;
+    told->first_joints[row] = r->moved.given[slot].first_joint;
+    told->first_vertices[row] = r->moved.given[slot].first_vertex;
 }
 
 // Calls COG_SCENE_DRAW_HOOK's subscribers, where there are any, with the entities l's view, culled, shows and where
@@ -1424,17 +1523,13 @@ static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, c
     l->repeated_count = 0;
     if (!r->draw_hook.id) return;
     told_view *told = &r->told;
+    reserve_told(told, r->count + l->second_count);
     told->count = 0;
     for (uint32_t i = 0; i < r->count; i++) {
-        if (r->seen_nodes[i].visibility < UNMESHED) continue;
-        const uint32_t slot = r->ordered[i], place = told->count++;
-        told->entities[place] = r->nodes[slot].entity;
-        const look *drawn = &r->looks[r->seen_nodes[i].look];
-        told->meshes[place] = drawn->mesh;
-        told->materials[place] = drawn->material;
-        told->nodes[place] = i;
-        told->first_joints[place] = r->moved.given[slot].first_joint;
-        told->first_vertices[place] = r->moved.given[slot].first_vertex;
+        const seen_node *seen = &r->seen_nodes[i];
+        if (seen->visibility < UNMESHED) continue;
+        add_told(r, i, seen);
+        if (seen->share) add_told(r, i, &r->second_nodes[i]);
     }
     scene_drawing_list_begin(&r->drawings, r->capacity);
     r->calling_draw_subscribers = true;
@@ -1444,9 +1539,16 @@ static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, c
                                             l->v.detail});
     r->calling_draw_subscribers = false;
     for (uint32_t i = 0; i < told->count; i++) {
-        r->moved.given[r->ordered[told->nodes[i]]] =
-            (scene_moved_pair){told->first_joints[i], told->first_vertices[i]};
-        l->has_moved |= (told->first_joints[i] | told->first_vertices[i]) != 0;
+        scene_moved_pair *given = &r->moved.given[r->ordered[told->nodes[i]]];
+        scene_moved_pair written = {told->first_joints[i], told->first_vertices[i]};
+        if (r->seen_nodes[told->nodes[i]].share) {
+            // What was written for either of its two rows is the entity's.
+            i++;
+            if (written.first_joint == given->first_joint) written.first_joint = told->first_joints[i];
+            if (written.first_vertex == given->first_vertex) written.first_vertex = told->first_vertices[i];
+        }
+        *given = written;
+        l->has_moved |= (written.first_joint | written.first_vertex) != 0;
     }
     if (r->drawings.count) apply_drawings(r, l, arena);
 }
@@ -1464,7 +1566,7 @@ static const layout *layout_of(cog_scene scene, scene_render *r, const view *v, 
     }
     layout *l = &r->layouts[r->layout_count++];
     l->v = *v;
-    cull(r, v);
+    l->second_count = cull(r, v);
     call_draw_subscribers(scene, r, l, arena);
     lay_out(r, l);
     if (l->batch_count) l->buffer = upload(r, l, arena);
@@ -1644,7 +1746,7 @@ static void inspect(cog_scene scene, const cog_scene_pass *pass, const scene_ren
         const look *first = &r->looks[b->look];
         cog_entity *entities = COG_ARENA_ALLOC_ARRAY(arena, cog_entity, b->count);
         for (uint32_t j = 0; j < b->count; j++)
-            entities[j] = r->nodes[l->order[b->first + j]].entity;
+            entities[j] = r->nodes[l->order[b->first + j] & scene_slot_mask].entity;
         draws[in->draw_count++] =
             (scene_inspected_draw){first->mesh, first->material, pipelines[i].pipeline, b->count, entities};
     }
@@ -1746,7 +1848,7 @@ static void clear_viewport(const cog_gfx_targets *targets, bool color, bool dept
 static void count_drawn(scene_render *r, const layout *l, cog_entity camera) {
     if (!is_metric_on(&entities_drawn)) return;
     if (camera.index && !scene_camera_begin_count(&r->cameras, camera, r->frame)) return;
-    metric_count(&entities_drawn, l->order_count - l->repeated_count);
+    metric_count(&entities_drawn, l->order_count - l->second_count - l->repeated_count);
 }
 
 // Draws pass, as scene_draw does, and with debug, the scene's debug shapes last. Where its camera's viewport leaves
@@ -1784,6 +1886,7 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
     for (uint32_t i = 0; drawn && i < l->batch_count; i++) {
         const look *p = &r->looks[l->batches[i].look];
         pipelines[i] = scene_material_pipeline(p->material, pass->name, p->drawn, p->mirrored,
+                                               l->batches[i].is_fading,
                                                p->given ? p->given->flags : (scene_flag_names){}, &targets, call);
         if (pipelines[i].pipeline.id && pipelines[i].zeros_slot != scene_no_zeros && !r->zeros.id)
             r->zeros = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX,

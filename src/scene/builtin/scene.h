@@ -77,6 +77,7 @@ COG_THREADSAFE uint32_t scene_material_lods_get_count(cog_material_lods lods);
 COG_THREADSAFE void scene_material_lods_destroy(cog_material_lods lods);
 cog_component scene_smallest_size_component(void);
 COG_THREADSAFE void scene_set_smallest_size(float pixels);
+COG_THREADSAFE void scene_set_detail_fade(float part);
 void scene_node_set_parent(cog_world world, cog_entity node, cog_entity parent);
 void scene_node_set_parent_after(cog_world world, cog_entity node, cog_entity parent, cog_entity after);
 void scene_node_destroy_subtree(cog_world world, cog_command_buffer buffer, cog_entity node);
@@ -611,8 +612,8 @@ scene_lights *scene_get_lights(cog_scene scene, const char *call);
 // "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call
 // that may need them: a scene's create, a mesh's get, or a material's create or get, which first embeds
 // "cog:wgsl/scene", "cog:wgsl/lighting", "cog:wgsl/material", "cog:wgsl/moved", "cog:wgsl/packed_normal",
-// "cog:wgsl/morph", "cog:wgsl/skin", "cog:wgsl/face_camera", "cog:wgsl/sprite" and "cog:wgsl/text" through
-// gfx_api->embed_wgsl.
+// "cog:wgsl/morph", "cog:wgsl/skin", "cog:wgsl/face_camera", "cog:wgsl/fade", "cog:wgsl/sprite" and "cog:wgsl/text"
+// through gfx_api->embed_wgsl.
 COG_THREADSAFE void scene_embed(void);
 
 // A texture of group 1 that a built-in shader's material takes while it sets none of that name: an embedded one's id.
@@ -640,8 +641,11 @@ typedef struct scene_variant_traits {
     uint32_t feature_count;
     scene_flag_names given;        // by scene_api->drawing_add
     const char *mesh_flag;         // by who made the mesh, NULL for none
+    bool is_fading;                // IS_FADING
 } scene_variant_traits;
 
+// The flag of the variant for the two levels of what fades, by which cog:wgsl/fade drops pixels.
+constexpr char scene_fading_flag[] = "IS_FADING";
 
 // shader's variant for what is drawn of traits, made the first time it is asked for, PENDING until it has compiled,
 // and shared by all that have the same of the flags shader tests: shader itself where they have none of them, and while
@@ -734,16 +738,16 @@ constexpr uint32_t scene_no_zeros = UINT32_MAX, scene_zeros_size = 16;
 
 // The pipeline that draws mesh with material, its render state, in the pass named pass into targets of those formats
 // and samples, made the first time it is asked for and kept with the material: one for each pass, mesh layout, mirrored
-// or not, targets, count of the textures the material sets and flags given with the entity's drawing, from its shader's
-// variant for mesh, it and them. mirrored is for entities whose world transforms mirror mesh, turning its triangles'
-// winding around: their front faces are clockwise. Its fragment entry point is fs_<pass>, or none where the shader has
-// no fs_<pass>, drawing depth only and leaving any colour targets as they are. 0 while the material or that variant is
-// not ready, for 0 silently and a stale handle failing call, and where the material is skipped in the pass: the variant
-// failed, or has no vs_<pass>, silently, or it reads a location mesh does not have, but for 5 and 6, logged once. The
-// render callback's.
+// or not, fading or not where its shader can, targets, count of the textures the material sets and flags given with the
+// entity's drawing, from its shader's variant for mesh, it and them. is_fading is for a level of what fades. mirrored
+// is for entities whose world transforms mirror mesh, turning its triangles' winding around: their front faces are
+// clockwise. Its fragment entry point is fs_<pass>, or none where the shader has no fs_<pass>, drawing depth only and
+// leaving any colour targets as they are. 0 while the material or that variant is not ready, for 0 silently and a stale
+// handle failing call, and where the material is skipped in the pass: the variant failed, or has no vs_<pass>,
+// silently, or it reads a location mesh does not have, but for 5 and 6, logged once. The render callback's.
 scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
-                                            bool mirrored, scene_flag_names given, const cog_gfx_targets *targets,
-                                            const char *call);
+                                            bool mirrored, bool is_fading, scene_flag_names given,
+                                            const cog_gfx_targets *targets, const char *call);
 
 // Whether material's shader declares anything in group 3, for what is given with entity's drawing: where it does not, a
 // warning naming both, once for the material. True while the shader is not ready. The render callback's.
@@ -1174,8 +1178,11 @@ void scene_lods_derive(cog_scene scene, const char *call);
 // frame, with the looks (render.c).
 typedef struct scene_level {
     float pixels_squared; // of the size it is drawn under; not read of the first's
+    float end_squared;    // of the size under which it is drawn alone: its own where it does not fade in,
+                          // infinite for the first
     uint32_t look;        // what it is drawn with, by its place among the frame's looks: that of the level before it
                           // while it is not ready, scene_no_look for one that draws nothing
+    uint32_t look_before; // that of the level it fades in from, which is drawn right above its size
 } scene_level;
 
 constexpr uint32_t scene_no_look = UINT32_MAX;
@@ -1197,6 +1204,13 @@ typedef struct scene_levels {
 // level before it, INFINITY for the full mesh, and triangles_before how many that one's mesh has, or the last's before
 // that has one.
 float scene_find_level_pixels(float given, float pixels_before, uint32_t triangles_before);
+
+// What scene_set_detail_fade gave, and before.
+float scene_get_detail_fade(void);
+
+// Fills the end_squared and look_before of levels, whose sizes and looks are found, for a fade over part of each one's
+// size.
+void scene_find_level_fades(scene_levels *levels, float part);
 
 // What scene_set_smallest_size gave, and before.
 float scene_get_smallest_size(void);
@@ -1257,6 +1271,26 @@ static inline uint32_t scene_choose_level(const scene_levels *levels, float pixe
         chosen = pixels_squared < levels->items[i].pixels_squared * squared ? i : chosen;
     }
     return chosen;
+}
+
+// An instance's slot in the mirror, as a view's indices have it, leaves its top 8 bits for the share of a level that
+// fades, 0 for any other, which cog:wgsl/fade reads and cog_slot takes off: the mirror's world transforms, 64 bytes each
+// in a binding of at most 128 MiB, have no slot past 2 097 152. Of them the top one is set for the level that goes, and
+// the others say how far the simpler one has come, 1 to 127 of 128, the same for both.
+constexpr uint32_t scene_share_shift = 24, scene_slot_mask = (1u << scene_share_shift) - 1;
+constexpr uint8_t scene_share_going = 1u << 7, scene_largest_share = scene_share_going - 1;
+
+// Whether the one before level, as scene_choose_level chose it at pixels_squared and distance_squared, is still drawn
+// beside it.
+static inline bool scene_is_fading(const scene_level *level, float pixels_squared, float distance_squared) {
+    return pixels_squared > level->end_squared * distance_squared;
+}
+
+// The share of such a level: how far down the entity has come from the size where it begins to where it ends.
+static inline uint8_t scene_get_share(const scene_level *level, float pixels_squared, float distance_squared) {
+    const float begin = sqrtf(level->pixels_squared), end = sqrtf(level->end_squared);
+    const float come = (begin - sqrtf(pixels_squared / distance_squared)) / (begin - end);
+    return (uint8_t)cog_clamp(1 + come * scene_largest_share, 1, scene_largest_share);
 }
 
 // Runs of slots in buffers of many owners' rows (runs.c): the free ones, sorted by start, none touching another, and
