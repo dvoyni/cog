@@ -2158,7 +2158,7 @@ What the research gave, with shadows to 800 m, all that a map covers drawn into 
 - **The blend of two cascades** took the small Radeon 0.15 ms by 1 sample and 0.45 by 16.
 - **A kept map saves,** for each spot light, 0.2 ms of the small Radeon at 1024 and 0.4 at 2048, and on the phone 1 to 5 ms of its GPU and 0.7 to 1 of its processor. Looking through a light's view for what it shows takes the processor 0.01 to 0.14 ms.
 
-**On the web** they are held, in ReleaseSmall by `gzip -9`, to 1 KB more for a 2D game with scene and 9 for one that calls `cog_plugin_register_builtins_3d()`.
+**On the web** they are held, in ReleaseSmall by `gzip -9`, to 2 KB more for a 2D game with scene and 16 for one that calls `cog_plugin_register_builtins_3d()`.
 
 ## Models
 

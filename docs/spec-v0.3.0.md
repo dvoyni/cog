@@ -3447,7 +3447,7 @@ For shadows:
   - It measures too, with no limit: both faces casting against the material's own; what keeping maps saves with eight lamps, what finding it out costs the processor, and how often a lamp's map is drawn again while the camera walks; how long the longest frame is, for each material, as the first light asks in the middle of a game; and each setting that saves, alone.
   - What is over a limit goes back to the owner. The numbers go into [What shadows cost](architecture.md#what-shadows-cost).
 - **The owner's Android phone,** a moto g06: the line above, which leaves next to nothing for the game itself; the same by the defaults, and at 1640 × 720 and 820 × 360, with no limit. A painted terrain misses 60 frames a second there with no shadow at all, which is [terrain: a painted terrain fast enough for a phone, the cause found first](https://github.com/dvoyni/cog/issues/2489)'s.
-- **The weight on the web,** in ReleaseSmall by `gzip -9`: at most 1 KB for a 2D game with scene and 9 for one that calls `cog_plugin_register_builtins_3d`, over the whole map, or it goes back to the owner.
+- **The weight on the web,** in ReleaseSmall by `gzip -9`: at most 2 KB for a 2D game with scene and 16 for one that calls `cog_plugin_register_builtins_3d`, over the whole map, which the owner raised from 1 and 9 once half of it was built and measured, or it goes back to the owner.
 - **By eye:** pictures of the example on Linux, in Chromium, on macOS and in the Windows machine, by who builds it; the owner once on a desktop and once on the phone. Safari, Firefox and iPhones are written down as not seen.
 - **By hand,** a section of the checklist, the example's steps with what should appear.
 - **Zig** has nothing new to call by itself, and its guide says so.
