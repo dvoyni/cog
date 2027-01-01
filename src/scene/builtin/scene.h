@@ -429,6 +429,10 @@ scene_render *scene_get_render(cog_scene scene, const char *call);
 uint64_t scene_frames_prepared(void);
 uint64_t scene_group_0_uploads(void);
 
+// How many looks scene's last prepared frame drew with, a mesh, a material, an atlas and mirroring each: for tests,
+// which see that those of many kinds are each found once.
+uint32_t scene_get_look_count(cog_scene scene);
+
 // The inspection hook (spec-v0.1.0.md, Testing Decisions): what each scene_draw of the last frame that drew
 // anything gave gfx. Kept only while scene_inspect is on, so it costs nothing unread. For tests; the main thread's,
 // read between renders.
