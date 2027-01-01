@@ -1,7 +1,7 @@
-// Where a shadow map lies (architecture.md, Scene, Shadows), by numbers, with no GPU: that the sun's holds all of the
-// view it is for, wherever the camera looks, and tells how near to the sun that comes, and that its texels stand still
-// in the world as the camera moves and turns, far from the world's origin too, and there hardly move while the sun
-// turns a little.
+// Where a shadow map lies (architecture.md, Scene, Shadows), by numbers, with no GPU: where each cascade begins and
+// ends, that the map of each holds all of it, wherever the camera looks, and tells how near to the sun that comes, and
+// that its texels stand still in the world as the camera moves and turns, far from the world's origin too, and there
+// hardly move while the sun turns a little.
 
 #include "scene/builtin/shadows.h"
 #include "cog.h"
@@ -35,14 +35,51 @@ static cog_vec3 get_corner(const scene_view_slice *slice, int corner) {
 
 static const cog_vec3 directions[] = {{.3f, -.1f, .7f}, {-.5f, -.8f, .2f}, {0, -1, 0}};
 
-TEST(the_suns_map_holds_all_of_a_slice_with_its_border_whichever_way_the_camera_looks) {
+// Checks that what is seen from from to to is cut by shadows into count cascades, which begin and end at starts and
+// ends.
+static void check_cut(float from, float to, cog_camera_shadows shadows, uint32_t count, const float *starts,
+                      const float *ends) {
+    scene_view_slice seen = make_slice((cog_vec3){1, 2, 3}, .1f, .2f, to), cascades[4];
+    seen.from = from;
+    CHECK_EQ_UINT(count, scene_cut_cascades(&seen, &shadows, cascades));
+    for (uint32_t i = 0; i < count; i++) {
+        CHECK_EQ_FLOAT(starts[i], cascades[i].from, .01f);
+        CHECK_EQ_FLOAT(ends[i], cascades[i].to, .01f);
+        CHECK_EQ_FLOAT(seen.position.z, cascades[i].position.z, 0);
+    }
+}
+
+#define FLOATS(...) (const float[]){__VA_ARGS__}
+
+TEST(a_view_is_cut_into_cascades_each_ending_at_a_share_of_the_next_or_where_it_is_given_to_end) {
+    const cog_camera_shadows thirds = {.cascades = 4, .cascade_split = 1.f / 3, .cascade_blend = .1f};
+    check_cut(.1f, 500, thirds, 4, FLOATS(.1f, 16.67f, 51.85f, 155.56f), FLOATS(18.52f, 55.56f, 166.67f, 500));
+    // By the camera's far plane, and past a near one that leaves the first nothing.
+    check_cut(4, 90, thirds, 3, FLOATS(4, 9, 28), FLOATS(10, 30, 90));
+    check_cut(.1f, 80, (cog_camera_shadows){.cascades = 2, .cascade_split = .5f}, 2, FLOATS(.1f, 40), FLOATS(40, 80));
+    check_cut(.1f, 80, (cog_camera_shadows){.cascades = 1}, 1, FLOATS(.1f), FLOATS(80));
+    check_cut(.1f, 80, (cog_camera_shadows){.cascade_split = .5f}, 0, nullptr, nullptr);
+    check_cut(1, 1, thirds, 0, nullptr, nullptr);
+
+    const cog_camera_shadows given = {.cascades = 4, .cascade_split = .5f, .cascade_ends = {10, 50, 200},
+                                      .cascade_blend = 1};
+    check_cut(1, 500, given, 4, FLOATS(1, 1, 10, 50), FLOATS(10, 50, 200, 500));
+    check_cut(1, 100, given, 3, FLOATS(1, 1, 10), FLOATS(10, 50, 100));
+    check_cut(1, 50, given, 2, FLOATS(1, 1), FLOATS(10, 50));
+}
+
+TEST(a_cascades_map_holds_all_of_it_with_its_border_whichever_way_the_camera_looks) {
+    const cog_camera_shadows shadows = {.cascades = 4, .cascade_split = 1.f / 3, .cascade_blend = .1f};
     for (size_t d = 0; d < sizeof directions / sizeof *directions; d++)
-        for (int turn = 0; turn < 24; turn++) {
-            const scene_view_slice slice = make_slice((cog_vec3){70, 3, -20}, .25f * (float)(turn % 7 - 3),
-                                                      (float)turn * .2618f, 500);
+        for (int turn = 0; turn < 24 * 4; turn++) {
+            const scene_view_slice seen = make_slice((cog_vec3){70, 3, -20}, .25f * (float)(turn % 7 - 3),
+                                                     (float)turn * .2618f, 500);
+            scene_view_slice cascades[4];
+            CHECK_EQ_UINT(4, scene_cut_cascades(&seen, &shadows, cascades));
+            const scene_view_slice slice = cascades[turn % 4];
             const scene_sun_view sun = scene_fit_sun_view(&slice, cog_vec3_normalize(directions[d]), side, border);
             // No more of it is spent than that takes: a sphere that reaches 500 m has a radius of some 589.
-            CHECK_EQ_FLOAT(2 * 589.f / side, sun.texel, .005f);
+            CHECK_EQ_FLOAT(1, sun.texel / (2 * 589.f / 500 * slice.to / side), .01f);
             const cog_mat4 clip_from_world = cog_mat4_mul(sun.projection, sun.view);
             const float edge = 1 - 2 * (border - .51f) / side;
             float nearest = -INFINITY; // to the sun, of the slice's corners

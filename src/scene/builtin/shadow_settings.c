@@ -9,7 +9,7 @@
 #include <stddef.h>
 
 static cog_shadow_settings settings = {
-    .camera = {.distance = 500, .distance_fade = .1f},
+    .camera = {.cascades = 4, .distance = 500, .cascade_split = 1.f / 3, .cascade_blend = .1f, .distance_fade = .1f},
     .sun_edge = {.samples = 3, .spacing = 1},
     .sun_size = 2048,
     .depth_bits = 32,
@@ -35,10 +35,16 @@ typedef struct count_range {
 #define FIELD(field) #field, offsetof(cog_shadow_settings, field)
 #define FROM_TO(least, most) least, most, " from " #least " to " #most
 #define FROM_0 0, FLT_MAX, " of 0 or more"
+#define ABOVE_0_BELOW_1 FLT_MIN, 1 - FLT_EPSILON / 2, " above 0 and below 1"
 #define WITH_NO_LIMIT -FLT_MAX, FLT_MAX, ""
 
 static const number_range number_ranges[] = {
     {FIELD(camera.distance), FROM_0},
+    {FIELD(camera.cascade_split), ABOVE_0_BELOW_1},
+    {FIELD(camera.cascade_ends[0]), FROM_0},
+    {FIELD(camera.cascade_ends[1]), FROM_0},
+    {FIELD(camera.cascade_ends[2]), FROM_0},
+    {FIELD(camera.cascade_blend), FROM_TO(0, 1)},
     {FIELD(camera.distance_fade), FROM_TO(0, 1)},
     {FIELD(camera.caster_distance), FROM_0},
     {FIELD(sun_edge.spacing), FROM_TO(0, 16)},
@@ -49,16 +55,37 @@ static const number_range number_ranges[] = {
 };
 
 static const count_range count_ranges[] = {
+    {FIELD(camera.cascades), 0, 4},
     {FIELD(sun_edge.samples), 1, 9},
     {FIELD(sun_size), 1, 8192},
     {FIELD(level_choice), COG_SCENE_LEVEL_FADING, COG_SCENE_LEVEL_SIMPLEST},
 };
 
+static const char call[] = "scene_api->set_shadow_settings";
+
+// Whether the ends that camera gives of its cascades, if it does, rise below its distance, where that is not 0, by which
+// no sun casts: otherwise false, with the last error.
+static bool is_rising(const cog_camera_shadows *camera) {
+    if (!camera->distance || !scene_has_cascade_ends(camera)) return true;
+    float previous = 0;
+    for (uint32_t i = 0; i + 1 < camera->cascades; i++) {
+        const float end = camera->cascade_ends[i];
+        if (end <= previous || end >= camera->distance) {
+            core_api->fail_at_call(call, "settings->camera.cascade_ends[%u] is %g, not between %g, where the "
+                                         "cascade begins, and the distance, %g", i, (double)end, (double)previous,
+                                   (double)camera->distance);
+            return false;
+        }
+        previous = end;
+    }
+    return true;
+}
+
 // Whether each field of given is in its range: otherwise false, with the last error.
 static bool is_in_range(const cog_shadow_settings *given) {
-    static const char call[] = "scene_api->set_shadow_settings";
     for (size_t i = 0; i < sizeof number_ranges / sizeof *number_ranges; i++) {
         const number_range *range = &number_ranges[i];
+        if (!given->camera.cascades && range->offset < sizeof given->camera) continue; // the sun's, which casts none
         const float value = *(const float *)((const char *)given + range->offset);
         if (value >= range->least && value <= range->most) continue;
         core_api->fail_at_call(call, "settings->%s is %g, not a finite number%s", range->name, (double)value,
@@ -73,14 +100,14 @@ static bool is_in_range(const cog_shadow_settings *given) {
                                range->most);
         return false;
     }
-    if (given->depth_bits == 16 || given->depth_bits == 32) return true;
+    if (given->depth_bits == 16 || given->depth_bits == 32) return is_rising(&given->camera);
     core_api->fail_at_call(call, "settings->depth_bits is %u, not 16 or 32", given->depth_bits);
     return false;
 }
 
 void scene_store_shadow_settings(const cog_shadow_settings *given) {
     if (!given) {
-        core_api->fail_at_call("scene_api->set_shadow_settings", "settings is NULL");
+        core_api->fail_at_call(call, "settings is NULL");
         return;
     }
     // Once, so that what is checked is what is kept.

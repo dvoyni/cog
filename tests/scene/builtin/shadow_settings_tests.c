@@ -48,13 +48,35 @@ TEST_CHILD(takes_and_refuses_settings) {
     test_get_apis();
     const cog_shadow_settings defaults = scene_api->get_shadow_settings();
     // All at the least of their ranges, and then at the most.
-    check_taken((cog_shadow_settings){.sun_edge = {.samples = 1}, .sun_size = 1, .depth_bits = 16,
+    check_taken((cog_shadow_settings){.camera = {.cascades = 1, .cascade_split = 1e-6f}, .sun_edge = {.samples = 1},
+                                      .sun_size = 1, .depth_bits = 16,
                                       .normal_bias = -3, .slope_bias = -2, .constant_bias = -1});
-    check_taken((cog_shadow_settings){.camera = {1e9f, 1, 1e9f}, .sun_edge = {9, 16}, .sun_size = 8192,
-                                      .depth_bits = 32, .normal_bias = 50, .slope_bias = 50, .constant_bias = 0x1p24f,
-                                      .level_choice = COG_SCENE_LEVEL_SIMPLEST, .smallest_size = 1e9f});
+    check_taken((cog_shadow_settings){.camera = {4, 1e9f, .999999f, {1, 2, 9e8f}, 1, 1, 1e9f}, .sun_edge = {9, 16},
+                                      .sun_size = 8192, .depth_bits = 32, .normal_bias = 50, .slope_bias = 50,
+                                      .constant_bias = 0x1p24f, .level_choice = COG_SCENE_LEVEL_SIMPLEST,
+                                      .smallest_size = 1e9f});
+    // No sun casts, so nothing else of it is looked at, nor the ends past those that are used.
+    check_taken((cog_shadow_settings){.camera = {.distance = -1, .cascade_blend = NAN}, .sun_edge = {3, 1},
+                                      .sun_size = 1, .depth_bits = 16});
+    cog_shadow_settings ends = defaults;
+    ends.camera.cascades = 2;
+    ends.camera.cascade_ends[0] = 30;
+    check_taken(ends);
+    ends.camera.cascades = 3;
+    check_refused(&ends, "settings->camera.cascade_ends[1] is 0, not between 30, where the cascade begins, and the "
+                         "distance, 500");
+    ends.camera.cascade_ends[1] = 500;
+    check_refused(&ends, "settings->camera.cascade_ends[1] is 500, not between 30, where the cascade begins, and the "
+                         "distance, 500");
+    ends.camera.distance = 0;
+    check_taken(ends);
     check_taken(defaults);
 
+    CHECK_FIELD_REFUSED(camera.cascades, 5, "5, not from 0 to 4");
+    CHECK_FIELD_REFUSED(camera.cascade_split, 0, "0, not a finite number above 0 and below 1");
+    CHECK_FIELD_REFUSED(camera.cascade_split, 1, "1, not a finite number above 0 and below 1");
+    CHECK_FIELD_REFUSED(camera.cascade_ends[2], NAN, "nan, not a finite number of 0 or more");
+    CHECK_FIELD_REFUSED(camera.cascade_blend, 1.5f, "1.5, not a finite number from 0 to 1");
     CHECK_FIELD_REFUSED(camera.distance, -1, "-1, not a finite number of 0 or more");
     CHECK_FIELD_REFUSED(camera.distance, INFINITY, "inf, not a finite number of 0 or more");
     CHECK_FIELD_REFUSED(camera.distance, NAN, "nan, not a finite number of 0 or more");
@@ -100,8 +122,10 @@ TEST(without_shadows_registered_the_settings_read_as_zeros_and_none_are_taken) {
 // ---- from another thread
 
 // Two settings with no number alike, for which every mix of them is neither.
-static const cog_shadow_settings low = {{1, .1f, 1}, {1, 1}, 1, 16, 1, 1, 1, COG_SCENE_LEVEL_SWITCHING, 1},
-                                 high = {{2, .2f, 2}, {2, 2}, 2, 32, 2, 2, 2, COG_SCENE_LEVEL_SIMPLEST, 2};
+static const cog_shadow_settings low = {{3, 10, .1f, {1, 2}, .1f, .1f, 1}, {1, 1}, 1, 16, 1, 1, 1,
+                                         COG_SCENE_LEVEL_SWITCHING, 1},
+                                 high = {{4, 20, .2f, {2, 3, 4}, .2f, .2f, 2}, {2, 2}, 2, 32, 2, 2, 2,
+                                         COG_SCENE_LEVEL_SIMPLEST, 2};
 
 static uint32_t torn_count; // atomically
 
@@ -189,6 +213,7 @@ static void changing_maps(void) {
     CHECK(step_until_shader_ready(gfx_api->shader_get("cog:shaders/lit")));
     settings = scene_api->get_shadow_settings();
     settings.camera.distance = 200;
+    settings.camera.cascades = 1;
     scene_api->set_shadow_settings(&settings);
     const scene_inspected_pass *map = step_to_map();
     CHECK(map);
