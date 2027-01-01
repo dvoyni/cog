@@ -301,14 +301,16 @@ static const struct {
      "-(mesh_lods/5/0 mesh_lods/5/1)",
      "mesh_lods/5/0: mesh/5/0(200) mesh_lods/5/0/1(100)<70 0<35 mesh_lods/5/0/3(4)<7; "
      "mesh_lods/5/1: mesh/5/1(200) mesh_lods/5/1/1(16)<70 mesh_lods/5/1/2(4)<35 0<7; "
-     "material_lods/5/0: material/0 material/0 material/0 material/2", ""},
+     "material_lods/5/0: material/0 material/0 material/1 material/2; "
+     "material_lods/5/1: material/1 material/1 material/1 material/2", ""},
     // At the sizes that an artist gives, and by the rule after one that is given.
     {NODES(NODE("Oak", WITH(5) PIXELS("1")) ", " NODE("Oak_LOD1", WITH(6) PIXELS("200")) ", "
            NODE("Oak_LOD2", WITH(7)) ", " NODE("Oak_LOD3", WITH(8) PIXELS("12.5"))),
      "-(mesh_lods/5/0 mesh_lods/5/1)",
      "mesh_lods/5/0: mesh/5/0(200) mesh_lods/5/0/1(100)<200 0<37.6962 mesh_lods/5/0/3(4)<12.5; "
      "mesh_lods/5/1: mesh/5/1(200) mesh_lods/5/1/1(16)<200 mesh_lods/5/1/2(4)<37.6962 0<12.5; "
-     "material_lods/5/0: material/0 material/0 material/0 material/2", ""},
+     "material_lods/5/0: material/0 material/0 material/1 material/2; "
+     "material_lods/5/1: material/1 material/1 material/1 material/2", ""},
     {NODES(NODE("Tree", WITH(0)) ", " NODE("Tree_LOD1", WITH(1) PIXELS("\"60\"")) ", "
            NODE("Tree_LOD2", WITH(2) PIXELS("0"))),
      "mesh_lods/0/0", "mesh_lods/0/0: mesh/0/0(400) mesh_lods/0/0/1(100)<70 mesh_lods/0/0/2(16)<35",
@@ -611,7 +613,7 @@ static void check_parts(void) {
     CHECK_EQ_STR("mesh_lods/0/0: mesh/0/0(200) mesh_lods/0/0/1(16)<57.1548 mesh_lods/0/0/2(4)<11.431; "
                  "mesh_lods/0/1: mesh/0/1(200) 0<70 mesh_lods/0/1/2(4)<14; "
                  "material_lods/0/0: material/0 material/2 material/2; "
-                 "material_lods/0/1: material/1 material/1 material/default", lists);
+                 "material_lods/0/1: material/1 material/2 material/default", lists);
     CHECK_EQ_STR("material/2 FACE_CAMERA;", featured_materials);
     CHECK_EQ_STR("\"tree.gltf\": nodes[2] \"Tree_LOD2\" has more materials than nodes[0], whose level of detail it is, "
                  "has places for, so what has them is left out: meshes[2].primitives[2], the first of 1", logged);

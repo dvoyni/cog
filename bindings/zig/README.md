@@ -302,6 +302,40 @@ Ask for a material on `cog:shaders/terrain`, as this one is, after a terrain is 
 
 This hill is all grass, the first ground. `splat_maps` tell where each is, and `terrain.write_ground` paints one while the game runs. Larger lands, drawn elsewhere and cut by `cogtool cut-landscape`, holes, digging and walking are in [Terrain](https://github.com/dvoyni/cog/blob/main/docs/architecture.md#terrain), and the [`terrain` example](../../examples/terrain/main.c), in C, shows each once.
 
+## Levels of detail
+
+A glTF model is drawn simpler the smaller it stands on the screen, with nothing to call: by the levels its artist made, or else by those cog makes as it loads. A game sets how finely all is drawn, a phone's less so:
+
+```zig
+scene.set_detail(0.5); // everything counts as half as large; 1 by default
+scene.set_detail_fade(0.1); // one level fades into the next over a tenth of its size; 0.2 by default
+```
+
+A thing that stands under 1 pixel large is not drawn. One that must stay in sight says so on its entity:
+
+```zig
+_ = cog.createEntity(ecs, buffer, .{
+    .{ scene.transform_component(), transform },
+    .{ scene.mesh_component(), beacon },
+    .{ scene.smallest_size_component(), c.cog_smallest_size{ .pixels = 0 } }, // always drawn
+});
+```
+
+Meshes of the game's own go into a list, the full one first, which stands in the place of the entity's mesh:
+
+```zig
+const rocks = scene.mesh_lods_create(core.new_resource_id(), &[_]c.cog_mesh_lod{
+    .{ .mesh = full },
+    .{ .mesh = simpler, .pixels = 200 }, // drawn under 200 pixels
+}, 2);
+_ = cog.createEntity(ecs, buffer, .{
+    .{ scene.transform_component(), transform },
+    .{ scene.mesh_lods_component(), rocks },
+});
+```
+
+`c.cog_mesh_lods_make` takes one mesh and makes the simpler ones itself. An artist's levels, cards that turn to the camera and a shader of the game's own that fades are in [Levels of detail](https://github.com/dvoyni/cog/blob/main/docs/architecture.md#levels-of-detail), and the [`lods` example](../../examples/lods/main.c), in C, shows an artist's levels, such cards and cog's own.
+
 ## Saving
 
 A world is saved by two of cog's own calls, which need no helper in Zig. `cog_world_write_json` writes its entities, with every component described, into JSON beside data of your own, and you write the file:

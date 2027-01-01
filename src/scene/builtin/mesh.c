@@ -841,9 +841,8 @@ bool scene_mesh_is_lost(cog_mesh mesh) {
 }
 
 const scene_mesh *scene_mesh_ready(cog_mesh mesh, const char *call) {
-    cog_resource_state state;
-    struct mesh *m = core_api->resource_object(mesh.id, &scene_mesh_resource, call, &state, nullptr);
-    return m && state == COG_RESOURCE_READY && m->drawn.vertices.id ? &m->drawn : nullptr;
+    struct mesh *m = scene_find_ready(mesh.id, &scene_mesh_resource, call);
+    return m && m->drawn.vertices.id ? &m->drawn : nullptr;
 }
 
 // ---- the attachment

@@ -2005,3 +2005,19 @@ On each system the sections above name, and in each browser. It checks the terra
 14. [ ] From the air, press `Hide repeats`, which turns blue. The land may be gone for a moment, the first time alone. The grass and the rock are now an even pattern that repeats; press it again, and no repeat catches the eye.
 15. [ ] Draw the slider to the left. The mountain and the far land grow simpler, with no gap. Draw it to the right: they are as fine as they get. No tree or stone changes.
 16. [ ] The log has `the island is shown` once, and no error and no warning.
+
+## Levels of detail
+
+On each system the sections above name, and in each browser. It checks the lods example, [`examples/lods`](../examples/lods/README.md). Build and bundle it as each system's section says, with `lods` among the names. On a phone one finger drags, and the step with a key is left out.
+
+1. [ ] Start the example. A green meadow under a blue sky: two lone trees at the left, figures in red shirts that walk away and back in the middle, a strip of grass beside them, a white statue on a block with a few rocks, a long row of columns with a red roof at the right, and a wood behind. At the top left stand the frames a second, the things drawn and the triangles, at the left is a dark square, `Go`, and at the bottom are the buttons `Walk` and `Crowd` and three sliders: `Detail 1.00`, `Fade 20 %` and `Smallest size 1.0`.
+2. [ ] Drag over the meadow: the view turns with the drag. Press on `Go` above its middle and hold, then move to its sides, then below its middle: the camera flies on where it looks, turns to that side, and flies back.
+3. [ ] Hold W, A, S and D, then each arrow. The camera flies forward, left, back and right, and never goes into the ground.
+4. [ ] Press `Walk`, which turns orange: the camera goes down to a person's height. Face the two lone trees from near by and go back slowly, until they are small. Each grows simpler over some steps at a time, as a fine grain in its leaves and at its edge, and never at a moment. No hole opens in it, it is never gone, and nothing flickers, while going and while standing still. Press `Walk` again.
+5. [ ] Go back to them and draw `Detail` to its left end. Both are pictures now. Fly around them: that of the left tree turns to the camera all the way, and stays as wide. The right one's is two cards that cross and do not turn. Neither is ever a thin line.
+6. [ ] With `Detail` there look at the statue, the rocks and the figures near by. They are plainly simpler, and still the same things. The figures' elbows and knees bend as they walk, and no part of them comes apart. Draw `Detail` to the right, slowly: all grows finer, fading.
+7. [ ] Put `Detail` in its middle and go along the columns close by, then away from them. The stone and the roof may change at different places. No gap opens between them.
+8. [ ] Fly above the strip of grass and look along it. Draw `Smallest size` slowly to the right: the far edge of the grass comes nearer and grows thin there, with no hard line. Go forward and back: tufts come and go by the same grain, and none blinks. Draw it back to the left end: the strip is whole.
+9. [ ] Draw `Fade` to the left end and go back from the trees: each level now comes at once. Standing still, none flickers to and fro. Draw it to the right end, 50 %: the grain lasts longer. Put it back to about 20 %.
+10. [ ] Press `Crowd`. Within a second trees, rocks and tufts stand all around, 2000 on a phone and on the web and 10,000 on a desktop. Fly over them, quickly too: nothing flickers, and nothing vanishes at the window's edges. Note the frames a second and the triangles, here and with `Detail` at 0.50. Press it again: they are gone.
+11. [ ] The log has `the meadow is shown` once, and no error and no warning.

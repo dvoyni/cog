@@ -780,6 +780,11 @@ uint64_t scene_pipelines_made(void);
 bool scene_material_ready(cog_material material, cog_component *instance_component, scene_fade_state *fade,
                           const char *call);
 
+// Whether all that material binds can be drawn with: each texture and buffer ready, or a texture failed where the
+// slot's default is drawn in its place. Each is asked about only until all are, and again once one is set or the
+// device was lost. A stale handle fails call. The render callback's, or a gather's, one thread at a time.
+bool scene_material_has_ready_bindings(cog_material material, const char *call);
+
 // The instance components every material made so far names, each once, in the order first named: up to capacity of
 // them into components, giving how many there are. From any thread.
 COG_THREADSAFE uint32_t scene_instance_components(cog_component *components, uint32_t capacity);
