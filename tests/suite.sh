@@ -12,9 +12,11 @@
 # lavapipe is installed, no implicit Vulkan layers, such as Steam's overlay, and
 # Mesa's EGL alone, since wgpu's GLES backend loads every EGL driver into every
 # test's process and NVIDIA's holds every process on the machine behind one lock
-# in its kernel driver as each opens it. On macOS, with one screen, they run one
-# after another, so that no line's window covers another's. The rest run beside
-# them, POOL at a time, a quarter of the cores where it is unset. On macOS
+# in its kernel driver as each opens it. Mesa's EGL draws in software and logs
+# fatal errors alone, since beside NVIDIA's driver it warns of a GPU it has no
+# driver for, in the output the tests compare. On macOS, with one screen, they
+# run one after another, so that no line's window covers another's. The rest run
+# beside them, POOL at a time, a quarter of the cores where it is unset. On macOS
 # cog.h compiles as C++ last.
 #
 #   tests/suite.sh [host|release]
@@ -113,6 +115,7 @@ EOF
   if [ -z "${__EGL_VENDOR_LIBRARY_FILENAMES:-}" ] && [ -f /usr/share/glvnd/egl_vendor.d/50_mesa.json ]; then
     export __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json
   fi
+  export LIBGL_ALWAYS_SOFTWARE="${LIBGL_ALWAYS_SOFTWARE:-1}" EGL_LOG_LEVEL="${EGL_LOG_LEVEL:-fatal}"
 fi
 
 # The lines that open windows, one per line: its name, then zig build's arguments.
