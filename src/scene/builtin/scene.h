@@ -4,6 +4,7 @@
 #define COG_SCENE_H
 
 #include "scene/linear_color.h"
+#include "scene/nearest_point.h"
 #include "ecs/api.h"
 #include "gfx/api.h"
 #include "cog.h"
@@ -891,6 +892,7 @@ typedef enum scene_mirror_term {
     SCENE_MIRROR_DRAW_ORDER,   // cog_draw_order, optional
     SCENE_MIRROR_ATLAS,        // scene_atlas, optional
     SCENE_MIRROR_LOCAL_BOUNDS, // cog_local_bounds, optional
+    SCENE_MIRROR_MESH_LODS,    // cog_mesh_lods, optional
 } scene_mirror_term;
 
 // What a sync uploaded to one column: the chunks copied, their entities and bytes, and the buffer updates that took.
@@ -1134,6 +1136,47 @@ bool scene_lods_is_mesh_given(cog_world world, cog_entity entity);
 
 // The lists step of scene's update (scene.c), with scene's own buffer.
 void scene_lods_derive(cog_scene scene, const char *call);
+
+// The levels of the entities of one look that share a list, as a frame's views choose among them, found once a
+// frame, with the looks (render.c).
+typedef struct scene_level {
+    float pixels_squared; // of the size it is drawn under; not read of the first's
+    uint32_t look;        // what it is drawn with, by its place among the frame's looks: that of the level before it
+                          // while it is not ready, scene_no_look for one that draws nothing
+} scene_level;
+
+constexpr uint32_t scene_no_look = UINT32_MAX;
+
+typedef struct scene_levels {
+    cog_mesh_lods lods;
+    float diagonal_squared; // of the full mesh's own box
+    uint32_t next;          // the next of its look's, as its look's first_levels
+    uint32_t count;
+    scene_level items[COG_MESH_MAX_LODS];
+} scene_levels;
+
+// The size, in pixels, under which a level given the size given, 0 for none, is drawn: pixels_before is that of the
+// level before it, INFINITY for the full mesh, and triangles_before how many that one's mesh has, or the last's before
+// that has one.
+float scene_find_level_pixels(float given, float pixels_before, uint32_t triangles_before);
+
+// The look of the level that an entity of box in the world, whose largest scale there is the root of scale_squared, is
+// drawn by in a view of detail: the last whose size it stands under, or else the first. Every view asks for every entity,
+// so what it compares is squared, with no root or division, and nothing branches by what it finds.
+static inline uint32_t scene_choose_level(const scene_levels *levels, const cog_scene_detail *detail, cog_box box,
+                                          float scale_squared) {
+    // As cog_scene_detail_get_pixels has it, the distance brought to the other side.
+    const cog_vec3 away = cog_vec3_sub(scene_find_nearest_point(box, detail->position), detail->position);
+    const float far = detail->is_orthographic ? 1 : cog_vec3_dot(away, away);
+    const float distance_squared = far > 1e-12f ? far : 1e-12f;
+    const float size_squared = levels->diagonal_squared * scale_squared * (detail->pixels * detail->pixels);
+    uint32_t look = levels->items[0].look;
+    for (uint32_t i = 1; i < levels->count; i++) {
+        const scene_level *level = &levels->items[i];
+        look = size_squared < level->pixels_squared * distance_squared ? level->look : look;
+    }
+    return look;
+}
 
 // Runs of slots in buffers of many owners' rows (runs.c): the free ones, sorted by start, none touching another, and
 // the first slot never given.

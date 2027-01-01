@@ -12,6 +12,7 @@
 #include "mesh_anim/builtin/mesh_anim.h"
 #include "platform/api.h"
 #include "scene/api.h"
+#include "scene/nearest_point.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -123,9 +124,7 @@ typedef struct morphed_view {
 static bool is_under_pixel(const cog_scene_draw_data *draw, const cog_record *row, float reach) {
     const cog_bounds *bounds = cog_record_value(row, scene_api->bounds_component());
     if (!bounds) return false;
-    const cog_vec3 view = draw->detail.position, low = bounds->box.min, high = bounds->box.max;
-    const cog_vec3 nearest = {cog_clamp(view.x, low.x, high.x), cog_clamp(view.y, low.y, high.y),
-                              cog_clamp(view.z, low.z, high.z)};
+    const cog_vec3 nearest = scene_find_nearest_point(bounds->box, draw->detail.position);
     return reach * cog_scene_detail_get_pixels(&draw->detail, nearest) < 1;
 }
 

@@ -13,25 +13,27 @@
 // is shown, in some layer, with a mesh and a material both ready, and not wholly outside its clip: its slot in the
 // mirror, its world bounds, its cog_bounds or, before its update gave it one, its mesh's under its world transform, and
 // its look: its mesh, its material, that one's instance component, the atlas its sprite or text draws from and whether
-// its world transform mirrors it, held once for all sharing it. One with cog_local_bounds and no mesh is kept too
-// where COG_SCENE_DRAW_HOOK has subscribers, who may have it drawn. Many chunks are gone through on several threads at
-// once, each entity kept at its slot. The slots kept are then listed in tree order, depth first over the forest with
-// its roots in order, then those outside the tree by entity index: each entity has a number in that order, so they are
-// put in their places, not sorted. It also keeps each camera's visible lights.
+// its world transform mirrors it, held once for all sharing it, as are the looks of the levels of its cog_mesh_lods.
+// One with cog_local_bounds and no mesh is kept too where COG_SCENE_DRAW_HOOK has subscribers, who may have it drawn.
+// Many chunks are gone through on several threads at once, each entity kept at its slot. The slots kept are then listed
+// in tree order, depth first over the forest with its roots in order, then those outside the tree by entity index: each
+// entity has a number in that order, so they are put in their places, not sorted. It also keeps each camera's visible
+// lights.
 //
 // The first draw of a view in a frame lays it out, and later draws of that view, such as a second pipeline's, reuse it:
 // the entities in its layers whose world bounds reach its frustum, the rest culled, many culled on several threads
-// at once, ordered opaque first, front to back, then the others by cog_draw_order, then back to front, those at one
-// order and depth in tree order. Each has a number that says so, and they are ordered by its bytes, comparing none,
-// neighbours of one number and look as one, or left where tree order is already that, as in a 2D scene at one depth.
-// They are batched into instanced draws of entities sharing a mesh, a material and the atlases they draw from, mirrored
-// ones apart. Opaque entities batch whatever their order; the others only in runs, so their order holds. The layout is
-// group 0's one buffer for the view, kept until the next prepare, since WebGPU applies a frame's buffer writes before
-// its draws: the view with the scene's time and ambient light, the lights the view sees, then the indices, each
-// instance's slot in the mirror, one draw's after another's, bound once for the view: a draw reads its own from its
-// first instance, so a view of many draws makes no bind group for each. Each draw binds the mirror's buffer of its
-// material's instance component where that changes, beside the mirror's other columns, its material's group 1 where the
-// material changes, and its atlas in group 3 where the atlas changes.
+// at once, each that has levels of detail by the one for how large it stands in the view, ordered opaque first, front to
+// back, then the others by cog_draw_order, then back to front, those at one order and depth in tree order. Each has a
+// number that says so, and they are ordered by its bytes, comparing none, neighbours of one number and look as one, or
+// left where tree order is already that, as in a 2D scene at one depth. They are batched into instanced draws of
+// entities sharing a mesh, a material and the atlases they draw from, mirrored ones apart. Opaque entities batch
+// whatever their order; the others only in runs, so their order holds. The layout is group 0's one buffer for the view,
+// kept until the next prepare, since WebGPU applies a frame's buffer writes before its draws: the view with the scene's
+// time and ambient light, the lights the view sees, then the indices, each instance's slot in the mirror, one draw's
+// after another's, bound once for the view: a draw reads its own from its first instance, so a view of many draws makes
+// no bind group for each. Each draw binds the mirror's buffer of its material's instance component where that changes,
+// beside the mirror's other columns, its material's group 1 where the material changes, and its atlas in group 3 where
+// the atlas changes.
 //
 // Once a view is culled COG_SCENE_DRAW_HOOK's subscribers, where there are any, are told what it draws and may give
 // those entities joints' matrices and moved vertices, kept for the views laid out after it until the next prepare, in
@@ -116,6 +118,8 @@ typedef struct look {
     bool numbered;          // its entities are drawn by scene_api->drawing_add, each instance with a number
     const scene_given *given; // what was given with their drawings, of the same content, bound in group 3; NULL for
                               // nothing, as with an atlas
+    uint32_t first_levels;    // those of its entities that have a list of levels, by their place among the render's
+                              // plus 1, a chain of one for each list; 0 for none
 } look;
 
 // Whether look p is a sprite's or a text's.
@@ -123,13 +127,16 @@ static bool is_sprite_or_text(const look *p) {
     return p->atlas.texture.id;
 }
 
-// An entity a prepare kept, at its slot in the mirror: its look, among the prepare's, and its world bounds. Small, as
-// every frame writes and reads one for each. One not kept has no entity.
+// An entity a prepare kept, at its slot in the mirror: its look, among the prepare's, its full mesh's where it has a
+// list of levels, and its world bounds. Small, as every frame writes and reads one for each. One not kept has no
+// entity.
 typedef struct prepared {
     cog_entity entity;
     uint32_t layers;
     uint32_t look;
     int32_t draw_order; // its cog_draw_order's, 0 without one
+    uint32_t levels;    // those of its list of levels, by their place among the prepare's plus 1, 0 for none
+    float scale_squared; // of its largest in the world, where it has levels
     cog_box bounds;
 } prepared;
 
@@ -163,8 +170,8 @@ typedef struct depth_buffer {
 // The depth buffers' format.
 constexpr cog_gfx_format depth_format = COG_GFX_FORMAT_DEPTH32F;
 
-// How a view being laid out sees a node: not at all, being of another layer or drawn no times; outside its frustum;
-// within it with no mesh, which only a subscriber has drawn; or drawn.
+// How a view being laid out sees a node: not at all, being of another layer, at a level with no mesh or drawn no times;
+// outside its frustum; within it with no mesh, which only a subscriber has drawn; or drawn.
 typedef enum node_visibility : uint32_t { UNSEEN, CULLED, UNMESHED, OPAQUE, BLENDED } node_visibility;
 
 // A node as such a view sees it: the key it sorts by, as an entry's, and its look, both for one drawn alone.
@@ -203,10 +210,12 @@ typedef struct layout {
 } layout;
 
 // What a view shows, as COG_SCENE_DRAW_HOOK's subscribers are told of it, with room for every prepared entity: each
-// entity, its place among the prepared nodes in tree order, and where its joints' matrices and its moved vertices
-// begin.
+// entity, what it draws, its place among the prepared nodes in tree order, and where its joints' matrices and its moved
+// vertices begin.
 typedef struct told_view {
     cog_entity *entities;
+    cog_mesh *meshes;
+    cog_material *materials;
     uint32_t *nodes;
     uint32_t *first_joints, *first_vertices; // in one block at first_joints
     uint32_t count;
@@ -236,6 +245,8 @@ struct scene_render {
     // hash leads or at the first free one after. At most half of it is taken.
     uint32_t *look_table;
     uint32_t look_table_capacity; // a power of 2
+    scene_levels *levels; // of the looks' entities that have a list
+    uint32_t levels_count, levels_capacity;
     uint32_t *tree; // by entity index: its number in tree order, UINT32_MAX outside the tree
     uint32_t tree_capacity;
     uint32_t *places; // by number in tree order, those outside the tree after it by entity index: its slot
@@ -304,9 +315,12 @@ void scene_render_free(scene_render *r) {
     core->free(r->seen_nodes);
     core->free(r->looks);
     core->free(r->look_table);
+    core->free(r->levels);
     core->free(r->tree);
     core->free(r->places);
     core->free(r->told.entities);
+    core->free(r->told.meshes);
+    core->free(r->told.materials);
     core->free(r->told.nodes);
     core->free(r->told.first_joints);
     scene_drawing_list_free(&r->drawings);
@@ -390,17 +404,17 @@ static cog_material default_material(void) {
     return material;
 }
 
-// What an entity drawing mesh, mirrored or not, and material from atlas draws with: its look's place among the
-// render's, no_look while either is not ready.
+// What an entity drawing mesh, mirrored or not, and material from atlas, with lods, draws with: its look's place among
+// the render's, scene_no_look while either is not ready, and its levels', as prepared has it.
 typedef struct found_look {
     cog_mesh mesh;
     cog_material material;
     scene_atlas atlas;
+    cog_mesh_lods lods; // 0 for none
     bool mirrored;
     uint32_t place;
+    uint32_t levels;
 } found_look;
-
-constexpr uint32_t no_look = UINT32_MAX;
 
 // The looks one thread's share of a gather found, each at its hash's place, the last to land there: so entities whose
 // looks alternate, as a game's sprites of several atlases do, take the locks a lookup takes once each, not every time
@@ -488,44 +502,81 @@ static void reserve_table_entry(scene_render *r) {
 }
 
 static inline bool is_look_of(const found_look *f, cog_mesh mesh, cog_material material, const scene_atlas *atlas,
-                              bool mirrored) {
-    return f->mesh.id == mesh.id && f->material.id == material.id && f->mirrored == mirrored &&
+                              cog_mesh_lods lods, bool mirrored) {
+    return f->mesh.id == mesh.id && f->material.id == material.id && f->lods.id == lods.id && f->mirrored == mirrored &&
            !memcmp(&f->atlas, atlas, sizeof *atlas);
 }
 
-// The place among g's render's looks of the one item is for: one any thread added, which needs no looking up, or a new
-// one. no_look while its mesh or its material is not ready, a stale one failing the call.
-static uint32_t find_shared_look(gathering *g, found_looks *found, const found_look *item) {
+// The place among g's render's looks of wanted, told by its mesh, its material, its atlas and its mirroring: one any
+// thread added, which needs no looking up, or a new one. scene_no_look while its mesh or its material is not ready, a
+// stale one failing the call. With the lock on looks held, so that one thread alone looks each up, and searches the
+// table once.
+static uint32_t find_place(const gathering *g, found_looks *found, const look *wanted) {
     scene_render *r = g->render;
-    const look wanted = {
-        .mesh = item->mesh, .material = item->material, .atlas = item->atlas, .mirrored = item->mirrored};
-    core_api->mutex_lock(&g->looks);
     reserve_table_entry(r);
-    uint32_t *entry = find_table_entry(r, &wanted);
-    // Looked up with the lock held, so that one thread alone does it for each look, and searches the table once.
-    if (!*entry && look_up(found, item->mesh, item->material, g->call)) {
-        found->looked_up.atlas = item->atlas;
-        found->looked_up.mirrored = item->mirrored;
+    uint32_t *entry = find_table_entry(r, wanted);
+    if (!*entry && look_up(found, wanted->mesh, wanted->material, g->call)) {
+        found->looked_up.atlas = wanted->atlas;
+        found->looked_up.mirrored = wanted->mirrored;
         *entry = add_look(r, &found->looked_up) + 1;
     }
-    const uint32_t place = *entry - 1; // no_look for none
-    core_api->mutex_unlock(&g->looks);
-    return place;
+    return *entry - 1; // scene_no_look for none
 }
 
-// The place among g's render's looks of mesh, 0 for none, mirrored or not, and material with atlas, NULL for none: one
-// found holds, or else find_shared_look's.
-static inline uint32_t find_look(gathering *g, found_looks *found, cog_mesh mesh, cog_material material,
-                                 const scene_atlas *atlas, bool mirrored) {
+// The levels of lods for the entities of the look at place among g's render's, as prepared has them: those any thread
+// added, or new ones, each level's look found as an entity's is. 0 where lods is not ready, or no longer the list that
+// the look's mesh is of, as one set since the update. With the lock on looks held.
+static uint32_t find_levels(const gathering *g, found_looks *found, uint32_t place, cog_mesh_lods lods) {
+    scene_render *r = g->render;
+    look wanted = r->looks[place];
+    for (uint32_t i = wanted.first_levels; i; i = r->levels[i - 1].next)
+        if (r->levels[i - 1].lods.id == lods.id) return i;
+    // The update has told of a stale one.
+    const scene_mesh_lods *list = scene_find_mesh_lods(lods, nullptr);
+    if (!list || list->items[0].mesh.id != wanted.mesh.id) return 0;
+    const cog_box box = scene_mesh_get_bounds(wanted.mesh);
+    const cog_vec3 diagonal = cog_vec3_sub(box.max, box.min);
+    scene_levels levels = {.lods = lods,
+                           .diagonal_squared = cog_vec3_dot(diagonal, diagonal),
+                           .next = wanted.first_levels,
+                           .count = list->count,
+                           .items[0] = {.look = place}};
+    const scene_mesh *drawn = wanted.drawn; // the last level's that has one ready
+    float pixels = INFINITY;                // the last level's
+    for (uint32_t i = 1; i < list->count; i++) {
+        const cog_mesh_lod *lod = &list->items[i];
+        const uint32_t triangles = (drawn->index_count ? drawn->index_count : drawn->vertex_count) / 3;
+        scene_level *level = &levels.items[i];
+        pixels = scene_find_level_pixels(lod->pixels, pixels, triangles);
+        *level = (scene_level){pixels * pixels, scene_no_look};
+        if (!lod->mesh.id) continue;
+        wanted.mesh = lod->mesh;
+        level->look = find_place(g, found, &wanted);
+        if (level->look == scene_no_look) level->look = levels.items[i - 1].look;
+        else drawn = r->looks[level->look].drawn;
+    }
+    r->levels = scene_make_room(r->levels, &r->levels_capacity, r->levels_count + 1, sizeof *r->levels);
+    r->levels[r->levels_count++] = levels;
+    return r->looks[place].first_levels = r->levels_count;
+}
+
+// What an entity of mesh, 0 for none, mirrored or not, and material with atlas, NULL for none, and lods, 0 for none,
+// draws with: what found holds, or else what g's render's looks give.
+static inline const found_look *find_look(gathering *g, found_looks *found, cog_mesh mesh, cog_material material,
+                                          const scene_atlas *atlas, cog_mesh_lods lods, bool mirrored) {
     static const scene_atlas none;
     if (!atlas) atlas = &none;
-    if (found->last && is_look_of(found->last, mesh, material, atlas, mirrored)) return found->last->place;
+    if (found->last && is_look_of(found->last, mesh, material, atlas, lods, mirrored)) return found->last;
     found_look *item = &found->items[hash_look(mesh, material, atlas->texture, mirrored) >> 59];
     found->last = item;
-    if (is_look_of(item, mesh, material, atlas, mirrored)) return item->place;
-    *item = (found_look){mesh, material, *atlas, mirrored, no_look};
-    item->place = find_shared_look(g, found, item);
-    return item->place;
+    if (is_look_of(item, mesh, material, atlas, lods, mirrored)) return item;
+    *item = (found_look){mesh, material, *atlas, lods, mirrored};
+    core_api->mutex_lock(&g->looks);
+    item->place = find_place(g, found, &(look){.mesh = mesh, .material = material, .atlas = *atlas,
+                                               .mirrored = mirrored});
+    if (lods.id && item->place != scene_no_look) item->levels = find_levels(g, found, item->place, lods);
+    core_api->mutex_unlock(&g->looks);
+    return item;
 }
 
 // The columns of a mirror's chunk an entity is kept from, NULL for each it lacks.
@@ -540,8 +591,20 @@ typedef struct kept_from {
     const cog_local_bounds *local_bounds;
     const cog_draw_order *draw_orders;
     const scene_atlas *atlases;
+    const cog_mesh_lods *lods;
     const cog_entity *ids;
 } kept_from;
+
+// The largest scale of m, the length of the longest of its axes, squared.
+static inline float get_largest_scale_squared(const cog_mat4 *m) {
+    float largest = 0;
+    for (int i = 0; i < 12; i += 4) {
+        const cog_vec3 axis = {m->m[i], m->m[i + 1], m->m[i + 2]};
+        const float length_squared = cog_vec3_dot(axis, axis);
+        largest = length_squared > largest ? length_squared : largest;
+    }
+    return largest;
+}
 
 // Whether m mirrors what it transforms, turning a triangle's winding around: its upper 3x3's determinant is negative.
 static inline bool is_mirroring(const cog_mat4 *m) {
@@ -565,8 +628,9 @@ static inline bool keep(gathering *g, const kept_from *c, uint32_t row, prepared
     if (!material.id) material = g->unnamed;
     // A sprite's or a text's faces show from both sides, so a flipped one still batches with the others.
     const scene_atlas *atlas = c->atlases ? &c->atlases[row] : nullptr;
-    uint32_t look = find_look(g, found, mesh, material, atlas, !atlas && is_mirroring(&world->matrix));
-    if (look == no_look) return false;
+    const found_look *shown = find_look(g, found, mesh, material, atlas, c->lods ? c->lods[row] : (cog_mesh_lods){},
+                                        !atlas && is_mirroring(&world->matrix));
+    if (shown->place == scene_no_look) return false;
     cog_box own_box = {}; // in its own space
     bool clipped = memcmp(own->clip, (float[])scene_unclipped, sizeof own->clip);
     if (!c->bounds || clipped) {
@@ -578,7 +642,9 @@ static inline bool keep(gathering *g, const kept_from *c, uint32_t row, prepared
     *node = (prepared){
         .entity = c->ids[row],
         .layers = own->layers,
-        .look = look,
+        .look = shown->place,
+        .levels = shown->levels,
+        .scale_squared = shown->levels ? get_largest_scale_squared(&world->matrix) : 0,
         .draw_order = c->draw_orders ? c->draw_orders[row].order : 0,
         // Bounds its update derived, or those under its world transform.
         .bounds = c->bounds ? c->bounds[row].box : scene_box_transform(own_box, world->matrix),
@@ -603,6 +669,7 @@ static void keep_chunks(void *payload, uint32_t first, uint32_t end) {
             .local_bounds = cog_chunk_column(chunk, SCENE_MIRROR_LOCAL_BOUNDS),
             .draw_orders = cog_chunk_column(chunk, SCENE_MIRROR_DRAW_ORDER),
             .atlases = cog_chunk_column(chunk, SCENE_MIRROR_ATLAS),
+            .lods = cog_chunk_column(chunk, SCENE_MIRROR_MESH_LODS),
             .ids = cog_chunk_ids(chunk),
         };
         prepared *nodes = g->render->nodes + g->starts[i];
@@ -691,6 +758,8 @@ static void gather(scene_render *r, scene_tree *tree, const char *call) {
         if (r->draw_hook.id) {
             told_view *told = &r->told;
             told->entities = core->realloc(told->entities, r->capacity * sizeof *told->entities);
+            told->meshes = core->realloc(told->meshes, r->capacity * sizeof *told->meshes);
+            told->materials = core->realloc(told->materials, r->capacity * sizeof *told->materials);
             told->nodes = core->realloc(told->nodes, r->capacity * sizeof *told->nodes);
             told->first_joints = core->realloc(told->first_joints, r->capacity * 2 * sizeof *told->first_joints);
             told->first_vertices = told->first_joints + r->capacity;
@@ -817,7 +886,7 @@ static void prepare(cog_scene scene, scene_render *r, const char *call) {
         r->layouts[i].buffer = (cog_gfx_buffer){};
     }
     r->layout_count = 0;
-    r->count = r->look_count = 0;
+    r->count = r->look_count = r->levels_count = 0;
     memset(r->look_table, 0, r->look_table_capacity * sizeof *r->look_table);
     scene_drawing_list_drop_given(&r->drawings);
     scene_moved_begin_frame(&r->moved);
@@ -972,7 +1041,7 @@ typedef struct cull_work {
 // The nodes a thread culls at a time.
 constexpr uint32_t nodes_an_item = 4096;
 
-// Finds how the view sees the nodes from first to end in tree order.
+// Finds how the view sees the nodes from first to end in tree order, each that has levels at the one it chooses.
 static void cull_nodes(void *payload, uint32_t first, uint32_t end) {
     const cull_work *work = payload;
     const scene_render *r = work->render;
@@ -987,14 +1056,22 @@ static void cull_nodes(void *payload, uint32_t first, uint32_t end) {
             seen->visibility = CULLED;
             continue;
         }
+        uint32_t place = p->look;
+        if (p->levels) {
+            place = scene_choose_level(&r->levels[p->levels - 1], &work->v->detail, p->bounds, p->scale_squared);
+            if (place == scene_no_look) {
+                seen->visibility = UNSEEN;
+                continue;
+            }
+        }
         cog_vec3 c = cog_vec3_scale(cog_vec3_add(p->bounds.min, p->bounds.max), 0.5f);
         uint32_t depth = depth_key(-cog_mat4_transform_point(work->v->view, c).z);
-        const look *drawn = &r->looks[p->look];
+        const look *drawn = &r->looks[place];
         // A draw order's sign flipped, so a negative one is the lower number.
         if (drawn->blended)
-            *seen = (seen_node){(uint64_t)((uint32_t)p->draw_order ^ 1u << 31) << 32 | ~depth, p->look, BLENDED};
+            *seen = (seen_node){(uint64_t)((uint32_t)p->draw_order ^ 1u << 31) << 32 | ~depth, place, BLENDED};
         else
-            *seen = (seen_node){(uint64_t)p->look << 32 | depth, p->look, OPAQUE};
+            *seen = (seen_node){(uint64_t)place << 32 | depth, place, OPAQUE};
         if (!drawn->drawn) seen->visibility = UNMESHED;
     }
 }
@@ -1233,7 +1310,7 @@ static void apply_drawings(scene_render *r, layout *l, cog_arena *arena) {
         nodes[count++].drawing = drawing;
     }
     if (count) qsort(nodes, count, sizeof *nodes, compare_numbered_nodes);
-    for (uint32_t i = 0, place = no_look; i < count; i++) {
+    for (uint32_t i = 0, place = scene_no_look; i < count; i++) {
         look *numbered = &nodes[i].look;
         const scene_drawing *drawing = nodes[i].drawing;
         seen_node *seen = &r->seen_nodes[drawing->node];
@@ -1241,9 +1318,9 @@ static void apply_drawings(scene_render *r, layout *l, cog_arena *arena) {
             const bool is_drawn =
                 !drawing->given || !drawing->given->binding_count ||
                 scene_material_check_group_3(numbered->material, r->nodes[r->ordered[drawing->node]].entity, call);
-            place = is_drawn ? add_look(r, numbered) : no_look;
+            place = is_drawn ? add_look(r, numbered) : scene_no_look;
         }
-        if (place == no_look) continue;
+        if (place == scene_no_look) continue;
         const look *drawn = &r->looks[place];
         seen->look = place;
         seen->visibility = drawn->blended ? BLENDED : OPAQUE;
@@ -1266,6 +1343,9 @@ static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, c
         if (r->seen_nodes[i].visibility < UNMESHED) continue;
         const uint32_t slot = r->ordered[i], place = told->count++;
         told->entities[place] = r->nodes[slot].entity;
+        const look *drawn = &r->looks[r->seen_nodes[i].look];
+        told->meshes[place] = drawn->mesh;
+        told->materials[place] = drawn->material;
         told->nodes[place] = i;
         told->first_joints[place] = r->moved.given[slot].first_joint;
         told->first_vertices[place] = r->moved.given[slot].first_vertex;
@@ -1273,8 +1353,8 @@ static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, c
     scene_drawing_list_begin(&r->drawings, r->capacity);
     r->calling_draw_subscribers = true;
     cog_hook_trigger(r->draw_hook,
-                     &(cog_scene_draw_data){scene, told->entities, told->count, told->first_joints,
-                                            told->first_vertices, l->v.view, l->v.projection,
+                     &(cog_scene_draw_data){scene, told->entities, told->count, told->meshes, told->materials,
+                                            told->first_joints, told->first_vertices, l->v.view, l->v.projection,
                                             l->v.detail});
     r->calling_draw_subscribers = false;
     for (uint32_t i = 0; i < told->count; i++) {

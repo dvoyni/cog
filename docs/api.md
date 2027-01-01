@@ -4152,6 +4152,8 @@ typedef struct cog_scene_draw_data {
     cog_scene         scene;
     const cog_entity *entities;       // those the view shows after culling, each once, in no particular order
     uint32_t          entity_count;
+    const cog_mesh     *meshes;       // what each of entities draws in this view, its level's; 0 for one with no mesh
+    const cog_material *materials;    // and the material it draws with
     uint32_t         *first_joints;   // for each of entities, where its joints' matrices begin, by
                                       // scene_api->joint_matrices_add: 0 = none, the mesh drawn as it is. A
                                       // subscriber writes it, and what it wrote stands for the frame's later views too
@@ -4174,7 +4176,7 @@ typedef struct cog_scene_move_vertices_data {
 // as it is given.
 typedef struct cog_scene_drawing {
     uint32_t             entity;     // its place in cog_scene_draw_data's entities
-    cog_mesh             mesh;       // 0 = its cog_mesh
+    cog_mesh             mesh;       // 0 = its own in the view, of cog_scene_draw_data's meshes
     uint32_t             count;      // how many times, all in one draw; 0 = not in this view
     const cog_gfx_bind  *bindings;   // group 3, array index = @binding; the subscriber keeps what they name until the
                                      // frame has been drawn

@@ -101,6 +101,7 @@ scene_mirror *scene_mirror_make(cog_world world) {
         [SCENE_MIRROR_DRAW_ORDER] = {scene_components.draw_order, COG_TERM_READONLY | COG_TERM_OPTIONAL},
         [SCENE_MIRROR_ATLAS] = {scene_components.atlas, COG_TERM_READONLY | COG_TERM_OPTIONAL},
         [SCENE_MIRROR_LOCAL_BOUNDS] = {scene_components.local_bounds, COG_TERM_READONLY | COG_TERM_OPTIONAL},
+        [SCENE_MIRROR_MESH_LODS] = {scene_components.mesh_lods, COG_TERM_READONLY | COG_TERM_OPTIONAL},
     };
 
     scene_mirror *mirror = core_api->alloc_zero(sizeof *mirror);
