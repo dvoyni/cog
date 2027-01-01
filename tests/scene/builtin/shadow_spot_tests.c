@@ -126,15 +126,15 @@ static void drawing_maps(void) {
     put(scene_world, scene_camera, scene_api->camera_component(), &(cog_camera){.far_plane = 300});
     add_light((cog_vec3){}, look_down(), (cog_light){.type = COG_LIGHT_DIRECTIONAL, .cast_shadows = true});
     const cog_gfx_texture maps = passes[3].bindings[6].texture;
-    CHECK_PASSES("dcdc"); // the sun's, and the right one's for the second camera alone
-    passes = passes_drawn(4);
+    CHECK_PASSES("dcddc"); // the sun's for each, and the right one's for the second camera alone
+    passes = passes_drawn(5);
     CHECK(passes[1].bindings[5].texture.id != empty.id);
     CHECK_EQ_UINT(empty.id, passes[1].bindings[6].texture.id);
-    CHECK_EQ_UINT(maps.id, passes[3].bindings[6].texture.id);
+    CHECK_EQ_UINT(maps.id, passes[4].bindings[6].texture.id);
 
     // They go with the scene, though no lamp casts any more.
     write_light(right)->cast_shadows = false;
-    CHECK_PASSES("dcc");
+    CHECK_PASSES("dcdc");
     scene_api->destroy(scene);
     CHECK_EQ_UINT(0, gfx_api->texture_get_layers(maps)); // which logs that it is stale
     scene = (cog_scene){};

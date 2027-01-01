@@ -46,12 +46,13 @@ gpu_shadow_map scene_make_gpu_shadow_map(const cog_mat4 *view, const cog_mat4 *p
 // read by edge's samples round it.
 float scene_find_map_border(cog_shadow_edge edge, float normal_bias);
 
-// The part of a perspective view between two distances along it.
+// The part of a view between two distances along it.
 typedef struct scene_view_slice {
+    bool is_orthographic;         // it is as wide everywhere, by side and up, as a perspective one is a metre along it
     cog_vec3 position, direction; // the camera's, and the way it looks, of length 1
-    cog_vec3 side, up;            // a metre along it, from its middle to its right edge and to its upper one
+    cog_vec3 side, up;            // there, from its middle to its right edge and to its upper one
     float from, to;               // metres along it
-    float spread;                 // the tangents of half its width and of half its height, each squared, added
+    float spread;                 // half its width and half its height there, each squared, added
 } scene_view_slice;
 
 // Whether shadows gives its cascades' ends, and not a share to find them by.
@@ -74,7 +75,8 @@ typedef struct scene_sun_view {
 
 // The view of a light shining along direction, of length 1, into a map of size texels a side that holds a sphere round
 // slice and border texels more on every side. Of one slice, wherever its camera stands and looks, the maps are of one
-// size and apart by whole texels, so that an edge in them stands still.
+// size and apart by whole texels, so that an edge in them stands still. An orthographic one's size takes coarse steps,
+// so its maps are so too while from and to change by less.
 scene_sun_view scene_fit_sun_view(const scene_view_slice *slice, cog_vec3 direction, uint32_t size, float border);
 
 // What a spot light sees.

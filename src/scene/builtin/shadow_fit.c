@@ -1,7 +1,7 @@
 // Where a shadow map lies (architecture.md, Scene, Shadows), by arithmetic alone. What a camera sees is cut by distance
 // into cascades, each with a map of the sun's. That holds a sphere round its cascade, which is as large whatever way the
 // camera looks, and moves by whole texels: a texel then covers the same part of the world in every frame, and an edge
-// does not crawl as the camera moves.
+// does not crawl as the camera moves. An orthographic camera has one map, a sphere round what it shows.
 //
 // Those texels are counted from a place near the camera. Counted from the world's origin, a sun that turns would sweep
 // them over things far from there by many texels a frame.
@@ -63,12 +63,25 @@ uint32_t scene_cut_cascades(const scene_view_slice *seen, const cog_camera_shado
     return count;
 }
 
+// length, or up to a quarter more, by 4 steps from one to twice as large. What an orthographic camera shows is as deep
+// as the things in it, which move, come and go, and edges move with each change of its map's size.
+static float round_up_coarsely(float length) {
+    int exponent;
+    const float fraction = frexpf(length, &exponent); // from a half to 1
+    // One right at a step, but for rounding, stays there.
+    return ldexpf(ceilf(fraction * 8 - 1e-4f) / 8, exponent);
+}
+
 scene_sun_view scene_fit_sun_view(const scene_view_slice *slice, cog_vec3 direction, uint32_t size, float border) {
     // The least sphere round the slice has its middle along the view where the nearer corners are as far as the farther
     // ones, and where that is past the slice's end, at the end.
-    const float along = fminf((slice->from + slice->to) / 2 * (1 + slice->spread), slice->to);
+    const float wider = slice->is_orthographic ? 0 : slice->spread;
+    const float along = fminf((slice->from + slice->to) / 2 * (1 + wider), slice->to);
     const float beyond = slice->to - along;
-    const float radius = sqrtf(beyond * beyond + slice->to * slice->to * slice->spread);
+    // How many times side and up it is wide at its ends.
+    const float from_width = slice->is_orthographic ? 1 : slice->from, to_width = slice->is_orthographic ? 1 : slice->to;
+    const float least_radius = sqrtf(beyond * beyond + to_width * to_width * slice->spread);
+    const float radius = slice->is_orthographic ? round_up_coarsely(least_radius) : least_radius;
     const float texel = 2 * radius / find_inner_size(size, border);
     const float half = texel * (float)size / 2;
 
@@ -82,12 +95,12 @@ scene_sun_view scene_fit_sun_view(const scene_view_slice *slice, cog_vec3 direct
     view.m[12] = -(origin.x + roundf(middle.x / texel) * texel);
     view.m[13] = -(origin.y + roundf(middle.y / texel) * texel);
     view.m[14] = -(origin.z + roundf(middle.z / texel) * texel);
-    // The slice is nearest to the light at a corner of one of its ends, which are as wide as they are far.
+    // The slice is nearest to the light at a corner of one of its ends.
     const cog_vec3 to_light = cog_vec3_scale(direction, -1);
-    const float slant = cog_vec3_dot(slice->direction, to_light) + fabsf(cog_vec3_dot(slice->side, to_light)) +
-                        fabsf(cog_vec3_dot(slice->up, to_light));
+    const float slant = cog_vec3_dot(slice->direction, to_light);
+    const float aside = fabsf(cog_vec3_dot(slice->side, to_light)) + fabsf(cog_vec3_dot(slice->up, to_light));
     const float toward = cog_mat4_transform_point(view, slice->position).z +
-                         fmaxf(slice->from * slant, slice->to * slant);
+                         fmaxf(slice->from * slant + from_width * aside, slice->to * slant + to_width * aside);
     return (scene_sun_view){view, cog_mat4_ortho(-half, half, -half, half, 0, half), texel, toward};
 }
 

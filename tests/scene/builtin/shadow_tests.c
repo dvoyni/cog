@@ -11,6 +11,8 @@
 // the next and fades with the last. Then several suns, in the same two ways: which cast, and into which layers. And two
 // cameras: on headless each one's own shadows, in the maps of both, and that one which shows nothing that reads shadows
 // has none, and by pixels side by side on one target.
+// And an orthographic camera's one map: on headless how large it is by what the camera shows, and by pixels, from
+// straight above and at an angle, that its shadows stand still as the camera moves.
 
 #include "cog.h"
 #include "offscreen.h"
@@ -18,6 +20,7 @@
 #include "test.h"
 
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 static cog_entity add_sun(cog_quat rotation, cog_light light) {
@@ -105,10 +108,9 @@ static void drawing_maps(void) {
                      bright = add_sun(across, (cog_light){.intensity = 1, .color = {.5f, 3, 1}, .layers = 6,
                                                           .cast_shadows = true});
     add_sun(down, (cog_light){.intensity = 9});
-    // An orthographic camera has no map, nor has one with nothing that casts before it.
     add_mesh("cog:meshes/cube", (cog_vec3){0, 0, -10}, cog_quat_identity(), (cog_vec3){1, 1, 1}, (cog_material){}, 1);
-    CHECK(settle_id("cog:shaders/lit") && step_until_variants_ready() && platform_api->test_step());
-    check_no_map();
+    // The second time for the variants that the map asks for.
+    for (int i = 0; i < 2; i++) CHECK(settle_id("cog:shaders/lit") && platform_api->test_step());
     cog_camera camera = {.fov_y = 1.57079632679489661923f, .far_plane = 50};
     put(scene_world, scene_camera, scene_api->camera_component(), &camera);
 
@@ -1245,5 +1247,201 @@ TEST_CHILD(casts_by_two_suns) {
 TEST(of_two_suns_the_brighter_casts_until_the_other_is_and_both_where_two_may) {
     struct test_child child;
     SPAWN(casts_by_two_suns, &child);
+    check_child(&child);
+}
+
+// ---- an orthographic camera's one map
+
+static cog_entity add_box(cog_vec3 position, cog_vec3 scale, cog_material material, uint32_t layers) {
+    return add_mesh("cog:meshes/cube", position, cog_quat_identity(), scale, material, layers);
+}
+
+// Checks that the next frame draws one map, which holds a sphere of radius metres, and that the picture's shadows end
+// nowhere.
+static void check_one_map(float radius) {
+    CHECK(platform_api->test_step());
+    const scene_inspected_pass *map = get_map_pass();
+    CHECK(map);
+    const read_shadows *read = map[1].bindings[4].data.ptr;
+    CHECK_EQ_UINT(1, read->cascade_count);
+    for (int i = 0; i < 4; i++) CHECK(read->cascade_ends[i] > 1e9f);
+    // The edge of 3 by 3 takes 5 texels on each side.
+    CHECK_EQ_FLOAT(radius, read->maps[0].texel * (2048 - 10) / 2, .01f);
+}
+
+static void set_shown(cog_entity entity, bool is_shown, uint32_t layers) {
+    put(scene_world, entity, scene_api->visibility_component(), &(cog_visibility){is_shown, layers});
+}
+
+static void sizing_one_map(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    scene_inspect(true);
+    // From 500 m up, a picture of 64 by 20 m, half of whose diagonal is 33.5. The next size is 40, and then 48.
+    cog_camera camera = {.projection = COG_CAMERA_ORTHOGRAPHIC, .height = 20, .layers = 3};
+    put(scene_world, scene_camera, scene_api->camera_component(), &camera);
+    *transform_of(scene_world, scene_camera) =
+        (cog_transform){{0, 500, 0}, cog_quat_from_euler(-1.57079633f, 0, 0), {1, 1, 1}};
+    add_sun(cog_quat_from_euler(-1, 0, 0), (cog_light){.cast_shadows = true, .layers = 5});
+    const cog_entity ground = add_box((cog_vec3){0, -1, 0}, (cog_vec3){3000, 2, 3000}, (cog_material){}, 1);
+    const cog_material unlit = scene_api->material_create(
+        core_api->new_resource_id(), &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/unlit")});
+    add_box((cog_vec3){}, (cog_vec3){4000, 4000, 4000}, unlit, 1); // a sky
+    CHECK(settle_id("cog:shaders/lit") && settle_id("cog:shaders/unlit") && platform_api->test_step() &&
+          step_until_variants_ready());
+    check_one_map(40);
+    // At an angle the ground goes on for kilometres, but not in the picture.
+    transform_of(scene_world, scene_camera)->rotation = cog_quat_from_euler(-.78539816f, .5f, 0);
+    check_one_map(40);
+    transform_of(scene_world, scene_camera)->rotation = cog_quat_from_euler(-1.57079633f, 0, 0);
+
+    // A tower 60 m high counts in the picture, where the camera shows it and the light lights it, and as much of it as
+    // the planes leave.
+    const cog_entity tower = add_box((cog_vec3){0, 30, 0}, (cog_vec3){4, 60, 4}, (cog_material){}, 1);
+    check_one_map(48);
+    transform_of(scene_world, tower)->position.x = 40;
+    check_one_map(40);
+    transform_of(scene_world, tower)->position.x = 0;
+    set_shown(tower, true, 2);
+    check_one_map(40);
+    set_shown(tower, true, 4);
+    check_one_map(40);
+    set_shown(tower, true, 1);
+    camera.far_plane = 470;
+    put(scene_world, scene_camera, scene_api->camera_component(), &camera);
+    check_one_map(40);
+    camera.far_plane = 0;
+    camera.near_plane = 480;
+    put(scene_world, scene_camera, scene_api->camera_component(), &camera);
+    check_one_map(40);
+    camera.near_plane = 0;
+    put(scene_world, scene_camera, scene_api->camera_component(), &camera);
+    // From a corner, 600 m off, it is no deeper than it is: it makes the 23 m of the ground 57.
+    const cog_transform above = *transform_of(scene_world, scene_camera);
+    *transform_of(scene_world, scene_camera) =
+        (cog_transform){{300, 424.3f, 300}, cog_quat_from_euler(-.78539816f, .78539816f, 0), {1, 1, 1}};
+    check_one_map(48);
+    *transform_of(scene_world, scene_camera) = above;
+    set_shown(tower, false, 1);
+
+    // A scaled camera shows as much more.
+    transform_of(scene_world, scene_camera)->scale = (cog_vec3){2, 2, 2};
+    check_one_map(80);
+    transform_of(scene_world, scene_camera)->scale = (cog_vec3){2, 2, 1};
+    check_one_map(80);
+    transform_of(scene_world, scene_camera)->scale = (cog_vec3){1, 1, 1};
+
+    // The distance says nothing, but for none at all.
+    cog_shadow_settings settings = scene_api->get_shadow_settings();
+    settings.camera.distance = 1;
+    scene_api->set_shadow_settings(&settings);
+    check_one_map(40);
+    settings.camera.distance = 0;
+    scene_api->set_shadow_settings(&settings);
+    CHECK(platform_api->test_step());
+    check_no_map();
+    settings.camera.distance = 500;
+    scene_api->set_shadow_settings(&settings);
+
+    // It takes one layer, and where a perspective camera after it takes four, they share those from the next frame on.
+    const cog_transform low = {{0, 2, 0}, cog_quat_identity(), {1, 1, 1}};
+    const cog_entity other =
+        make_entity((const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
+                    (const void *const[]){&low, &(cog_camera){.order = 1}}, 2);
+    for (int frame = 0; frame < 2; frame++) {
+        CHECK(platform_api->test_step());
+        uint32_t count;
+        const scene_inspected_pass *passes = scene_inspection(&count);
+        CHECK(count == 7 && !strcmp(passes[1].name, "color"));
+        const cog_gfx_texture first = passes[1].bindings[5].texture, second = passes[6].bindings[5].texture;
+        CHECK_EQ_UINT(4, gfx_api->texture_get_layers(second));
+        CHECK_EQ_INT(frame, first.id == second.id);
+    }
+    destroy_entity(scene_world, other);
+
+    // With nothing that could show a shadow there is no map, though the sky would cast.
+    set_shown(ground, false, 1);
+    CHECK(platform_api->test_step());
+    check_no_map();
+}
+
+BODY(sizing_one_map)
+
+TEST_CHILD(sizes_one_map) {
+    test_register_headless();
+    cog_shadows_register();
+    test_get_apis();
+    platform_api->on_render(draw_scene, nullptr);
+    run_offscreen(body_sizing_one_map);
+}
+
+TEST(an_orthographic_camera_has_one_map_as_large_by_coarse_steps_as_what_it_shows_that_reads_shadows) {
+    struct test_child child;
+    SPAWN(sizes_one_map, &child);
+    check_child(&child);
+}
+
+// Checks that pixels are before's, each a place further left, within tolerance.
+static void check_moved_left(const picture before, const picture pixels, int tolerance) {
+    for (int32_t y = 0; y < target_height; y++)
+        for (int32_t x = 1; x < target_width; x++) {
+            const int32_t was = before[(y * target_width + x) * 4], is = pixels[(y * target_width + x - 1) * 4];
+            char message[64];
+            snprintf(message, sizeof message, "at %d, %d: %d, which was %d", x - 1, y, is, was);
+            if (abs(is - was) > tolerance) CHECK(test_check(false, __FILE__, __LINE__, message));
+        }
+}
+
+static void looking_from_above(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    scene_api->set_ambient_light(scene, (cog_vec3){.05f, .05f, .05f});
+    // A pixel is 10 cm, and a texel 3.9.
+    put(scene_world, scene_camera, scene_api->camera_component(),
+        &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .height = 20});
+    low_sun = add_sun(cog_quat_identity(), (cog_light){.intensity = 3});
+    turn_sun(45);
+    const cog_material solid = make_lit(COG_GFX_BLEND_NONE);
+    add_box((cog_vec3){0, -1, 0}, (cog_vec3){400, 2, 400}, solid, 1);
+    add_box((cog_vec3){0, 1, 0}, (cog_vec3){2, 2, 4}, solid, 1);
+    // One whose shadow has slanted edges, and one that casts from outside the picture.
+    add_mesh("cog:meshes/cube", (cog_vec3){10, 1, 0}, cog_quat_from_euler(0, .4f, 0), (cog_vec3){2, 2, 4}, solid, 1);
+    add_box((cog_vec3){-45, 15, 0}, (cog_vec3){4, 30, 4}, solid, 1);
+    for (int angle = 0; angle < 2; angle++) {
+        *transform_of(scene_world, scene_camera) =
+            (cog_transform){angle ? (cog_vec3){.03f, 200.03f, 200} : (cog_vec3){.03f, 200, .03f},
+                            cog_quat_from_euler(angle ? -.78539816f : -1.57079633f, 0, 0), {1, 1, 1}};
+        CHECK(read_pictures());
+        check_shadow((cog_vec3){1.15f, 0, 0}, true); // at its foot
+        check_shadow((cog_vec3){2.8f, 0, 0}, true);
+        check_shadow((cog_vec3){3.2f, 0, 0}, false);
+        check_shadow((cog_vec3){2, 0, 2.3f}, false);
+        check_shadow((cog_vec3){-15, 0, 0}, true);
+        check_shadow((cog_vec3){-12.5f, 0, 0}, false);
+        check_shadow((cog_vec3){30, 0, 7}, false);
+        check_edge((cog_vec3){2.5f, 0, 0}, (cog_vec3){3.5f, 0, 0}, 99, 1, 3);
+
+        // Moved by a pixel, two and a half texels, it has the same picture, a pixel aside.
+        static picture before;
+        for (int i = 0; i < 3; i++) {
+            memcpy(before, shown, sizeof before);
+            transform_of(scene_world, scene_camera)->position.x += .1f;
+            CHECK(read_whole_target(shown));
+            check_moved_left(before, shown, 3);
+        }
+    }
+}
+
+BODY(looking_from_above)
+
+TEST_CHILD(looks_from_above) {
+    test_register_builtins();
+    cog_shadows_register();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_looking_from_above);
+}
+
+TEST(seen_from_above_by_an_orthographic_camera_shadows_are_sharp_and_stand_still_as_it_moves) {
+    struct test_child child;
+    SPAWN(looks_from_above, &child);
     check_child(&child);
 }

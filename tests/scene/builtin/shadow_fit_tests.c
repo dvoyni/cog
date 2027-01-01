@@ -1,7 +1,8 @@
 // Where a shadow map lies (architecture.md, Scene, Shadows), by numbers, with no GPU: where each cascade begins and
 // ends, that the map of each holds all of it, wherever the camera looks, and tells how near to the sun that comes, and
 // that its texels stand still in the world as the camera moves and turns, far from the world's origin too, and there
-// hardly move while the sun turns a little.
+// hardly move while the sun turns a little. And that an orthographic camera's map holds all it shows, and is of few
+// sizes.
 
 #include "scene/builtin/shadows.h"
 #include "cog.h"
@@ -169,5 +170,59 @@ TEST(a_spot_lights_map_holds_its_cone_with_a_border_from_near_of_its_range_to_it
         }
         // So many texels at 1 m are as wide as the cone.
         CHECK_EQ_FLOAT(2 * tanf(half) / (1024 - 2 * border), spot.texel, 1e-5f);
+    }
+}
+
+// An orthographic camera that shows 46 by 16 to 9, from from to to along it.
+static scene_view_slice make_straight_slice(cog_vec3 position, float pitch, float yaw, float from, float to) {
+    const cog_quat rotation = cog_quat_from_euler(pitch, yaw, 0);
+    const float high = 23, wide = high * 16 / 9;
+    return (scene_view_slice){.is_orthographic = true,
+                              .position = position,
+                              .direction = cog_quat_rotate(rotation, (cog_vec3){0, 0, -1}),
+                              .side = cog_quat_rotate(rotation, (cog_vec3){wide, 0, 0}),
+                              .up = cog_quat_rotate(rotation, (cog_vec3){0, high, 0}),
+                              .from = from, .to = to, .spread = high * high + wide * wide};
+}
+
+TEST(an_orthographic_cameras_map_holds_all_it_shows_by_few_sizes_and_stands_still_as_what_it_shows_changes_a_little) {
+    const cog_vec3 position = {70, 1000, -20};
+    for (size_t d = 0; d < sizeof directions / sizeof *directions; d++) {
+        const cog_vec3 direction = cog_vec3_normalize(directions[d]);
+        uint32_t size_count = 0;
+        scene_sun_view last = {};
+        for (int step = 0; step < 200; step++) {
+            // As deep as 1 m, and in the end as 200, on the way and turning.
+            const float by = (float)step;
+            const scene_view_slice slice = make_straight_slice(
+                cog_vec3_add(position, (cog_vec3){.37f * by, 0, -1.3f * by}), -1.5707963f + .003f * by, .1f * by,
+                990 - .3f * by, 991 + .7f * by);
+            const scene_sun_view sun = scene_fit_sun_view(&slice, direction, side, border);
+            const float deep = (slice.to - slice.from) / 2, radius = sqrtf(slice.spread + deep * deep);
+            const float least = 2 * radius / ((float)side - 2 * border);
+            CHECK(sun.texel >= least * .9999f && sun.texel <= least * 1.2501f);
+            CHECK(sun.texel >= last.texel);
+            if (sun.texel != last.texel)
+                size_count++;
+            else
+                CHECK(find_shift(&last, &sun, slice.position) < .05);
+            last = sun;
+
+            const cog_mat4 clip_from_world = cog_mat4_mul(sun.projection, sun.view);
+            const float edge = 1 - 2 * (border - .51f) / side;
+            float nearest = -INFINITY;
+            for (int corner = 0; corner < 8; corner++) {
+                const cog_vec3 across = cog_vec3_add(cog_vec3_scale(slice.side, corner & 1 ? -1 : 1),
+                                                     cog_vec3_scale(slice.up, corner & 2 ? -1 : 1));
+                const cog_vec3 along = cog_vec3_scale(slice.direction, corner & 4 ? slice.to : slice.from);
+                const cog_vec3 place = cog_vec3_add(slice.position, cog_vec3_add(along, across));
+                const cog_vec3 at = cog_mat4_transform_point(clip_from_world, place);
+                CHECK(fabsf(at.x) <= edge && fabsf(at.y) <= edge && at.z <= 1);
+                nearest = fmaxf(nearest, cog_mat4_transform_point(sun.view, place).z);
+            }
+            CHECK_EQ_FLOAT(nearest, sun.toward, .01f);
+        }
+        // 47 m, 48 to begin with, and 110 in the end: of 56, 64, 80, 96 and 112 too.
+        CHECK_EQ_UINT(6, size_count);
     }
 }
