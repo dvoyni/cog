@@ -3,7 +3,8 @@
 // worked out, by each of two cameras, at a box's nearest point, and while a level is not ready; with which material;
 // what stands under its smallest size, and is not drawn; which two while one fades into the next, in a row each; which
 // keeps what at a border, where levels switch at once, as in all the others here, in each camera's picture, whatever
-// the order of its passes; and by pixels, a simpler level mirrored, clipped, tinted and ordered as its entity is.
+// the order of its passes; what a light's view takes of the camera's it serves; and by pixels, such a view, and a
+// simpler level mirrored, clipped, tinted and ordered as its entity is.
 
 #include "cog.h"
 #include "metrics.h"
@@ -20,13 +21,13 @@ static struct told_row {
     cog_entity entity;
     cog_mesh mesh;
     cog_material material;
-} rows[2][32];
-static uint32_t row_counts[2], view_count;
+} rows[6][32];
+static uint32_t row_counts[6], view_count;
 
 static void keep_rows(void *, void *data) {
     const cog_scene_draw_data *draw = data;
     const uint32_t view = view_count++;
-    CHECK(view < 2);
+    CHECK(view < 6);
     CHECK(draw->entity_count <= 32);
     row_counts[view] = draw->entity_count;
     for (uint32_t i = 0; i < draw->entity_count; i++)
@@ -409,22 +410,28 @@ TEST(an_entity_has_a_row_for_each_of_two_levels_from_ones_size_to_a_fifth_less_o
 // ---- what is too small
 
 // Draws the scene as the camera sees it, scale times as large, in a pass that names no camera, by detail, {} for its
-// own.
-static void draw_without_camera(cog_gfx_texture target, float scale, cog_scene_detail detail) {
+// own, and by choice.
+static void draw_without_camera(cog_gfx_texture target, float scale, cog_scene_detail detail,
+                                cog_scene_level_choice choice) {
     const float x = target_width / scale / 2, y = target_height / scale / 2;
     const cog_scene_pass pass = {.name = "color",
                                  .view = cog_mat4_identity(),
                                  .projection = cog_mat4_ortho(-x, x, -y, y, -1000, 1000),
                                  .detail = detail,
+                                 .level_choice = choice,
                                  .targets.color[0] = {.texture = target, .keep = true}};
     scene_api->draw(scene, &pass);
+}
+
+// The camera's detail, as a light's view that serves it gives it.
+static cog_scene_detail get_camera_detail(void) {
+    return scene_api->camera_get_detail(scene, scene_camera, (cog_size){target_width, target_height});
 }
 
 // The camera's view, then a light's, in which everything is ten times as large, and which goes by the camera's detail.
 static void render_light_too(void *, cog_gfx_texture target) {
     render_views(nullptr, target);
-    draw_without_camera(target, 10,
-                        scene_api->camera_get_detail(scene, scene_camera, (cog_size){target_width, target_height}));
+    draw_without_camera(target, 10, get_camera_detail(), COG_SCENE_LEVEL_FADING);
 }
 
 static void leaving_out_the_small(void) {
@@ -592,13 +599,13 @@ TEST(a_level_and_a_smallest_size_that_was_set_hold_to_a_tenth_below_and_come_bac
 
 static void render_without_camera_too(void *, cog_gfx_texture target) {
     render_views(nullptr, target);
-    draw_without_camera(target, 1, (cog_scene_detail){});
+    draw_without_camera(target, 1, (cog_scene_detail){}, COG_SCENE_LEVEL_FADING);
 }
 
 static void render_without_camera(void *, cog_gfx_texture target) {
     view_count = 0;
     scene_api->update(scene);
-    draw_without_camera(target, 1, (cog_scene_detail){});
+    draw_without_camera(target, 1, (cog_scene_detail){}, COG_SCENE_LEVEL_FADING);
 }
 
 static void render_nothing(void *, cog_gfx_texture) {}
@@ -656,6 +663,13 @@ TEST(an_entity_new_out_of_view_or_of_a_camera_not_drawn_takes_its_level_at_once)
     check_child(&child);
 }
 
+// A texture of size to draw a picture into.
+static cog_gfx_texture make_picture(cog_size size) {
+    return gfx_api->texture_create(
+        core_api->new_resource_id(),
+        &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_BGRA8_SRGB, .size = size, .render_target = true});
+}
+
 // The camera's picture, and one half as large of the same camera's, drawn first or last.
 static cog_gfx_texture half_target;
 static bool is_half_first;
@@ -675,10 +689,7 @@ static void keeping_in_any_order(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     put(scene_world, scene_camera, scene_api->camera_component(),
         &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .height = target_height});
-    half_target = gfx_api->texture_create(
-        core_api->new_resource_id(),
-        &(cog_gfx_texture_desc){
-            .format = COG_GFX_FORMAT_BGRA8_SRGB, .size = {target_width / 2, target_height / 2}, .render_target = true});
+    half_target = make_picture((cog_size){target_width / 2, target_height / 2});
     platform_api->on_render(render_half_too, nullptr);
     const cog_mesh full = make_mesh(1, false), one = make_mesh(1, false);
     const cog_mesh_lods list = make_list((cog_mesh_lod[]){{full}, {one, 50}}, 2);
@@ -708,6 +719,89 @@ TEST(a_cameras_larger_picture_keeps_its_levels_whether_a_smaller_one_is_drawn_be
     check_child(&child);
 }
 
+// ---- in a light's view
+
+// The frame's views: the camera's; a light's that serves none, in which, as in each light's, everything is half as
+// large and twice as much is in view; the camera's again, by the simplest levels; and lights' that serve the camera, in
+// each way to choose. Reversed, the last is drawn first.
+enum { BY_CAMERA, LIGHT_ALONE, CAMERA_SIMPLEST, LIGHT_FADING, LIGHT_SWITCHING, LIGHT_SIMPLEST, LIGHT_VIEW_COUNT };
+static bool is_reversed;
+
+static void render_lights(void *, cog_gfx_texture target) {
+    memset(row_counts, 0, sizeof row_counts);
+    scene_api->update(scene);
+    for (uint32_t i = 0; i < LIGHT_VIEW_COUNT; i++) {
+        const uint32_t which = is_reversed ? LIGHT_VIEW_COUNT - 1 - i : i;
+        view_count = which; // so that its rows are at its name's place
+        if (which == BY_CAMERA || which == CAMERA_SIMPLEST)
+            scene_api->draw(scene, &(cog_scene_pass){.name = "color",
+                                                     .camera = scene_camera,
+                                                     .level_choice = which == BY_CAMERA ? COG_SCENE_LEVEL_FADING
+                                                                                        : COG_SCENE_LEVEL_SIMPLEST,
+                                                     .targets.color[0] = {.texture = target}});
+        else if (which == LIGHT_ALONE)
+            draw_without_camera(target, .5f, (cog_scene_detail){}, COG_SCENE_LEVEL_FADING);
+        else
+            draw_without_camera(target, .5f, get_camera_detail(), (cog_scene_level_choice)(which - LIGHT_FADING));
+    }
+}
+
+static void choosing_for_lights(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    platform_api->on_render(render_lights, nullptr);
+    const cog_mesh full = make_mesh(1, false), one = make_mesh(1, false), two = make_mesh(1, false), none = {};
+    const cog_mesh_lods list = make_list((cog_mesh_lod[]){{full}, {one, 50}, {two, 20}, {none, 10}}, 4);
+    // Two that are 50 pixels large, the second past the camera's picture, and one under a pixel.
+    const cog_entity seen = make_listed(list, (cog_vec3){}, (cog_vec3){5, 5, 5}),
+                     unseen = make_listed(list, (cog_vec3){target_width * .75f, 0, 0}, (cog_vec3){5, 5, 5}),
+                     tiny = make_listed(list, (cog_vec3){}, (cog_vec3){.09f, .09f, .09f});
+    CHECK(step_until_mesh_ready(two));
+    for (int i = 0; i < 2; i++) {
+        is_reversed = i;
+        CHECK(step_at(1.05f));
+        check_drawn(LIGHT_FADING, unseen, full);
+        // By the margin from what the camera kept, which it did of what it showed alone, and by its own choice.
+        for (int frame = 0; frame < 2; frame++) {
+            CHECK(step_at(.95f));
+            check_drawn(BY_CAMERA, seen, full);
+            check_drawn(BY_CAMERA, unseen, none);
+            for (uint32_t which = LIGHT_FADING; which <= LIGHT_SWITCHING; which++) {
+                check_drawn(which, seen, full);
+                check_drawn(which, unseen, one);
+            }
+            check_drawn(LIGHT_SIMPLEST, seen, two);
+            check_drawn(LIGHT_SIMPLEST, unseen, two);
+            check_drawn(LIGHT_ALONE, seen, one);
+            check_drawn(CAMERA_SIMPLEST, seen, two);
+            for (uint32_t view = 0; view < LIGHT_VIEW_COUNT; view++) check_drawn(view, tiny, none);
+        }
+    }
+
+    scene_api->set_detail_fade(.2f);
+    CHECK(platform_api->test_step());
+    check_fading(BY_CAMERA, seen, full, one);
+    check_fading(LIGHT_FADING, seen, full, one);
+    check_fading(LIGHT_FADING, unseen, full, one);
+    check_fading(LIGHT_SWITCHING, seen, one, none);
+    check_fading(LIGHT_SIMPLEST, seen, two, none);
+    // So small that the camera draws none of its levels, but for the simplest.
+    CHECK(step_at(.15f));
+    check_drawn(LIGHT_FADING, seen, none);
+    check_drawn(LIGHT_SIMPLEST, seen, two);
+}
+
+BODY(choosing_for_lights)
+
+TEST_CHILD(chooses_for_lights) {
+    run_choosing(body_choosing_for_lights);
+}
+
+TEST(a_lights_view_takes_its_cameras_very_choice_whichever_is_drawn_first_or_that_with_no_fade_or_the_simplest) {
+    struct test_child child;
+    SPAWN(chooses_for_lights, &child);
+    check_child(&child);
+}
+
 // ---- by pixels
 
 // Each entity in the colour of its instance component, times its tint, within its clip.
@@ -731,6 +825,11 @@ static cog_mesh make_lower_half(void) {
                                   COG_BYTES(positions), COG_BYTES(indices));
 }
 
+// The quad, and its lower half under 200 pixels.
+static cog_mesh_lods make_halved_list(void) {
+    return make_list((cog_mesh_lod[]){{scene_api->mesh_get("cog:meshes/quad")}, {make_lower_half(), 200}}, 2);
+}
+
 static void drawing_a_level(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     const cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), shown_wgsl, nullptr, 0);
@@ -740,8 +839,7 @@ static void drawing_a_level(void) {
         core_api->new_resource_id(), &(cog_material_desc){.shader = shader, .blend = COG_GFX_BLEND_ALPHA,
                                                           .cull = COG_GFX_CULL_BACK, .no_depth_write = true,
                                                           .instance_component = color});
-    const cog_mesh_lods list =
-        make_list((cog_mesh_lod[]){{scene_api->mesh_get("cog:meshes/quad")}, {make_lower_half(), 200}}, 2);
+    const cog_mesh_lods list = make_halved_list();
     // Two entities 141 pixels large, mirrored, that draw the left half of the lower half of the quad, so its right one,
     // in green; the second in layer 2. Over the first's place a red quad comes before it by its order alone.
     cog_entity listed[2];
@@ -771,5 +869,54 @@ TEST_CHILD(draws_a_level) {
 TEST(a_simpler_level_is_mirrored_clipped_tinted_ordered_and_in_the_layers_of_its_entity) {
     struct test_child child;
     SPAWN(draws_a_level, &child);
+    check_child(&child);
+}
+
+// The camera's picture, into a texture of its own, then a light's view that serves it, in which everything is half as
+// large, for PROBE.
+static cog_gfx_texture camera_picture;
+
+static void render_light_alone(void *, cog_gfx_texture target) {
+    draw_scene(nullptr, camera_picture);
+    draw_without_camera(target, .5f, get_camera_detail(), COG_SCENE_LEVEL_FADING);
+    probe_read(target);
+}
+
+static void drawing_for_a_light(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    camera_picture = make_picture((cog_size){target_width, target_height});
+    platform_api->on_render(render_light_alone, nullptr);
+    const cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), shown_wgsl, nullptr, 0);
+    const cog_component color = sized_component(16);
+    const cog_material material = scene_api->material_create(
+        core_api->new_resource_id(), &(cog_material_desc){.shader = shader, .instance_component = color});
+    const cog_mesh_lods list = make_halved_list();
+    // Two of 226 pixels, one past the camera's picture, so each is the whole quad, and one of 113, the lower half.
+    const struct {
+        float x, side;
+    } things[] = {{0, 160}, {target_width * .75f, 160}, {-200, 80}};
+    for (int i = 0; i < 3; i++) {
+        const cog_entity thing =
+            make_listed(list, (cog_vec3){things[i].x, 0, 0}, (cog_vec3){things[i].side, things[i].side, 1});
+        put(scene_world, thing, scene_api->material_component(), &material);
+        put(scene_world, thing, color, (float[4]){0, 1, 0, 1});
+    }
+    CHECK(settle_shader(shader));
+    const int32_t past = target_width * 3 / 8;
+    PROBE({AT(0, 20), GREEN}, {AT(0, -20), GREEN}, {AT(past, 20), GREEN}, {AT(past, -20), GREEN},
+          {AT(-100, 10), {0, 0, 0, 0}}, {AT(-100, -10), GREEN});
+}
+
+BODY(drawing_for_a_light)
+
+TEST_CHILD(draws_for_a_light) {
+    test_register_builtins();
+    test_get_apis();
+    run_offscreen(body_drawing_for_a_light);
+}
+
+TEST(a_lights_view_shows_the_level_its_camera_does) {
+    struct test_child child;
+    SPAWN(draws_for_a_light, &child);
     check_child(&child);
 }

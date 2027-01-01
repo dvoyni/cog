@@ -409,11 +409,13 @@ COG_STATIC_ASSERT(sizeof(cog_text_data) == 64 && offsetof(cog_text_data, outline
 
 // How large a thing stands on the screen in a view, by which what gets simpler with distance chooses its form.
 typedef struct cog_scene_detail {
-    cog_vec3 position;          // the view's place in the world
-    float    pixels;            // that a metre covers, one metre from there, or anywhere where is_orthographic, times
-                                // what scene_api->set_detail gave
-    bool     is_orthographic;   // it is the same at any distance
-    cog_vec3 direction;         // the way the view looks, of length 1: what a card turns against where is_orthographic
+    cog_vec3   position;          // the view's place in the world
+    float      pixels;            // that a metre covers, one metre from there, or anywhere where is_orthographic, times
+                                  // what scene_api->set_detail gave
+    bool       is_orthographic;   // it is the same at any distance
+    cog_vec3   direction;         // the way the view looks, of length 1: what a card turns against where
+                                  // is_orthographic
+    cog_entity camera;            // whose it is: the levels this camera chose are the view's too; {0} = no camera's
 } cog_scene_detail;
 
 // How many pixels a metre covers at place, in the world, in detail's view: detail's pixels over its
@@ -422,6 +424,14 @@ static inline float cog_scene_detail_get_pixels(const cog_scene_detail *detail, 
     if (detail->is_orthographic) return detail->pixels;
     return detail->pixels / fmaxf(cog_vec3_length(cog_vec3_sub(place, detail->position)), 1e-6f);
 }
+
+// How a pass picks among an entity's levels of detail. Its camera is the one its detail names, or else its own; with
+// neither the pass picks by its own measure and keeps nothing from frame to frame.
+typedef enum cog_scene_level_choice {
+    COG_SCENE_LEVEL_FADING,      // as its camera does, two levels where one fades into the other
+    COG_SCENE_LEVEL_SWITCHING,   // as its camera would where nothing faded: one level alone
+    COG_SCENE_LEVEL_SIMPLEST     // the last level in the list that has a mesh, at any distance
+} cog_scene_level_choice;
 
 // A pass of a render pipeline, which scene_api->draw draws and scene_api->draw_debug draws the debug shapes of.
 typedef struct cog_scene_pass {
@@ -434,6 +444,8 @@ typedef struct cog_scene_pass {
     uint32_t        binding_count;     // at most 8
     cog_scene_detail detail;   // pixels 0 = its own: its camera's, or by its matrices and its targets' size. A shadow's
                                // view gives that of the camera it serves, by scene_api->camera_get_detail
+    cog_scene_level_choice level_choice;   // what is too small for the camera is left out by all three, and by the last
+                                           // two goes at once
 } cog_scene_pass;
 
 // Picking: nearest first; tests the ray against cog_bounds as the last scene_api->update left them, on the entities it

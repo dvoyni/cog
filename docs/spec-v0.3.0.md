@@ -2566,8 +2566,8 @@ typedef struct cog_scene_detail {
 **A pass** says how it takes levels, before `cog_scene_pass` and at its end:
 
 ```c
-// How a pass picks among an entity's levels of detail. Its camera is the pass's own, or its detail's; with neither the
-// pass picks by its own measure and keeps nothing from frame to frame.
+// How a pass picks among an entity's levels of detail. Its camera is the one its detail names, or else its own; with
+// neither the pass picks by its own measure and keeps nothing from frame to frame.
 typedef enum cog_scene_level_choice {
     COG_SCENE_LEVEL_FADING,      // as its camera does, two levels where one fades into the other
     COG_SCENE_LEVEL_SWITCHING,   // as its camera would where nothing faded: one level alone

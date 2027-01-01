@@ -133,6 +133,9 @@ static void check_views(float scale) {
     CHECK_EQ_FLOAT(told[1].detail.pixels, told[4].detail.pixels, 0);
     CHECK_EQ_FLOAT(7, told[4].detail.position.x, 1e-4);
     CHECK_EQ_FLOAT(told[3].projection.m[5], told[4].projection.m[5], 0);
+    // Each says whose it is.
+    CHECK(same_entity(scene_camera, told[0].detail.camera) && same_entity(left_eye, told[1].detail.camera));
+    CHECK(!told[3].detail.camera.index && same_entity(left_eye, told[4].detail.camera));
 }
 
 static void telling_of_views(void) {

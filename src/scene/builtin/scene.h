@@ -556,7 +556,7 @@ scene_cameras *scene_get_camera_list(cog_scene scene, const char *call);
 
 // Detail (detail.c; architecture.md, Scene, Detail).
 
-// The measure of detail of the view of these matrices, at position, in a picture height pixels high.
+// The measure of detail of the view of these matrices, at position, in a picture height pixels high, of no camera.
 cog_scene_detail scene_detail_measure(const cog_mat4 *view, const cog_mat4 *projection, cog_vec3 position,
                                       float height);
 
@@ -1197,6 +1197,7 @@ typedef struct scene_levels {
     scene_entity_lods lods;
     uint32_t next;          // the next of its look's, as its look's first_levels
     uint32_t count;
+    uint32_t simplest;      // the last that has a mesh
     scene_level items[COG_MESH_MAX_LODS];
 } scene_levels;
 
@@ -1229,12 +1230,14 @@ typedef struct scene_kept_levels {
     uint8_t levels[];           // by entity index: its level plus 1, 0 for one not in view, too small or never kept
 } scene_kept_levels;
 
-// Where a picture of camera's in frame, in which a metre covers pixels, keeps its levels, all 0, in *first's list, which
-// holds those of frame and of the one before alone: room for index_count entity indices, none of a generation after
-// newest_generation. NULL where a larger picture of the camera's has kept its own, which stand whichever is drawn first.
-// In *last those of the camera's in the frame before, left as it is where there are none.
+// What camera kept in frame, in first's list, NULL for nothing.
+scene_kept_levels *scene_find_kept_levels(scene_kept_levels *first, cog_entity camera, uint64_t frame);
+
+// Where a picture of camera's in frame, in which a metre covers pixels, keeps its levels, all 0, in *first's list: room
+// for index_count entity indices, none of a generation after newest_generation. NULL where a larger picture of the
+// camera's has kept its own, which stand whichever is drawn first.
 uint8_t *scene_keep_levels(scene_kept_levels **first, cog_entity camera, uint64_t frame, float pixels,
-                           uint32_t index_count, uint32_t newest_generation, const scene_kept_levels **last);
+                           uint32_t index_count, uint32_t newest_generation);
 
 // Frees all in *first's list but those of frame, 0 for all.
 void scene_free_kept_levels(scene_kept_levels **first, uint64_t frame);

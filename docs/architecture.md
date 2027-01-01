@@ -1867,7 +1867,9 @@ Shadows and a pipeline of the game's own, decided in [lod: levels in scene's cul
   |---|---|
   | `COG_SCENE_LEVEL_FADING`, the default | as the camera the view serves, fading with it |
   | `COG_SCENE_LEVEL_SWITCHING` | as that camera would with no fade: one level alone |
-  | `COG_SCENE_LEVEL_SIMPLEST` | the last level that has a mesh: the cheapest, but a near thing may have dark patches on itself, or a card's flat shadow |
+  | `COG_SCENE_LEVEL_SIMPLEST` | the last level that has a mesh: the cheapest, but a near thing may have dark patches on itself, or a card's flat shadow. It is drawn where the camera's own level has none, too |
+
+  Where the camera's levels fade, nothing is kept, so one that switches there has no margin. What the camera keeps is its own choice, whatever its passes ask for.
 
 - **A shadow's pass serves a camera** by giving `scene_api->camera_get_detail`'s measure, which carries whose it is. It then draws each thing at the level that camera chose, for what the camera does not show too, and leaves out what is too small there, at once where it does not fade. Terrain goes by the camera's measure under all three, or the land would shade itself. Which of the three a game's shadows take, and whether they fade, is a setting of theirs, which comes with [cog: shadows in the forward pipeline, from the sun and from spot lights](https://github.com/dvoyni/cog/issues/2119).
 - **A pass with matrices of its own and no camera,** as a mirror's, picks by its own measure.
@@ -1896,7 +1898,7 @@ What the researches [lod: what levels save and cost, on a desktop, a phone and i
 | 2000 props, the phone | half of what they take without levels | 19.7 | 170 |
 
 - **It may take more than the research did,** since the levels cog makes keep more triangles, and what fades is drawn twice. The processor has at most 4 ms for the 10,000 and 2 for the 2000 in Chromium.
-- **Choosing** took 0.23 to 0.28 ms more for 10,000 things in four views on one thread of a desktop, and 0.15 for 2000 on the phone. It is held to 0.3 and 0.2, with levels or without. As built it takes 0.1 to 0.16 there for 10 and 100 kinds of mesh, 0.25 with the draws that the levels of 100 kinds add, and 0.02 to 0.04 with no levels. What switches at once takes about 0.02 more for each camera, to keep its level. Drawing in two rows what fades added 0.03 to 0.04 with no levels, and as much with levels where nothing fades. The default zone adds 0.07 more for 10 kinds, 0.17 for 100 and 0.38 for 500, mostly for the rows and draws it adds.
+- **Choosing** took 0.23 to 0.28 ms more for 10,000 things in four views on one thread of a desktop, and 0.15 for 2000 on the phone. It is held to 0.3 and 0.2, with levels or without. As built it takes 0.1 to 0.16 there for 10 and 100 kinds of mesh, 0.25 with the draws that the levels of 100 kinds add, and 0.02 to 0.04 with no levels. What switches at once takes about 0.02 more for each camera, to keep its level. Drawing in two rows what fades added 0.03 to 0.04 with no levels, and as much with levels where nothing fades. The default zone adds 0.07 more for 10 kinds, 0.17 for 100 and 0.38 for 500, mostly for the rows and draws it adds. Three lights' views that go by their camera take 0.03, 0.14 and 0.42 more than by their own measure in that zone. Where they switch they take 0.06, 0.17 and 0.39 less than that, and by the simplest level 0.08, 0.27 and 0.66.
 - **More meshes are more draws,** about 10 µs of the phone's processor for each and 0.5 to 0.8 of this desktop's, and a material of its own for each level is dearer than a mesh.
 - **The fade** is reckoned to take the phone about 5 ms of its GPU and 8 of its processor at the default, which is why a phone's game shortens it.
 - **Triangles drawn:** of 10,000 props from 4 to 800 m away, free packs' draw 36 % of what they did with the levels cog makes, dense ones 10 %, packs' foliage 34 % and dense foliage 22 %.

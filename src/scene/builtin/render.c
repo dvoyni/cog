@@ -24,7 +24,8 @@
 // the entities in its layers whose world bounds reach its frustum and that do not stand under their smallest size in it,
 // the rest culled, many culled on several threads at once, each that has levels of detail by the one for how large it
 // stands in the view, and where that one is still coming by the one before too, each with its share of the pixels, or
-// where levels switch at once by a margin the one its camera chose in the last frame (levels.c), ordered opaque first,
+// where levels switch at once by a margin the one its camera chose in the last frame (levels.c), a light's view by the
+// measure and the choice of the camera it serves, or by the simplest where its pass asks for it, ordered opaque first,
 // front to back, then the others by cog_draw_order, then back to front, those at one order and depth in tree order.
 // Each has a number that says so, and they are ordered by its bytes, comparing none, neighbours of one number and look
 // as one, or left where tree order is already that, as in a 2D scene at one depth. They are batched into instanced
@@ -154,13 +155,14 @@ typedef struct prepared {
 } prepared;
 
 // What a view draws from: its view and projection, the layers it draws, 0 read as 1, its camera, {0} for matrices of a
-// pass's own, and its measure of detail.
+// pass's own, its measure of detail, with the camera whose levels it takes, and how it picks among them.
 typedef struct view {
     cog_mat4 view, projection;
     cog_vec3 position;
     uint32_t layers;
     cog_entity camera;
     cog_scene_detail detail;
+    cog_scene_level_choice level_choice;
 } view;
 
 // One instanced draw of a view: count instances, one of each entity but of those numbered, sharing a mesh, a material
@@ -594,6 +596,7 @@ static uint32_t find_levels(const gathering *g, found_looks *found, uint32_t pla
         level->look = find_place(g, found, &wanted);
         if (level->look == scene_no_look) level->look = levels.items[i - 1].look;
         else drawn = r->looks[level->look].drawn;
+        levels.simplest = i;
     }
     scene_find_level_fades(&levels, g->fade);
     r->levels = scene_make_room(r->levels, &r->levels_capacity, r->levels_count + 1, sizeof *r->levels);
@@ -850,17 +853,22 @@ static cog_vec4 pack_detail(const cog_scene_detail *detail) {
     return (cog_vec4){xyz.x, xyz.y, xyz.z, detail->is_orthographic ? -detail->pixels : detail->pixels};
 }
 
-// The detail of pass's view v in a picture height pixels high: what pass gives, or else its own.
+// The detail of pass's view v in a picture height pixels high: what pass gives, or else its own, and its camera's where
+// it names none.
 static cog_scene_detail choose_detail(const cog_scene_pass *pass, const view *v, float height) {
-    if (pass->detail.pixels) return pass->detail;
-    return scene_detail_measure(&v->view, &v->projection, v->position, height);
+    cog_scene_detail detail =
+        pass->detail.pixels ? pass->detail : scene_detail_measure(&v->view, &v->projection, v->position, height);
+    if (!detail.camera.index) detail.camera = pass->camera;
+    return detail;
 }
 
 static bool is_same_view(const view *a, const view *b) {
-    // By their bytes up to is_orthographic, which padding follows.
+    // By their bytes, but for the padding after is_orthographic.
+    constexpr size_t after_padding = offsetof(view, detail.direction);
     return !memcmp(a, b, offsetof(view, detail.is_orthographic)) &&
            a->detail.is_orthographic == b->detail.is_orthographic &&
-           !memcmp(&a->detail.direction, &b->detail.direction, sizeof a->detail.direction);
+           !memcmp((const char *)a + after_padding, (const char *)b + after_padding,
+                   sizeof *a - after_padding);
 }
 
 // Keeps each of the cameras r's update sorted's visible lights among those it collected, each camera seen over its own
@@ -1119,8 +1127,8 @@ typedef struct cull_work {
     const scene_render *render;
     const view *v;
     scene_frustum frustum;
-    const scene_kept_levels *last; // its camera's in the last frame, NULL for none
-    uint8_t *kept;                 // where its own are kept, NULL for not at all
+    const scene_kept_levels *last; // its detail's camera's in the last frame, NULL for none
+    uint8_t *kept;                 // where that camera's are kept, NULL for not at all
     uint32_t second_count;         // the nodes with a second, added to atomically
 } cull_work;
 
@@ -1136,8 +1144,8 @@ typedef struct chosen_looks {
 
 // The looks of p, which has levels or whose level is kept, in work's view, in which a metre covers a pixel where
 // pixels_squared and distance_squared are the same: where levels are kept, by the margin from the one its camera kept in
-// the last frame, and kept for the next. Its look scene_no_look, and why in *visibility, where it is too small or its
-// level has no mesh.
+// the last frame, and kept for the next, whatever the view's pass asks for in its place. Its look scene_no_look, and
+// why in *visibility, where it is too small or its level has no mesh.
 static chosen_looks choose_looks(const cull_work *work, const prepared *p, float pixels_squared, float distance_squared,
                                  node_visibility *visibility) {
     const uint32_t kept_level = work->last ? scene_get_kept_level(work->last, p->entity) : 0;
@@ -1151,9 +1159,10 @@ static chosen_looks choose_looks(const cull_work *work, const prepared *p, float
         const scene_levels *levels = &work->render->levels[p->levels - 1];
         const float size_squared = p->size_squared * pixels_squared;
         level = scene_choose_level(levels, size_squared, distance_squared, simpler_squared, kept_level);
-        const scene_level *coming = &levels->items[level];
+        const cog_scene_level_choice choice = work->v->level_choice;
+        const scene_level *coming = &levels->items[choice == COG_SCENE_LEVEL_SIMPLEST ? levels->simplest : level];
         chosen.look = coming->look;
-        if (scene_is_fading(coming, size_squared, distance_squared))
+        if (choice == COG_SCENE_LEVEL_FADING && scene_is_fading(coming, size_squared, distance_squared))
             chosen = (chosen_looks){coming->look_before, coming->look,
                                     scene_get_share(coming, size_squared, distance_squared)};
     }
@@ -1218,9 +1227,13 @@ static void cull_nodes(void *payload, uint32_t first, uint32_t end) {
 // Finds how v sees r's nodes: those in its layers, culled to its frustum. Gives how many have a second.
 static uint32_t cull(scene_render *r, const view *v) {
     cull_work work = {r, v, scene_frustum_of(cog_mat4_mul(v->projection, v->view))};
-    if (r->newest_switching && v->camera.index)
-        work.kept = scene_keep_levels(&r->kept_levels, v->camera, r->frame, v->detail.pixels, r->tree_capacity,
-                                      r->newest_switching, &work.last);
+    const cog_entity camera = v->detail.camera;
+    if (r->newest_switching && camera.index) {
+        work.last = scene_find_kept_levels(r->kept_levels, camera, r->frame - 1);
+        if (cog_entity_equal(camera, v->camera))
+            work.kept = scene_keep_levels(&r->kept_levels, camera, r->frame, v->detail.pixels, r->tree_capacity,
+                                          r->newest_switching);
+    }
     scene_split(r->count, nodes_an_item, cull_nodes, &work);
     return work.second_count;
 }
@@ -1600,7 +1613,7 @@ static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *cal
     if (!pass->camera.index) {
         cog_mat4 world = cog_mat4_invert(pass->view);
         *v = (view){pass->view, pass->projection, {world.m[12], world.m[13], world.m[14]},
-                    pass->layers ? pass->layers : 1, {}, {}};
+                    pass->layers ? pass->layers : 1, {}, {}, pass->level_choice};
         v->detail = choose_detail(pass, v, (float)targets_size(&pass->targets, call).h);
         return true;
     }
@@ -1614,6 +1627,7 @@ static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *cal
         return false;
     v->layers = camera->layers ? camera->layers : 1;
     v->camera = pass->camera;
+    v->level_choice = pass->level_choice;
     v->detail = choose_detail(pass, v, viewport->h);
     scene_camera_set_rendered(cameras, pass->camera, size);
     if (viewport->w == size.w && viewport->h == size.h) *viewport = (cog_rect){};

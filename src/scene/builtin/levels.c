@@ -3,8 +3,8 @@
 // each camera chose in the last frame. The choice by all of them, which its culling makes for each entity and view, is
 // by scene.h's inline functions.
 //
-// Two frames' choices are held while a frame is drawn: each of its views reads the last one's, and the camera's own
-// writes this one's, so whichever is drawn first, all choose by the same.
+// Two frames' choices are held while a frame is drawn: each of its views reads the last one's, a light's that of the
+// camera it serves, and the camera's own alone write this one's, so whichever is drawn first, all choose by the same.
 
 #include "scene/builtin/scene.h"
 #include "scene/level_pixels.h"
@@ -71,14 +71,14 @@ void scene_find_level_fades(scene_levels *levels, float part) {
     }
 }
 
+scene_kept_levels *scene_find_kept_levels(scene_kept_levels *first, cog_entity camera, uint64_t frame) {
+    while (first && !(first->frame == frame && cog_entity_equal(first->camera, camera))) first = first->next;
+    return first;
+}
+
 uint8_t *scene_keep_levels(scene_kept_levels **first, cog_entity camera, uint64_t frame, float pixels,
-                           uint32_t index_count, uint32_t newest_generation, const scene_kept_levels **last) {
-    scene_kept_levels *kept = nullptr;
-    for (scene_kept_levels *at = *first; at; at = at->next) {
-        if (!cog_entity_equal(at->camera, camera)) continue;
-        if (at->frame == frame) kept = at;
-        else *last = at;
-    }
+                           uint32_t index_count, uint32_t newest_generation) {
+    scene_kept_levels *kept = scene_find_kept_levels(*first, camera, frame);
     if (!kept) {
         kept = core_api->alloc_zero(sizeof *kept + index_count);
         *kept = (scene_kept_levels){*first, camera, frame, pixels, index_count, newest_generation};
