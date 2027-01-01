@@ -3064,7 +3064,7 @@ For levels of detail:
   | 1000 characters, on the small Radeon | 10 ms | |
   | 100 characters, in Chromium on the same | 5 ms | |
 
-  - Choosing takes at most 0.3 ms more than before for 10,000 things in four views on one thread of the owner's desktop, and 0.2 for 2000 on the phone.
+  - Choosing takes at most 0.3 ms more than before for 10,000 things in four views on one thread of the owner's desktop, and 0.2 for 2000 on the phone. Choosing alone stays within the 0.3, at 0.21, and with all the draws that levels add it is 0.5, which the owner accepted on 2027-01-01.
   - It prints too, with no limit: the same with no levels and with no fade, how many things fade, and how many fade out at one pixel. It can look for how many props hold 60 frames a second, and sort opaque things by mesh in place of front to back.
   - Loading 100,000 triangles takes at most 0.6 s longer in Chromium with levels made. Slower, and levels made ahead by `cogtool` become a ticket of their own.
   - `bench-faces` and `bench-characters` are run once with levels.
@@ -3072,7 +3072,7 @@ For levels of detail:
 - **The owner's Android phone,** a moto g06, is not held to 60 frames a second with 2000 props. Levels at least halve the GPU's time there, or it goes back to the owner. How many props it carries at 60, by the defaults and by a phone's settings, goes into architecture.md as advice. Measured there too, and brought to the owner only where it changes what was settled: opaque things sorted by mesh, the copy of the vertices that levels share, and how long a frame stops as a variant that fades is first made.
 - **Real models,** once, by hand, none committed: the free packs the researches gathered, loaded with levels on, each warning looked into and the pictures at each change compared. The rule of 8 pixels a triangle is tried on them, and what packs gain is measured.
 - **The owner's eye,** once, on the desktop and the phone: the fade with noise of 32 × 32 and of 64 × 64, the far edge of dense grass, and the parts of a wide object seen close.
-- **The weight on the web:** at most 8 KB in gzip over the whole map, raised from 4 by the owner while it was built, for a 2D game with scene, and no time that `zig build bench-sprites` and `zig build bench-ui` can show, or it goes back to the owner. What the loader of models and `mesh_anim` gain is measured part by part, with no limit; the simplifier is reckoned at 9 KB.
+- **The weight on the web:** at most 8 KB in gzip over the whole map, raised from 4 by the owner while it was built, for a 2D game with scene, and no time that `zig build bench-sprites` and `zig build bench-ui` can show, or it goes back to the owner. It gained 8183 bytes of the 8192, by `minimal`; the owner accepted 8196 on 2027-01-01, as it was first counted. The two benchmarks' updates are as they were, but their frames take 3 to 5 % longer, at most 0.08 ms. What the loader of models and `mesh_anim` gained, 27.4 KB, 9.3 of it the simplifier, has no limit and is told part by part in [What levels cost](architecture.md#what-levels-cost).
 - **By hand,** a section of the checklist, the example's steps with what should appear, for each system and browser. They are the owner's to run.
 - **Zig** gets a short passage in its guide.
 
