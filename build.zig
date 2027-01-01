@@ -532,8 +532,9 @@ const Options = struct {
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.Optimize,
     single_thread: bool,
-    /// Whether scene can sort opaque things by mesh instead, by a variable: for `bench-lods` alone, never a game.
-    sort_choice: bool = false,
+    /// Whether scene has what no game may choose, each by a variable: to sort opaque things by mesh, for `bench-lods`,
+    /// and to have things cast by their materials' own faces, for `bench-shadows`.
+    bench_choices: bool = false,
     /// Whether the release libraries keep their function names, and with them their debug info.
     keep_function_names: bool = false,
     /// Android's NDK; null on every other target.
@@ -1205,7 +1206,7 @@ fn cogPartLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode, part
     // Linux's window code compiles against the vendored X11 headers and loads the libraries at run time.
     if (OsDir.linux.builds(t)) for (linux_include_dirs) |dir| mod.addIncludePath(b.path(dir));
     if (o.single_thread) mod.addCMacro("COG_SINGLE_THREAD", "1");
-    if (o.sort_choice) mod.addCMacro("COG_SCENE_SORT_CHOICE", "1");
+    if (o.bench_choices) mod.addCMacro("COG_SCENE_BENCH_CHOICES", "1");
     // cog.h's COG_API exports what it marks while cog's dynamic library builds.
     if (linkage == .dynamic) mod.addCMacro("COG_EXPORTS", "1");
     for (sources ++ vendor_sources) |s| {
@@ -3762,9 +3763,9 @@ fn addPackageBuild(b: *std.Build, folder: std.Build.LazyPath, what: []const u8, 
 /// built for the host in ReleaseFast against this tree's libcog.a, which they
 /// share: `bench-sprites`, `bench-ui`, `bench-prefabs`, `bench-characters`,
 /// whose library is in single-thread mode, as what it measures is held to one
-/// thread, `bench-faces`, `bench-terrain` and `bench-lods`. The last five run on
-/// the web too, in ReleaseSmall, as a game ships there, and the last three on
-/// Android, from a folder under `android_folder`, `-Dandroid-test-folder`.
+/// thread, `bench-faces`, `bench-terrain`, `bench-lods` and `bench-shadows`. The
+/// last six run on the web too, in ReleaseSmall, as a game ships there, and the
+/// last four on Android, from a folder under `android_folder`, `-Dandroid-test-folder`.
 fn addBench(b: *std.Build, o: Options, android_folder: []const u8) void {
     const sprites = b.step("bench-sprites", "Build the sprites benchmark for the host and run it, on the world and on v0.1.0, from C and Go");
     const ui = b.step("bench-ui", "Build the UI benchmark for the host and run it, from C and Go");
@@ -3773,10 +3774,9 @@ fn addBench(b: *std.Build, o: Options, android_folder: []const u8) void {
     const faces = b.step("bench-faces", "Build the faces benchmark for the host, the web or Android, and run it");
     const terrain = b.step("bench-terrain", "Build the terrain benchmark for the host, the web or Android, and run it");
     const lods = b.step("bench-lods", "Build the levels of detail benchmark for the host, the web or Android, and run it");
-    const lods_part_names = b.option([]const u8, "lods-parts", "The parts bench-lods runs alone, apart by commas: props, crowd, order, copies, search, first-fade, loading, choosing") orelse "";
-    var lods_parts: std.ArrayList([]const u8) = .empty;
-    var each_part = std.mem.tokenizeScalar(u8, lods_part_names, ',');
-    while (each_part.next()) |part| lods_parts.append(b.allocator, part) catch @panic("OOM");
+    const shadows = b.step("bench-shadows", "Build the shadows benchmark for the host, the web or Android, and run it");
+    const lods_parts = partsOption(b, "lods-parts", "The parts bench-lods runs alone, apart by commas: props, crowd, order, copies, search, first-fade, loading, choosing");
+    const shadows_parts = partsOption(b, "shadows-parts", "The parts bench-shadows runs alone, apart by commas: props, faces, settings, lamps, lights, first-light, phone, phone-settings");
     const web = OsDir.web.builds(o.target.result);
     if (web) {
         var small = o;
@@ -3786,7 +3786,8 @@ fn addBench(b: *std.Build, o: Options, android_folder: []const u8) void {
         addWebBench(b, small, characters, characters_bench, libcog);
         addWebBench(b, small, faces, faces_bench, libcog);
         addWebBench(b, small, terrain, terrain_bench, libcog);
-        addLodsBench(b, small, lods, lods_parts.items, android_folder);
+        addChoosingBench(b, small, lods, lods_bench, lods_parts, android_folder);
+        addChoosingBench(b, small, shadows, shadows_bench, shadows_parts, android_folder);
     } else if (!o.target.query.isNative()) {
         prefabs.dependOn(&b.addFail("bench-prefabs runs on the host and on wasm32-wasi: leave out another -Dtarget").step);
         characters.dependOn(&b.addFail("bench-characters runs on the host and on wasm32-wasi: leave out another -Dtarget").step);
@@ -3794,11 +3795,13 @@ fn addBench(b: *std.Build, o: Options, android_folder: []const u8) void {
             addAndroidBenches(b, o, &.{ .{ .step = faces, .bench = faces_bench }, .{ .step = terrain, .bench = terrain_bench } }, android_folder);
             var fast = o;
             fast.optimize = .fast;
-            addLodsBench(b, fast, lods, lods_parts.items, android_folder);
+            addChoosingBench(b, fast, lods, lods_bench, lods_parts, android_folder);
+            addChoosingBench(b, fast, shadows, shadows_bench, shadows_parts, android_folder);
         } else {
             faces.dependOn(&b.addFail("bench-faces runs on the host, on wasm32-wasi and on Android: leave out another -Dtarget").step);
             terrain.dependOn(&b.addFail("bench-terrain runs on the host, on wasm32-wasi and on Android: leave out another -Dtarget").step);
             lods.dependOn(&b.addFail("bench-lods runs on the host, on wasm32-wasi and on Android: leave out another -Dtarget").step);
+            shadows.dependOn(&b.addFail("bench-shadows runs on the host, on wasm32-wasi and on Android: leave out another -Dtarget").step);
         }
     }
     if (!o.target.query.isNative()) {
@@ -3814,7 +3817,8 @@ fn addBench(b: *std.Build, o: Options, android_folder: []const u8) void {
     addWebBench(b, fast, prefabs, prefabs_bench, libcog);
     addWebBench(b, fast, faces, faces_bench, libcog);
     addWebBench(b, fast, terrain, terrain_bench, libcog);
-    addLodsBench(b, fast, lods, lods_parts.items, android_folder);
+    addChoosingBench(b, fast, lods, lods_bench, lods_parts, android_folder);
+    addChoosingBench(b, fast, shadows, shadows_bench, shadows_parts, android_folder);
     var one_thread = fast;
     one_thread.single_thread = true;
     addWebBench(b, one_thread, characters, characters_bench, staticLibcog(b, one_thread, cogLibrary(b, one_thread, .static)));
@@ -3822,8 +3826,17 @@ fn addBench(b: *std.Build, o: Options, android_folder: []const u8) void {
 
 /// A benchmark that runs on the web too: `bench/<name>/`, in C alone, with the
 /// arguments its run there gives `tests/web/runner.js`, and whether it reads
-/// cog's private headers and its WGSL.
-const WebBench = struct { name: []const u8, files: []const []const u8, runner_args: []const []const u8 = &.{}, is_reading_src: bool = false };
+/// cog's private headers and its WGSL. `lods_files` are of `bench/lods/`, whose
+/// props and turns it has; `has_one_thread` has it run once more with cog in
+/// single-thread mode, where there are threads.
+const WebBench = struct {
+    name: []const u8,
+    files: []const []const u8,
+    lods_files: []const []const u8 = &.{},
+    runner_args: []const []const u8 = &.{},
+    is_reading_src: bool = false,
+    has_one_thread: bool = false,
+};
 
 /// `zig build bench-prefabs`: prefabs' proof, and a world's save.
 const prefabs_bench: WebBench = .{ .name = "prefabs", .files = &.{ "bench.c", "saves.c" } };
@@ -3849,28 +3862,45 @@ const terrain_bench: WebBench = .{
 /// `zig build bench-lods`: levels of detail's proof, on the machine's GPU.
 const lods_bench: WebBench = .{
     .name = "lods",
-    .files = &.{ "bench.c", "internals.c", "loading.c", "models.c", "stage.c" },
+    .files = &.{ "bench.c", "internals.c", "loading.c", "models.c", "program.c", "stage.c", "turns.c" },
+    .runner_args = &(.{"--test-timeout=900"} ++ machine_gpu_args),
+    .is_reading_src = true,
+    .has_one_thread = true, // what choosing levels takes is held to one thread
+};
+
+/// `zig build bench-shadows`: shadows' proof, on the machine's GPU.
+const shadows_bench: WebBench = .{
+    .name = "shadows",
+    .files = &.{ "bench.c", "first_light.c" },
+    .lods_files = &.{ "internals.c", "models.c", "program.c", "stage.c", "turns.c" },
     .runner_args = &(.{"--test-timeout=900"} ++ machine_gpu_args),
     .is_reading_src = true,
 };
 
-/// Has `step` run `lods_bench` with `parts` its arguments, over a library of
-/// its own, which can sort opaque things by mesh. Where there are threads it is
-/// two programs, one after the other, the second with cog in single-thread
-/// mode, since what choosing levels takes is held to one thread.
-fn addLodsBench(b: *std.Build, o: Options, step: *std.Build.Step, parts: []const []const u8, android_folder: []const u8) void {
+/// The names a benchmark's `-D<name>` gives, apart by commas.
+fn partsOption(b: *std.Build, name: []const u8, description: []const u8) []const []const u8 {
+    var parts: std.ArrayList([]const u8) = .empty;
+    var each = std.mem.tokenizeScalar(u8, b.option([]const u8, name, description) orelse "", ',');
+    while (each.next()) |part| parts.append(b.allocator, part) catch @panic("OOM");
+    return parts.items;
+}
+
+/// Has `step` run `bench` with `parts` its arguments, over a library of its
+/// own, which has `Options.bench_choices`. One with `has_one_thread` is two
+/// programs where there are threads, one after the other.
+fn addChoosingBench(b: *std.Build, o: Options, step: *std.Build.Step, bench: WebBench, parts: []const []const u8, android_folder: []const u8) void {
     var last: ?*std.Build.Step = null;
     for ([_]bool{ false, true }) |is_on_one_thread| {
         var own = o;
-        own.sort_choice = true;
+        own.bench_choices = true;
         own.single_thread = o.single_thread or is_on_one_thread;
-        const exe = benchProgram(b, own, lods_bench, staticLibcog(b, own, cogLibrary(b, own, .static)));
+        const exe = benchProgram(b, own, bench, staticLibcog(b, own, cogLibrary(b, own, .static)));
         const run = if (OsDir.web.builds(o.target.result))
-            runWebBench(b, own, lods_bench, exe)
+            runWebBench(b, own, bench, exe)
         else if (OsDir.android.builds(o.target.result))
-            runAndroidBench(b, lods_bench, exe, android_folder)
+            runAndroidBench(b, bench, exe, android_folder)
         else host: {
-            const own_run = std.Build.Step.Run.create(b, "run the lods benchmark");
+            const own_run = std.Build.Step.Run.create(b, b.fmt("run the {s} benchmark", .{bench.name}));
             own_run.addFileArg(exe.getEmittedBin());
             break :host own_run;
         };
@@ -3878,7 +3908,7 @@ fn addLodsBench(b: *std.Build, o: Options, step: *std.Build.Step, parts: []const
         run.addArgs(parts);
         if (last) |before| run.step.dependOn(before);
         last = &run.step;
-        if (o.single_thread) break;
+        if (o.single_thread or !bench.has_one_thread) break;
     }
     step.dependOn(last.?);
 }
@@ -3895,6 +3925,7 @@ fn benchModule(b: *std.Build, o: Options, bench: WebBench, libcog: std.Build.Laz
         if (o.single_thread or web) mod.addCMacro("COG_SINGLE_THREAD", "1");
     }
     mod.addCSourceFiles(.{ .root = b.path(b.fmt("bench/{s}", .{bench.name})), .files = bench.files, .flags = &example_flags });
+    mod.addCSourceFiles(.{ .root = b.path("bench/lods"), .files = bench.lods_files, .flags = &example_flags });
     mod.addObjectFile(libcog);
     linkWgpuNeeds(mod, o.target.result);
     return mod;

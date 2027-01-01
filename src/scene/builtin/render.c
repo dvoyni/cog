@@ -1110,7 +1110,7 @@ static void order_entries(entry_list *list, entry **spare) {
     list->sorted = true;
 }
 
-#ifdef COG_SCENE_SORT_CHOICE
+#ifdef COG_SCENE_BENCH_CHOICES
 // For bench/lods/ alone, whose library has it: opaque draws by their looks, and so by material and mesh together,
 // instead.
 extern bool scene_is_sorted_by_mesh;
@@ -1120,7 +1120,7 @@ bool scene_is_sorted_by_mesh;
 // Opaque draws, front to back by their nearest nodes, those at one depth in tree order.
 static int by_batch_order(const void *a_, const void *b_) {
     const batch *a = a_, *b = b_;
-#ifdef COG_SCENE_SORT_CHOICE
+#ifdef COG_SCENE_BENCH_CHOICES
     if (scene_is_sorted_by_mesh && a->look != b->look) return a->look < b->look ? -1 : 1;
 #endif
     if (a->depth != b->depth) return a->depth < b->depth ? -1 : 1;

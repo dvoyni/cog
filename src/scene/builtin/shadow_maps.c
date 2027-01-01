@@ -96,8 +96,17 @@ static bool has_new_traits(void) {
     return memcmp(&held_traits, &wanted_traits, sizeof held_traits);
 }
 
+#ifdef COG_SCENE_BENCH_CHOICES
+// For bench/shadows/ alone, whose library has it: things cast by the faces that their materials show, instead of both.
+extern bool scene_casts_by_own_faces;
+bool scene_casts_by_own_faces;
+#endif
+
 scene_map_content scene_lay_out_map(cog_scene scene, cog_scene_pass *pass, const scene_frustum *swept,
                                     const cog_shadow_settings *settings, uint32_t place, uint64_t *number) {
+#ifdef COG_SCENE_BENCH_CHOICES
+    pass->shows_both_faces = !scene_casts_by_own_faces;
+#endif
     *number = 0;
     // While there are new traits each is drawn, since drawing asks for their pipelines.
     const bool may_keep =

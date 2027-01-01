@@ -323,20 +323,23 @@ scene_frustum scene_frustum_of(cog_mat4 view_projection);
 // Whether a sphere at center of radius reaches f: it lies on no plane's outer side.
 bool scene_frustum_reaches_sphere(const scene_frustum *f, cog_vec3 center, float radius);
 
-// Whether box reaches f: it lies wholly on no plane's outer side. A box crossing an edge reaches it.
-static inline bool scene_frustum_reaches_box(const scene_frustum *f, cog_box box) {
-    for (uint32_t first = 0; first < f->count; first += 8) {
-        int outside = 0;
-        for (uint32_t i = first; i < first + 8; i++) {
-            // At the box's corner farthest along the plane's normal: if it lies outside, the whole box does.
-            float x0 = f->x[i] * box.min.x, x1 = f->x[i] * box.max.x;
-            float y0 = f->y[i] * box.min.y, y1 = f->y[i] * box.max.y;
-            float z0 = f->z[i] * box.min.z, z1 = f->z[i] * box.max.z;
-            outside |= (x0 > x1 ? x0 : x1) + (y0 > y1 ? y0 : y1) + (z0 > z1 ? z0 : z1) + f->offset[i] < 0;
-        }
-        if (outside) return false;
+// Whether box lies wholly on the outer side of one of f's 8 planes from first on.
+static inline bool scene_is_box_outside(const scene_frustum *f, uint32_t first, const cog_box *box) {
+    int outside = 0;
+    for (uint32_t i = first; i < first + 8; i++) {
+        // At the box's corner farthest along the plane's normal: if it lies outside, the whole box does.
+        float x0 = f->x[i] * box->min.x, x1 = f->x[i] * box->max.x;
+        float y0 = f->y[i] * box->min.y, y1 = f->y[i] * box->max.y;
+        float z0 = f->z[i] * box->min.z, z1 = f->z[i] * box->max.z;
+        outside |= (x0 > x1 ? x0 : x1) + (y0 > y1 ? y0 : y1) + (z0 > z1 ? z0 : z1) + f->offset[i] < 0;
     }
-    return true;
+    return outside;
+}
+
+// Whether box reaches f: it lies wholly on no plane's outer side. A box crossing an edge reaches it. The first 8 planes
+// apart from the rest, which few views have, and not in a loop, by which every view's would take longer.
+static inline bool scene_frustum_reaches_box(const scene_frustum *f, cog_box box) {
+    return !scene_is_box_outside(f, 0, &box) && (f->count <= 8 || !scene_is_box_outside(f, 8, &box));
 }
 
 // Rendering (render.c): each scene's clock, ambient light and what its frame's first draw made for the frame, kept
