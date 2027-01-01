@@ -769,7 +769,7 @@ typedef struct cog_scene_api {
     COG_THREADSAFE cog_mesh_lods (*mesh_lods_create)(cog_resource res, const cog_mesh_lod *lods, uint32_t count);
     COG_THREADSAFE cog_mesh_lods (*mesh_lods_get)(const char *id);   // loads on first use; 0 if the id holds another type
     COG_THREADSAFE uint32_t (*mesh_lods_get_count)(cog_mesh_lods lods);   // 0 for one not READY, and for 0
-    COG_THREADSAFE void (*mesh_lods_destroy)(cog_mesh_lods lods);
+    COG_THREADSAFE void (*mesh_lods_destroy)(cog_mesh_lods lods);   // and its meshes, for one cog_mesh_lods_make gave
 
     // Holds a bare cog_material_lods. Removing it leaves the entity's cog_material as it is, as mesh_lods_component has
     // it: to draw with "cog:materials/default", both are removed.
@@ -811,6 +811,16 @@ COG_API void cog_scene_builtin_register(void);
 // it, and scene, gfx and ecs by the time a material loads. A material is PENDING until its shader has compiled, and so
 // until there is a device.
 COG_API void cog_material_loader_register(void);
+
+// A list whose first level is the mesh scene_api->mesh_create would make of the same arguments, and the rest made from
+// it: up to 5 simpler ones, off by 0.5, 1, 2, 5 and 10 % of its box's diagonal, each taking over where that is a pixel.
+// They share its buffers and go with the list. A mesh of under 100 triangles, or one that loses over a fifth of its area
+// as it is simplified, as leaves and hair do, has fewer, or none, and the list is then of the mesh alone. It is worked
+// out in the call, about 1 ms for 1000 triangles natively. Each level's triangles are in an order of cog's, so a mesh
+// whose own order shows, a blended one, is better given levels of the game's. Refused as mesh_create is;
+// scene_api->mesh_update refuses its meshes. Needs scene and gfx registered. A static or web game that does not call it,
+// and registers no loader of models, carries nothing of what makes them.
+COG_API COG_THREADSAFE cog_mesh_lods cog_mesh_lods_make(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices);
 
 static inline const cog_scene_api *cog_scene_api_get(void) {
     return (const cog_scene_api *)cog_api_get(COG_SCENE_API, COG_SCENE_API_VERSION);

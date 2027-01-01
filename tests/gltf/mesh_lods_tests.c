@@ -1,0 +1,333 @@
+// The simpler levels that cog makes of a mesh (gltf/mesh_levels.h; architecture.md, Models, Levels in a file, and those
+// cog makes): which a round, textured mesh gets, how far off they are, its buffers and their order; its seams; what
+// gets none; and what is weighed beside the shape. Then, in a child on headless, the list that cog_mesh_lods_make gives
+// of them, by what a view draws at each size, one of the mesh alone, one refused, and its meshes gone with it.
+
+#include "gltf/mesh_levels.h"
+#include "cog.h"
+#include "cog/test.h"
+#include "run.h"
+#include "scene/entities.h"
+#include "test.h"
+
+#include <math.h>
+#include <string.h>
+
+typedef struct vertex {
+    cog_vec3 position, normal;
+    float uv[2];
+    uint8_t color[4];
+} vertex;
+
+static const cog_mesh_layout full_layout = {{
+    COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X2, COG_GFX_VERTEX_NONE,
+    COG_GFX_VERTEX_UNORM8X4,
+}};
+
+// The mesh that each test makes anew.
+static vertex vertices[1024];
+static uint32_t indices[6000];
+static uint32_t vertex_count, index_count;
+
+// A grid of columns by rows squares, two triangles each, of (columns + 1) * (rows + 1) vertices at 1 from each other in
+// z 0, its normals towards +Z and its colours black.
+static void make_grid(uint32_t columns, uint32_t rows) {
+    vertex_count = index_count = 0;
+    for (uint32_t row = 0; row <= rows; row++)
+        for (uint32_t column = 0; column <= columns; column++)
+            vertices[vertex_count++] = (vertex){.position = {(float)column, (float)row, 0},
+                                                .normal = {0, 0, 1},
+                                                .uv = {(float)column / (float)columns, (float)row / (float)rows},
+                                                .color = {0, 0, 0, 255}};
+    for (uint32_t row = 0; row < rows; row++)
+        for (uint32_t column = 0; column < columns; column++) {
+            const uint32_t a = row * (columns + 1) + column, b = a + columns + 1;
+            const uint32_t square[6] = {a, a + 1, b + 1, a, b + 1, b};
+            memcpy(indices + index_count, square, sizeof square);
+            index_count += 6;
+        }
+}
+
+enum { SEGMENTS = 32, RINGS = 24 };
+constexpr float pi = 3.14159265f;
+
+// A ball of radius 1, whose image goes around it once: its first and last column of vertices stand at one place.
+static void make_ball(void) {
+    make_grid(SEGMENTS, RINGS);
+    for (uint32_t i = 0; i < vertex_count; i++) {
+        vertex *v = &vertices[i];
+        const float turn = (float)(i % (SEGMENTS + 1) % SEGMENTS) * (2 * pi / SEGMENTS);
+        const float down = (float)(i / (SEGMENTS + 1)) * (pi / RINGS);
+        v->position = v->normal = (cog_vec3){sinf(down) * cosf(turn), cosf(down), sinf(down) * sinf(turn)};
+    }
+}
+
+static bool make_levels(gltf_mesh_levels *levels) {
+    return gltf_mesh_levels_make(full_layout, (cog_bytes){vertices, vertex_count * sizeof *vertices},
+                                 (cog_bytes){indices, index_count * sizeof *indices}, levels);
+}
+
+// How many triangles each level has, the mesh's own first, 0 past the last.
+typedef struct triangle_counts {
+    uint32_t of[GLTF_MESH_MAX_LEVELS];
+} triangle_counts;
+
+static triangle_counts count_triangles(void) {
+    gltf_mesh_levels levels;
+    triangle_counts counts = {{index_count / 3}};
+    if (!make_levels(&levels)) return counts;
+    for (uint32_t i = 0; i < levels.count; i++) counts.of[i] = levels.parts[i].index_count / 3;
+    gltf_mesh_levels_free(&levels);
+    return counts;
+}
+
+// How many vertices a GPU that keeps the last 16 works out for a triangle of a part.
+static float count_vertex_runs(const uint32_t *part, uint32_t count) {
+    uint32_t kept[16], run_count = 0;
+    memset(kept, 0xff, sizeof kept);
+    for (uint32_t i = 0; i < count; i++) {
+        bool is_kept = false;
+        for (int k = 0; k < 16; k++) is_kept = is_kept || kept[k] == part[i];
+        if (!is_kept) kept[run_count++ % 16] = part[i];
+    }
+    return (float)run_count / ((float)count / 3);
+}
+
+// Whether v is one of the mesh's own, in every byte.
+static bool is_of_mesh(const vertex *v) {
+    for (uint32_t i = 0; i < vertex_count; i++)
+        if (memcmp(v, &vertices[i], sizeof *v) == 0) return true;
+    return false;
+}
+
+TEST(a_ball_gets_simpler_levels_as_far_off_as_their_sizes_say_over_one_copy_of_its_vertices) {
+    make_ball();
+    gltf_mesh_levels levels;
+    CHECK(make_levels(&levels));
+    CHECK(levels.count >= 4);
+    const vertex *shared = levels.vertices.ptr;
+    const uint32_t *shared_indices = levels.indices.ptr;
+
+    // The mesh itself is as it was given.
+    CHECK_EQ_UINT(0, levels.parts[0].first_vertex);
+    CHECK_EQ_UINT(vertex_count, levels.parts[0].vertex_count);
+    CHECK_EQ_UINT(0, levels.parts[0].first_index);
+    CHECK_EQ_UINT(index_count, levels.parts[0].index_count);
+    CHECK(memcmp(shared, vertices, vertex_count * sizeof *vertices) == 0);
+    CHECK(memcmp(shared_indices, indices, index_count * sizeof *indices) == 0);
+    // Then the copy, of no more than the fullest of the others uses, none of it moved.
+    CHECK_EQ_UINT((vertex_count + levels.parts[1].vertex_count) * sizeof *vertices, levels.vertices.size);
+    for (uint32_t i = 0; i < levels.parts[1].vertex_count; i++) CHECK(is_of_mesh(&shared[vertex_count + i]));
+
+    const float diagonal = sqrtf(12);
+    static const float sizes[] = {200, 100, 50, 20, 10};
+    uint32_t size = 0;
+    for (uint32_t level = 1; level < levels.count; level++) {
+        const scene_shared_mesh *part = &levels.parts[level], *before = &levels.parts[level - 1];
+        while (size < 5 && fabsf(sizes[size] - levels.pixels[level]) > 0.01f) size++;
+        CHECK(size < 5);
+        CHECK(part->index_count <= 0.6f * (float)before->index_count);
+        CHECK_EQ_UINT(vertex_count, part->first_vertex);
+        if (level > 1) CHECK(part->vertex_count < before->vertex_count); // the simplest's come first
+        const uint32_t *triangles = shared_indices + part->first_index;
+        CHECK(count_vertex_runs(triangles, part->index_count) < 0.9f);
+        for (uint32_t i = 0; i < part->index_count; i += 3) {
+            const vertex *a = &shared[triangles[i]], *b = &shared[triangles[i + 1]], *c = &shared[triangles[i + 2]];
+            CHECK(triangles[i] - vertex_count < part->vertex_count);
+            const cog_vec3 sum = cog_vec3_add(cog_vec3_add(a->position, b->position), c->position);
+            CHECK((1 - cog_vec3_length(sum) / 3) * levels.pixels[level] / diagonal < 2); // pixels, at its size
+        }
+    }
+    gltf_mesh_levels_free(&levels);
+}
+
+TEST(no_triangle_crosses_a_seam_between_uvs_where_several_meet) {
+    // A flat mesh of four quarters, each with a piece of the image of its own, 2 from the others'. Where the quarters
+    // touch, each has vertices of its own.
+    enum { SIDE = 12, HALF = SIDE / 2 };
+    make_grid(SIDE - 1, SIDE - 1);
+    for (uint32_t i = 0; i < vertex_count; i++) {
+        const uint32_t column = i % SIDE, row = i / SIDE, right = column / HALF, upper = row / HALF;
+        vertices[i].position = (cog_vec3){(float)(column - right), (float)(row - upper), 0};
+        vertices[i].uv[0] = (float)(right + 2 * upper) * 2 + (float)(column % HALF) / HALF;
+        vertices[i].uv[1] = (float)(row % HALF) / HALF;
+    }
+    uint32_t kept_count = 0; // without the squares between the quarters, which have no area
+    for (uint32_t i = 0; i < index_count; i += 6) {
+        if (indices[i] % SIDE == HALF - 1 || indices[i] / SIDE == HALF - 1) continue;
+        memmove(indices + kept_count, indices + i, 6 * sizeof *indices);
+        kept_count += 6;
+    }
+    index_count = kept_count;
+
+    gltf_mesh_levels levels;
+    CHECK(make_levels(&levels));
+    const vertex *shared = levels.vertices.ptr;
+    const uint32_t *level = (const uint32_t *)levels.indices.ptr + levels.parts[1].first_index;
+    CHECK_EQ_UINT(8 * 3, levels.parts[1].index_count); // two a quarter
+    for (uint32_t i = 0; i < levels.parts[1].index_count; i += 3) {
+        const float a = shared[level[i]].uv[0], b = shared[level[i + 1]].uv[0], c = shared[level[i + 2]].uv[0];
+        CHECK(fmaxf(a, fmaxf(b, c)) - fminf(a, fminf(b, c)) < 1);
+    }
+    gltf_mesh_levels_free(&levels);
+}
+
+TEST(from_100_triangles_a_flat_mesh_gets_one_level_and_no_second_that_saves_nothing) {
+    make_grid(10, 5);
+    triangle_counts counts = count_triangles();
+    CHECK_EQ_UINT(100, counts.of[0]);
+    CHECK_EQ_UINT(2, counts.of[1]);
+    CHECK_EQ_UINT(0, counts.of[2]);
+    index_count -= 3;
+    counts = count_triangles();
+    CHECK_EQ_UINT(99, counts.of[0]);
+    CHECK_EQ_UINT(0, counts.of[1]);
+}
+
+TEST(a_tree_that_would_go_bald_keeps_its_full_mesh) {
+    make_grid(5, 5); // its trunk, which alone would be simpler
+    for (uint32_t i = 0; i < 240; i++) { // its leaves, together two fifths of its area, each too thin for a level
+        const float x = 6 + (float)(i % 20) * 0.7f, y = (float)(i / 20) * 1.6f;
+        const cog_vec3 corners[3] = {{x, y, 0}, {x + 0.1f, y, 0}, {x, y + 1.5f, 0}};
+        for (uint32_t c = 0; c < 3; c++) {
+            vertices[vertex_count] = (vertex){.position = corners[c], .normal = {0, 0, 1}};
+            indices[index_count++] = vertex_count++;
+        }
+    }
+    CHECK_EQ_UINT(0, count_triangles().of[1]);
+}
+
+TEST(normals_and_colours_keep_triangles_that_the_shape_alone_would_lose) {
+    // A flat mesh whose middle column differs in its normals, or its colours, seen or seen through.
+    enum { NORMALS, COLORS, CLEAR_COLORS, CASE_COUNT };
+    uint32_t counts[CASE_COUNT];
+    for (int i = 0; i < CASE_COUNT; i++) {
+        make_grid(10, 10);
+        for (uint32_t v = 5; v < vertex_count; v += 11) {
+            if (i == NORMALS) vertices[v].normal = (cog_vec3){0.8f, 0, 0.6f};
+            else memcpy(vertices[v].color, (const uint8_t[4]){255, 255, 255, i == COLORS ? 255 : 0}, 4);
+        }
+        counts[i] = count_triangles().of[1];
+    }
+    CHECK(counts[NORMALS] > 2);
+    CHECK(counts[COLORS] > 2);
+    CHECK_EQ_UINT(2, counts[CLEAR_COLORS]);
+}
+
+TEST(a_mesh_with_no_indices_is_joined_first_and_one_with_a_position_that_is_no_number_gets_no_levels) {
+    make_grid(10, 10);
+    static vertex corners[600];
+    for (uint32_t i = 0; i < index_count; i++) corners[i] = vertices[indices[i]];
+    gltf_mesh_levels levels;
+    CHECK(gltf_mesh_levels_make(full_layout, COG_BYTES(corners), (cog_bytes){}, &levels));
+    CHECK_EQ_UINT(600, levels.parts[0].index_count);
+    const uint32_t *all = levels.indices.ptr;
+    for (uint32_t i = 0; i < 600; i++) CHECK_EQ_UINT(i, all[i]);
+    CHECK(levels.parts[1].index_count < 60);
+    const vertex *copy = (const vertex *)levels.vertices.ptr + 600;
+    for (uint32_t i = 0; i < levels.parts[1].vertex_count; i++)
+        for (uint32_t k = 0; k < i; k++) CHECK(memcmp(&copy[i], &copy[k], sizeof *copy) != 0);
+    gltf_mesh_levels_free(&levels);
+
+    corners[7].normal.x = NAN; // as an exporter writes for a triangle of no area
+    CHECK(gltf_mesh_levels_make(full_layout, COG_BYTES(corners), (cog_bytes){}, &levels));
+    gltf_mesh_levels_free(&levels);
+    corners[7].position.x = NAN;
+    CHECK(!gltf_mesh_levels_make(full_layout, COG_BYTES(corners), (cog_bytes){}, &levels));
+}
+
+// ---- the list, through scene's api
+
+static cog_mesh_lods make_lods(void) {
+    return cog_mesh_lods_make(core_api->new_resource_id(), full_layout,
+                              (cog_bytes){vertices, vertex_count * sizeof *vertices},
+                              (cog_bytes){indices, index_count * sizeof *indices});
+}
+
+TEST(a_mesh_that_gets_no_levels_is_a_list_of_one_and_what_is_no_mesh_is_refused) {
+    make_grid(2, 2);
+    const cog_mesh_lods one = make_lods();
+    CHECK_EQ_UINT(1, scene_api->mesh_lods_get_count(one));
+    scene_api->mesh_lods_destroy(one);
+
+    make_grid(10, 10);
+    indices[9] = vertex_count;
+    EXPECT_ERROR("scene_api->mesh_create: indices[9] is 121, past the 121 vertices");
+    CHECK_EQ_UINT(0, make_lods().id);
+}
+
+static cog_mesh drawn; // by the last view: 0 = nothing
+
+static void keep_drawn(void *, void *data) {
+    const cog_scene_draw_data *draw = data;
+    drawn = draw->entity_count ? draw->meshes[0] : (cog_mesh){};
+}
+
+static cog_scene scene;
+
+static void draw_scene(void *, cog_gfx_texture target) {
+    scene_api->update(scene);
+    scene_api->render_forward(scene, target);
+}
+
+static void draw_ball(void) {
+    make_ball();
+    gltf_mesh_levels levels;
+    const cog_mesh_lods lods = make_lods();
+    CHECK(make_levels(&levels));
+    const uint32_t level_count = levels.count;
+    float sizes[GLTF_MESH_MAX_LEVELS];
+    memcpy(sizes, levels.pixels, sizeof sizes);
+    gltf_mesh_levels_free(&levels);
+    CHECK_EQ_UINT(level_count, scene_api->mesh_lods_get_count(lods));
+
+    const cog_world world = ecs_api->world_create();
+    scene = scene_api->create(world);
+    cog_transform transform = {.rotation = cog_quat_identity(), .scale = {1, 1, 1}};
+    entity_in(world, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
+              (const void *const[]){&transform, &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC}}, 2);
+    const cog_entity ball =
+        entity_in(world, (const cog_component[]){scene_api->transform_component(), scene_api->mesh_lods_component()},
+                  (const void *const[]){&transform, &lods}, 2);
+    platform_api->on_render(draw_scene, nullptr);
+    CHECK(platform_api->test_step()); // the meshes are ready
+
+    // A metre is a pixel: just above each level's size, then well below it.
+    cog_mesh before = {};
+    for (uint32_t level = 1; level < level_count; level++) {
+        cog_mesh seen[2];
+        for (int i = 0; i < 2; i++) {
+            const float scale = sizes[level] * (i ? 0.7f : 1.01f) / sqrtf(12);
+            transform_of(world, ball)->scale = (cog_vec3){scale, scale, scale};
+            CHECK(platform_api->test_step());
+            seen[i] = drawn;
+        }
+        CHECK(seen[0].id && seen[1].id && seen[0].id != seen[1].id);
+        if (level > 1) CHECK_EQ_UINT(before.id, seen[0].id);
+        before = seen[1];
+    }
+
+    destroy_entity(world, ball);
+    scene_api->mesh_lods_destroy(lods);
+    CHECK(platform_api->test_step() && platform_api->test_step());
+    scene_api->mesh_get_bounds(before); // logs: the mesh went with the list
+}
+
+static int run_drawing(void *) {
+    draw_ball();
+    return 0;
+}
+
+TEST_CHILD(draws_a_ball) {
+    test_register_headless();
+    cog_hook_subscribe(COG_SCENE_DRAW_HOOK, keep_drawn, nullptr);
+    test_get_apis();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.offscreen = true, .size = {640, 200}}, run_drawing, nullptr));
+}
+
+TEST(each_level_made_is_drawn_from_its_size_down_and_goes_with_its_list) {
+    struct test_child child;
+    SPAWN(draws_a_ball, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK(strstr(child.output, "ERROR: scene_api->mesh_get_bounds: resource 0x"));
+}
