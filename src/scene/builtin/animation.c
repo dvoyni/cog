@@ -92,12 +92,9 @@ void scene_animation_destroy(cog_animation animation) {
     core_api->resource_destroy(animation.id, &animation_type, "scene_api->animation_destroy");
 }
 
-// animation's object while it is READY, NULL otherwise: silently for 0 and one still loading, failing call for a stale
-// handle or one holding another type.
+// animation's object, as scene_find_ready has it.
 static animation *ready(cog_animation id, const char *call) {
-    cog_resource_state state;
-    animation *a = core_api->resource_object(id.id, &animation_type, call, &state, nullptr);
-    return state == COG_RESOURCE_READY ? a : nullptr;
+    return scene_find_ready(id.id, &animation_type, call);
 }
 
 // Flipbooks.

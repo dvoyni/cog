@@ -70,6 +70,11 @@ COG_THREADSAFE cog_mesh_lods scene_mesh_lods_create(cog_resource res, const cog_
 COG_THREADSAFE cog_mesh_lods scene_mesh_lods_get(const char *id);
 COG_THREADSAFE uint32_t scene_mesh_lods_get_count(cog_mesh_lods lods);
 COG_THREADSAFE void scene_mesh_lods_destroy(cog_mesh_lods lods);
+cog_component scene_material_lods_component(void);
+COG_THREADSAFE cog_material_lods scene_material_lods_create(cog_resource res, const cog_material *materials, uint32_t count);
+COG_THREADSAFE cog_material_lods scene_material_lods_get(const char *id);
+COG_THREADSAFE uint32_t scene_material_lods_get_count(cog_material_lods lods);
+COG_THREADSAFE void scene_material_lods_destroy(cog_material_lods lods);
 void scene_node_set_parent(cog_world world, cog_entity node, cog_entity parent);
 void scene_node_set_parent_after(cog_world world, cog_entity node, cog_entity parent, cog_entity after);
 void scene_node_destroy_subtree(cog_world world, cog_command_buffer buffer, cog_entity node);
@@ -119,7 +124,8 @@ bool scene_is_component_derived(void *payload, cog_world world, cog_entity entit
 // which cog.h's id functions give, then entity and atlas, its own.
 typedef struct scene_component_ids {
     cog_component transform, node, visibility, draw_order, mesh, material, camera, light, sprite, text, sound_emitter,
-        animation_state, world_transform, bounds, sprite_data, text_data, clip, tint, local_bounds, mesh_lods;
+        animation_state, world_transform, bounds, sprite_data, text_data, clip, tint, local_bounds, mesh_lods,
+        material_lods;
     // Scene's own, which cog.h leaves out: on each entity carrying cog_transform and cog_mesh, or cog_local_bounds in
     // its place, so cog_world_transform once derived, its scene_gpu_entity, which scene_update derives after packing
     // its animations; and on each entity drawing a sprite or a text, its scene_atlas, which scene_update derives with
@@ -199,6 +205,10 @@ scene_tree *scene_get_tree(cog_scene scene, const char *call);
 
 // Destroys a query a part of a scene made, unless its world is gone, which destroyed it.
 void scene_query_destroy(cog_world world, cog_query query);
+
+// The object of type that id names, while it is READY: NULL otherwise, silently for 0 and one still loading, and
+// failing call, where given, for a stale handle or one of another type.
+COG_THREADSAFE void *scene_find_ready(uint64_t id, const cog_resource_type *type, const char *call);
 
 // The update's step after its sprites and texts are derived and before its tree is settled, so the rows it moves are
 // seen as changed by this update alone: scene_entities_strip, then scene_derived_give, through scene's own buffer.
@@ -897,6 +907,7 @@ typedef enum scene_mirror_term {
     SCENE_MIRROR_ATLAS,        // scene_atlas, optional
     SCENE_MIRROR_LOCAL_BOUNDS, // cog_local_bounds, optional
     SCENE_MIRROR_MESH_LODS,    // cog_mesh_lods, optional
+    SCENE_MIRROR_MATERIAL_LODS, // cog_material_lods, optional
 } scene_mirror_term;
 
 // What a sync uploaded to one column: the chunks copied, their entities and bytes, and the buffer updates that took.
@@ -1010,8 +1021,8 @@ static inline void scene_list_gained_components(cog_component gained[SCENE_GAIN_
     gained[2] = scene_components.bounds;
 }
 
-// What scene gives an entity to draw its sprite or its text, or as the first of its list of levels, which is its mesh
-// alone (given.c), in the order of the values given.
+// What scene gives an entity to draw its sprite or its text, or as the first of its lists of levels, which are its mesh
+// and its material alone (given.c), in the order of the values given.
 typedef enum scene_given_part {
     SCENE_GIVEN_DATA, // its cog_sprite_data or cog_text_data
     SCENE_GIVEN_MESH,
@@ -1055,8 +1066,9 @@ scene_giving scene_giving_make(cog_world world, cog_component data_component);
 void scene_giving_free(scene_giving *giving);
 
 // Gives entity, alive in world, those of values that changes names: what it has written in place, stamping that column
-// of its chunk alone, and what it lacks added by a command, with all the update adds to an entity with a mesh,
-// is_mesh_ready telling whether it is, so its row moves once. The command is in buffer by the next finish.
+// of its chunk alone, and what it lacks added by a command, and with that, where it then has a mesh, all the update
+// adds to one with a mesh, is_mesh_ready telling whether that is, so its row moves once. The command is in buffer by
+// the next finish.
 void scene_give(scene_giving *giving, cog_command_buffer buffer, const cog_world_head *world, cog_entity entity,
                 const void *const values[SCENE_GIVEN_COUNT], uint32_t changes, bool is_mesh_ready);
 
@@ -1127,8 +1139,16 @@ typedef struct scene_mesh_lods {
 // one, failing call.
 COG_THREADSAFE const scene_mesh_lods *scene_find_mesh_lods(cog_mesh_lods lods, const char *call);
 
-// The queries and the meshes given that a scene keeps to derive what its world's cog_mesh_lods components need, made
-// with the scene and freed with it.
+// A cog_material_lods' object, and the same for it.
+typedef struct scene_material_lods {
+    uint32_t count;                        // those given
+    cog_material items[COG_MESH_MAX_LODS]; // each level's, 0 for the default, the last given for every one after it
+} scene_material_lods;
+
+COG_THREADSAFE const scene_material_lods *scene_find_material_lods(cog_material_lods lods, const char *call);
+
+// The queries, the meshes and the materials given that a scene keeps to derive what its world's cog_mesh_lods and
+// cog_material_lods components need, made with the scene and freed with it.
 typedef struct scene_lods scene_lods;
 
 scene_lods *scene_lods_make(cog_world world);
@@ -1137,11 +1157,12 @@ void scene_lods_free(scene_lods *lods);
 // The update's lists, after its sprites and texts, whose mesh a list takes the place of, and before its derivation,
 // through buffer, applied at once: each entity whose cog_mesh_lods or cog_mesh changed since the last update, or every
 // one with a list where a list did, given its list's first mesh, and no mesh while the list is not READY. A mesh of the
-// game's that is replaced is warned of, once an entity. One that lost its cog_mesh_lods keeps the mesh it has.
+// game's that is replaced is warned of, once an entity. One that lost its cog_mesh_lods keeps the mesh it has. The same
+// for its cog_material_lods and its cog_material.
 void scene_lods_update(scene_lods *lods, cog_command_buffer buffer);
 
-// Whether the cog_mesh of entity of world is the first of the list it has.
-bool scene_lods_is_mesh_given(cog_world world, cog_entity entity);
+// Whether component, the cog_mesh or the cog_material of entity of world, is the first of the list it has of them.
+bool scene_lods_is_given(cog_world world, cog_entity entity, cog_component component);
 
 // The lists step of scene's update (scene.c), with scene's own buffer.
 void scene_lods_derive(cog_scene scene, const char *call);
@@ -1156,8 +1177,14 @@ typedef struct scene_level {
 
 constexpr uint32_t scene_no_look = UINT32_MAX;
 
+// The lists an entity has, each 0 for none.
+typedef struct scene_entity_lods {
+    cog_mesh_lods meshes;
+    cog_material_lods materials;
+} scene_entity_lods;
+
 typedef struct scene_levels {
-    cog_mesh_lods lods;
+    scene_entity_lods lods;
     float diagonal_squared; // of the full mesh's own box
     uint32_t next;          // the next of its look's, as its look's first_levels
     uint32_t count;

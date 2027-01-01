@@ -523,7 +523,8 @@ Resource types: a plugin makes its own resources as cog's modules make theirs, w
     // 0 only if the id already holds a resource of another type.
     // Also: gfx_api->buffer_get, gfx_api->texture_get, gfx_api->sampler_get, gfx_api->shader_get, gfx_api->pipeline_get,
     // gfx_api->atlas_get, gfx_api->sprite_get, gfx_api->font_get (gfx); audio_api->sound_get (audio); scene_api->mesh_get,
-    // scene_api->material_get, scene_api->animation_get, scene_api->mesh_lods_get (scene); ecs_api->prefab_get (ecs).
+    // scene_api->material_get, scene_api->animation_get, scene_api->mesh_lods_get,
+    // scene_api->material_lods_get (scene); ecs_api->prefab_get (ecs).
 ```
 
 Embedded resources: ids starting with `cog:` are reserved, built into the engine and always loaded. Get them as usual, such as `scene_api->mesh_get("cog:meshes/quad")`.
@@ -3694,6 +3695,7 @@ typedef struct cog_mesh     { uint64_t id; } cog_mesh;       // a resource
 typedef struct cog_material { uint64_t id; } cog_material;   // a resource
 typedef struct cog_animation { uint64_t id; } cog_animation;  // a resource
 typedef struct cog_mesh_lods { uint64_t id; } cog_mesh_lods;  // a resource, a thing's levels, its full mesh first
+typedef struct cog_material_lods { uint64_t id; } cog_material_lods;  // a resource, their materials
 
 // scene's tree of a world's nodes, which scene_api->get_tree gives and scene_api->tree_settle brings up to date: scene's
 // own, read through the cog_node links and the roots.
@@ -4045,7 +4047,7 @@ COG_STATIC_ASSERT(sizeof(cog_clip) == 16, "cog_clip's layout");
 COG_STATIC_ASSERT(sizeof(cog_tint) == 4, "cog_tint's layout");
 COG_STATIC_ASSERT(sizeof(cog_local_bounds) == 24, "cog_local_bounds' layout");
 COG_STATIC_ASSERT(sizeof(cog_mesh) == 8 && sizeof(cog_material) == 8, "cog_mesh's and cog_material's handles");
-COG_STATIC_ASSERT(sizeof(cog_mesh_lods) == 8, "cog_mesh_lods' handle");
+COG_STATIC_ASSERT(sizeof(cog_mesh_lods) == 8 && sizeof(cog_material_lods) == 8, "cog_mesh_lods' and cog_material_lods' handles");
 COG_STATIC_ASSERT(sizeof(cog_mesh_lod) == 16 && offsetof(cog_mesh_lod, pixels) == 8, "cog_mesh_lod's layout");
 COG_STATIC_ASSERT(sizeof(cog_sound_emitter) == 8, "cog_sound_emitter's layout");
 COG_STATIC_ASSERT(sizeof(cog_animation_track) == 24 && offsetof(cog_animation_track, start) == 8 &&
@@ -4483,8 +4485,8 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
     // own shape. Anywhere else, or for a count of 0, it gives 0 too, and sets the last error.
     uint32_t (*moved_vertices_add)(cog_scene scene, uint32_t count);
 
-    // Levels of detail. An entity has a cog_mesh_lods in place of its cog_mesh. In each view it is drawn by the level its
-    // size there asks for.
+    // Levels of detail. An entity has a cog_mesh_lods in place of its cog_mesh, and may have a cog_material_lods in
+    // place of its cog_material. In each view it is drawn by the level its size there asks for.
 
     // Holds a bare cog_mesh_lods. Removing it leaves the entity's cog_mesh as it is, the list's first mesh or the one the
     // game sets, from then on the entity's own, drawn at every size and saved: to draw nothing, both are removed.
@@ -4497,6 +4499,19 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
     COG_THREADSAFE cog_mesh_lods (*mesh_lods_get)(const char *id);   // loads on first use; 0 if the id holds another type
     COG_THREADSAFE uint32_t (*mesh_lods_get_count)(cog_mesh_lods lods);   // 0 for one not READY, and for 0
     COG_THREADSAFE void (*mesh_lods_destroy)(cog_mesh_lods lods);
+
+    // Holds a bare cog_material_lods. Removing it leaves the entity's cog_material as it is, as mesh_lods_component has
+    // it: to draw with "cog:materials/default", both are removed.
+    cog_component (*material_lods_component)(void);
+    // The materials of count levels, copied, by their places in the list of meshes: where there are fewer, the last
+    // stays. 0 = "cog:materials/default". With a cog_mesh and no list of them, the first is used. Refused, with 0 and
+    // the last error: no material, and more than COG_MESH_MAX_LODS. Scene puts the first in the entity's cog_material,
+    // where it is derived. While the list is not READY its entity is not drawn, and a level is drawn once its mesh and
+    // its material both are READY.
+    COG_THREADSAFE cog_material_lods (*material_lods_create)(cog_resource res, const cog_material *materials, uint32_t count);
+    COG_THREADSAFE cog_material_lods (*material_lods_get)(const char *id);   // loads on first use; 0 if the id holds another type
+    COG_THREADSAFE uint32_t (*material_lods_get_count)(cog_material_lods lods);   // 0 for one not READY, and for 0
+    COG_THREADSAFE void (*material_lods_destroy)(cog_material_lods lods);
 } cog_scene_api;
 ```
 

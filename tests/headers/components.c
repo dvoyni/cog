@@ -49,9 +49,10 @@ int main(void) {
     expect(scene_api->tint_component(), "cog_tint", sizeof(cog_tint));
     expect(scene_api->local_bounds_component(), "cog_local_bounds", sizeof(cog_local_bounds));
     expect(scene_api->mesh_lods_component(), "cog_mesh_lods", sizeof(cog_mesh_lods));
+    expect(scene_api->material_lods_component(), "cog_material_lods", sizeof(cog_material_lods));
     cog_component velocity = ecs_api->component_register("velocity", 8);
-    if (velocity <= scene_api->mesh_lods_component())
-        expect_id(scene_api->mesh_lods_component() + 1, velocity, "velocity");
+    if (velocity <= scene_api->material_lods_component())
+        expect_id(scene_api->material_lods_component() + 1, velocity, "velocity");
     cog_world world = ecs_api->world_create();
     cog_scene scene = scene_api->create(world);
     expect_id(velocity + 1, ecs_api->component_register("frozen", 0), "frozen");
