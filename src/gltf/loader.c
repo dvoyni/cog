@@ -19,9 +19,10 @@
 // the pieces, so that the log keeps the file's order.
 //
 // The levels of detail that an artist made (artist_levels.h) are taken out of the file's tree before all of that. Each
-// is a mesh made in the full one's space, and the lists of them are made with the prefab. Those that cog makes of a
-// mesh with none (mesh_levels.h) are made in the mesh's own piece of the work, and their list with the prefab too, since
-// a skin that draws its mesh larger than it is stored changes their sizes.
+// is a mesh made in the full one's space, or bent by the full one's skin, which holds the joints of all its levels, and
+// the lists of them are made with the prefab. Those that cog makes of a mesh with none (mesh_levels.h) are made in the
+// mesh's own piece of the work, and their list with the prefab too, since a skin that draws its mesh larger than it is
+// stored changes their sizes.
 //
 // A file loaded for its motions alone goes the same way, with the rest of it left out of the structure once its
 // skeletons and its motions are found (leave_out_body).
@@ -100,13 +101,14 @@ typedef struct model_part {
     cog_box box;    // of the vertices made, for a primitive of a mesh with levels and for a level's
 } model_part;
 
-// What is read of a skin of the file's, by a piece of the work, but for the two first and the last.
+// What is read of a skin of the file's, by a piece of the work, but for the two first and the two last.
 typedef struct model_skin {
     uint32_t first_mesh, mesh_count; // among the model's skinned_meshes, those that it bends
     cog_mat4 *inverse_binds;         // of each of its joints
     cog_box *reaches;                // how far the vertices that follow each joint are from it, in its space
     uint64_t hash;                   // of its joints and those matrices
     cog_skin handle;                 // of the first that is alike
+    cog_mat4 from_character;         // the way to the space its meshes are stored in, by a joint that they follow
 } model_skin;
 
 // What became of a primitive whose levels cog makes, by the piece of the work that makes its mesh.
@@ -280,6 +282,11 @@ static float measure_box(cog_box box) {
 
 // ---- meshes
 
+// The skeleton that bends the mesh of the node at index; GLTF_NONE for none.
+static uint32_t get_mesh_skeleton(const model *model, uint32_t index) {
+    return model->skeletons.count ? model->skeletons.mesh_skeletons[index] : GLTF_NONE;
+}
+
 static const gltf_primitive *get_primitive(const gltf_file *file, uint32_t mesh, uint32_t index) {
     return &file->primitives[file->meshes[mesh].first_primitive + index];
 }
@@ -335,8 +342,8 @@ static bool count_mesh_bytes(model *model, const char *place, size_t size) {
 constexpr uint32_t location_count = sizeof((cog_mesh_layout){}.formats);
 constexpr uint32_t first_own_location = 13; // of the artist's own, to the last
 
-// The locations of what tangents are made from, the only UVs that lit reads among them, and theirs.
-enum { POSITION, NORMAL, UV, TANGENT };
+// The locations of what tangents are made from, the only UVs that lit reads among them, and theirs, then of what bends.
+enum { POSITION, NORMAL, UV, TANGENT, JOINTS = 5, WEIGHTS };
 
 // What a primitive's vertices have at one location: the file's elements, and what they are stored as. its format
 // NONE for nothing.
@@ -527,6 +534,42 @@ static bool place_vertices(model *model, const char *place, const gltf_placing *
             if (width == 4) moved[3] = placing->is_mirrored ? -values[3] : values[3]; // which side the bitangent is on
         }
     }
+    return true;
+}
+
+// Has a level's vertices, at place in messages, follow the joints that the skin of the full mesh counts, or none where
+// no skin bends the level, which then stands as it is. False where one follows a joint past its own skin's last, which
+// fails the model.
+static bool number_joints(model *model, const char *place, const gltf_joined_skin *skin, vertex_attributes *vertices) {
+    vertex_attribute *joints = &vertices->at[JOINTS], *weights = &vertices->at[WEIGHTS];
+    if (!skin) joints->format = weights->format = COG_GFX_VERTEX_NONE;
+    if (!joints->format || !weights->format) return true;
+    const vertex_attribute from = *joints;
+    const size_t size = gltf_get_component_size(from.component);
+    uint16_t *numbered = skin->numbers ? allocate(model, from.elements.count * sizeof(uint16_t[4])) : nullptr;
+    for (size_t i = 0; i < from.elements.count; i++) {
+        float shares[4];
+        read_element(weights, i, shares, 4);
+        for (uint32_t c = 0; c < 4; c++) {
+            if (!(shares[c] > 0)) continue;
+            const uint32_t joint =
+                gltf_read_index(from.elements.at + i * from.elements.stride + c * size, from.component);
+            if (joint >= skin->joint_count) {
+                core_api->resource_fail(model->res, "%s: vertex %zu follows joint %" PRIu32 ", past the %" PRIu32
+                                                    " of skins[%" PRIu32 "]", place, i, joint, skin->joint_count,
+                                        skin->skin);
+                return false;
+            }
+            if (numbered) numbered[i * 4 + c] = (uint16_t)skin->numbers[joint];
+        }
+    }
+    if (!numbered) return true;
+    *joints = (vertex_attribute){
+        .elements = {(const uint8_t *)numbered, sizeof(uint16_t[4]), from.elements.count},
+        .component = GLTF_UINT16,
+        .component_count = 4,
+        .format = COG_GFX_VERTEX_UINT16X4,
+        .format_count = 4};
     return true;
 }
 
@@ -933,11 +976,13 @@ static bool create_morph_mesh(model *model, cog_mesh handle, uint32_t mesh, uint
     return false;
 }
 
-// Makes the mesh of one primitive of triangles into handle, moved by placing, NULL for as it is, and measures it into
-// box, NULL for none; with the simpler levels that cog makes of it where with_levels. False where its data is wrong,
-// which fails the model.
-static bool create_mesh(model *model, cog_mesh handle, uint32_t mesh, uint32_t index, const gltf_placing *placing,
+// Makes the mesh of one primitive of triangles into handle, for level to be drawn in its full mesh's place, NULL for
+// none of an artist's, and measures it into box, NULL for none; with the simpler levels that cog makes of it where
+// with_levels. False where its data is wrong, which fails the model.
+static bool create_mesh(model *model, cog_mesh handle, uint32_t mesh, uint32_t index, const gltf_artist_level *level,
                         bool with_levels, cog_box *box) {
+    const gltf_placing *placing = level ? level->placing : nullptr;
+    const bool is_below_skin = level && get_mesh_skeleton(model, level->full_node) != GLTF_NONE;
     const gltf_primitive *primitive = get_primitive(&model->file, mesh, index);
     char place[64];
     write_place(place, sizeof place, mesh, index);
@@ -947,7 +992,9 @@ static bool create_mesh(model *model, cog_mesh handle, uint32_t mesh, uint32_t i
     gltf_repeats repeats = {};
     bool is_right = make_indices(model, primitive, place, placing && placing->is_mirrored, &indices) &&
                     gather_attributes(model, primitive, place, &attributes) &&
-                    (!placing || place_vertices(model, place, placing, &attributes));
+                    (!placing || place_vertices(model, place, placing, &attributes)) &&
+                    (!is_below_skin ||
+                     number_joints(model, place, primitive->joints == GLTF_NONE ? nullptr : level->skin, &attributes));
     if (is_right) {
         const bool has_tangents_to_make = reserve_tangents(model, primitive, &attributes);
         is_right = interleave_vertices(model, place, &attributes, &layout, &vertices) &&
@@ -976,7 +1023,7 @@ static bool create_primitive_mesh(model *model, model_part *part) {
 static bool create_level_mesh(model *model, model_part *part) {
     const gltf_artist_level *level = gltf_get_level(&model->levels, part->mesh, part->level);
     return create_mesh(model, get_level_mesh(model, part->mesh, part->index, part->level), level->mesh,
-                       level->parts[part->index], level->placing, false, &part->box);
+                       level->parts[part->index], level, false, &part->box);
 }
 
 static void warn_of_primitives(const model *model) {
@@ -1007,11 +1054,6 @@ static void find_targets(model *model) {
 // The skeleton that the node at index is a joint of; GLTF_NONE for none.
 static uint32_t get_joint_skeleton(const model *model, uint32_t index) {
     return model->skeletons.count ? model->skeletons.joint_skeletons[index] : GLTF_NONE;
-}
-
-// The skeleton that bends the mesh of the node at index; GLTF_NONE for none.
-static uint32_t get_mesh_skeleton(const model *model, uint32_t index) {
-    return model->skeletons.count ? model->skeletons.mesh_skeletons[index] : GLTF_NONE;
 }
 
 // A node that a name, a node's or a joint's, is looked for by.
@@ -1099,7 +1141,7 @@ static void place_joints(model *model, const gltf_skeleton *skeleton) {
 static void warn_of_skins(const model *model) {
     const gltf_file *file = &model->file;
     for (uint32_t i = 0; i < file->skin_count; i++)
-        if (model->skeletons.skin_skeletons[i] == GLTF_NONE)
+        if (model->skeletons.skin_skeletons[i] == GLTF_NONE && !file->skins[i].is_left_out)
             core_api->log(COG_LOG_WARN, "\"%s\": skins[%" PRIu32 "] %s, so it is left out", model->id, i,
                           file->skins[i].joints.count ? "has a joint that the model's scene has not" : "has no joint");
     if (model->has_motions_alone) return; // no mesh is drawn
@@ -1204,13 +1246,10 @@ static bool find_skeletons(model *model) {
 // Reads the skin's inverse bind matrices, those that move nothing where the file has none. False where their data is
 // wrong, which fails the model.
 static bool read_inverse_binds(model *model, const gltf_skin *skin, cog_mat4 *matrices) {
-    gltf_element_array elements = {};
-    if (skin->inverse_binds != GLTF_NONE && !read_elements(model, skin->inverse_binds, &elements)) return false;
-    for (uint32_t i = 0; i < skin->joints.count; i++) {
-        if (elements.at) memcpy(matrices[i].m, elements.at + i * elements.stride, sizeof matrices[i].m);
-        else matrices[i] = cog_mat4_identity();
-    }
-    return true;
+    char problem[GLTF_PROBLEM_SIZE];
+    if (gltf_read_binds(&model->file, skin, matrices, problem)) return true;
+    core_api->resource_fail(model->res, "%s", problem);
+    return false;
 }
 
 // Adds a primitive's vertices to the boxes of the joints that they follow. False where its data is wrong, or one
@@ -1368,10 +1407,11 @@ static void create_skins(model *model) {
 }
 
 // How much larger a skin draws its meshes at rest than they are stored, by the joints that they follow. 0 where that is
-// nothing.
-static float measure_skin_scale(const model *model, uint32_t index) {
+// nothing. Notes the way back by the first of those.
+static float measure_skin_scale(model *model, uint32_t index) {
     const gltf_node_list nodes = model->file.skins[index].joints;
-    const model_skin *skin = &model->skins[index];
+    model_skin *skin = &model->skins[index];
+    skin->from_character = cog_mat4_identity();
     float sum = 0;
     uint32_t count = 0;
     for (uint32_t i = 0; i < nodes.count; i++) {
@@ -1380,6 +1420,7 @@ static float measure_skin_scale(const model *model, uint32_t index) {
         const cog_mat4 drawn = cog_mat4_mul(model->joint_matrices[node], skin->inverse_binds[i]);
         const float scale = cbrtf(fabsf(gltf_measure_determinant(&drawn)));
         if (!(scale > 0) || !isfinite(scale)) continue; // what it hides at rest
+        if (!count) skin->from_character = cog_mat4_invert(drawn);
         sum += scale;
         count++;
     }
@@ -1405,7 +1446,7 @@ static void find_skin_scales(model *model) {
 static float correct_size(const model *model, uint32_t mesh, uint32_t index, float pixels) {
     const bool is_bent = get_primitive(&model->file, mesh, index)->joints != GLTF_NONE;
     const float scale = is_bent ? model->skin_scales[mesh] : 0;
-    return scale > 0 ? pixels / scale : pixels;
+    return scale > 0 ? fminf(pixels / scale, FLT_MAX) : pixels;
 }
 
 // Finds which of the file's clips become motions, on skeletons that are made.
@@ -1441,6 +1482,25 @@ static void log_lost_area(const model *model) {
                                     "levels of them: %s", model->id, names);
 }
 
+// Has each level stand as in the file beside what its full mesh is drawn from: that mesh's object, or the character
+// where a skin bends that. One that the skin bends too is placed by its joints alone.
+static void place_levels(model *model) {
+    if (!model->levels.meshes) return;
+    const cog_mat4 *matrices = model->levels.matrices, unmoved_matrix = cog_mat4_identity();
+    for (uint32_t mesh = 0; mesh < model->file.mesh_count; mesh++) {
+        const gltf_run run = gltf_get_levels(&model->levels, mesh);
+        for (uint32_t i = run.first; i < run.first + run.count; i++) {
+            gltf_artist_level *level = &model->levels.items[i];
+            const uint32_t skeleton = get_mesh_skeleton(model, level->full_node);
+            if (skeleton != GLTF_NONE && level->skin) continue;
+            const uint32_t full =
+                skeleton == GLTF_NONE ? level->full_node : model->skeletons.items[skeleton].character;
+            level->placing = gltf_make_placing(model->res, full == GLTF_NONE ? &unmoved_matrix : &matrices[full],
+                                               &matrices[level->node]);
+        }
+    }
+}
+
 // Whether two boxes touch, or are apart by no more than rounding.
 static bool is_touching(const cog_box *full, const cog_box *box) {
     const float margin = 1e-3f * measure_box(*full);
@@ -1449,11 +1509,29 @@ static bool is_touching(const cog_box *full, const cog_box *box) {
            box->min.z <= full->max.z + margin && box->max.z >= full->min.z - margin;
 }
 
+static cog_box move_box(cog_box box, const cog_mat4 *matrix) {
+    cog_box moved = gltf_make_empty_box();
+    for (uint32_t i = 0; i < 8 && has_points(&box); i++)
+        gltf_add_to_box(&moved, cog_mat4_transform_point(*matrix, (cog_vec3){i & 1 ? box.max.x : box.min.x,
+                                                                             i & 2 ? box.max.y : box.min.y,
+                                                                             i & 4 ? box.max.z : box.min.z}));
+    return moved;
+}
+
+// The way from the space that a level's vertices are in to that which its full mesh is stored in, for their boxes to be
+// compared: one that no skin bends, below a character, is in the character's, to which a joint of the mesh's takes it.
+static cog_mat4 get_way_to_full(const model *model, const gltf_artist_level *level) {
+    if (get_mesh_skeleton(model, level->full_node) == GLTF_NONE) return cog_mat4_identity();
+    return level->skin ? level->skin->to_full : model->skins[model->file.nodes[level->full_node].skin].from_character;
+}
+
 // Warns of each of a mesh's levels that stands beside it, by the boxes of all their parts, the full one's first.
 static void warn_of_levels_beside(const model *model, uint32_t mesh, const cog_box *boxes) {
     for (uint32_t i = 1; i <= gltf_get_levels(&model->levels, mesh).count; i++) {
-        if (!has_points(&boxes[0]) || !has_points(&boxes[i]) || is_touching(&boxes[0], &boxes[i])) continue;
         const gltf_artist_level *level = gltf_get_level(&model->levels, mesh, i);
+        const cog_mat4 way = get_way_to_full(model, level);
+        const cog_box box = move_box(boxes[i], &way);
+        if (!has_points(&boxes[0]) || !has_points(&box) || is_touching(&boxes[0], &box)) continue;
         const cog_json_string name = model->file.nodes[level->node].name;
         core_api->log(COG_LOG_WARN, "\"%s\": nodes[%" PRIu32 "] \"%.*s\" stands beside nodes[%" PRIu32 "], whose level "
                                     "of detail it is, and is drawn there: lay it over that", model->id, level->node,
@@ -1471,7 +1549,9 @@ static void create_primitive_lods(const model *model, const model_part *part, co
     cog_mesh_lod lods[COG_MESH_MAX_LODS] = {{.mesh = get_primitive_mesh(model, mesh, index)}};
     for (uint32_t i = 1; i < count; i++) {
         const gltf_artist_level *level = gltf_get_level(&model->levels, mesh, i);
-        lods[i].pixels = share > 0 ? level->pixels * share : level->pixels; // no number where the object has no size
+        // The share is no number where the object has no size.
+        const float pixels = share > 0 ? level->pixels * share : level->pixels;
+        lods[i].pixels = correct_size(model, mesh, index, pixels);
         if (level->parts[index] != GLTF_NONE) lods[i].mesh = get_level_mesh(model, mesh, index, i);
     }
     scene_api->mesh_lods_create((cog_resource){get_primitive_lods(model, mesh, index).id}, lods, count);
@@ -2621,12 +2701,13 @@ static void create_parts(model *model) {
         log_unread_extensions(model);
         warn_of_textures(model);
     }
-    model->levels = gltf_find_artist_levels(&model->file, model->res, model->id, model->has_motions_alone);
+    if (!gltf_find_artist_levels(&model->file, model->res, model->id, model->has_motions_alone, &model->levels)) return;
     gltf_log_unread_clips(&model->file, model->id);
     find_targets(model);
     if (!find_skeletons(model) || !create_skeletons(model)) return;
     find_motions(model);
     if (model->has_motions_alone) leave_out_body(model);
+    place_levels(model);
     const uint32_t image_count = model->file.image_count;
     model->images = allocate(model, image_count * sizeof *model->images);
     const char **paths = allocate(model, image_count * sizeof *paths);

@@ -7,6 +7,8 @@
 #include "core/api.h"
 #include "gltf/gltf.h"
 
+#include <inttypes.h>
+#include <stdio.h>
 #include <string.h>
 
 void *cog_meshopt_allocate(size_t size) {
@@ -38,6 +40,25 @@ bool gltf_unpack_view(const gltf_file *file, uint32_t index, uint8_t *unpacked) 
     case GLTF_QUATERNION: meshopt_decodeFilterQuat(unpacked, count, size); break;
     case GLTF_EXPONENTIAL: meshopt_decodeFilterExp(unpacked, count, size); break;
     case GLTF_COLOR: meshopt_decodeFilterColor(unpacked, count, size); break;
+    }
+    return true;
+}
+
+bool gltf_unpack_accessor(gltf_file *file, uint32_t index, char *problem) {
+    const gltf_accessor *accessor = &file->accessors[index];
+    const uint32_t views[] = {accessor->view, accessor->sparse.count ? accessor->sparse.index_view : GLTF_NONE,
+                              accessor->sparse.count ? accessor->sparse.value_view : GLTF_NONE};
+    for (uint32_t i = 0; i < sizeof views / sizeof *views; i++) {
+        if (views[i] == GLTF_NONE) continue;
+        gltf_view *view = &file->views[views[i]];
+        if (view->packing == GLTF_NOT_PACKED || view->unpacked) continue;
+        uint8_t *unpacked = file->memory.alloc(file->memory.payload, (size_t)view->size);
+        if (!gltf_unpack_view(file, views[i], unpacked)) {
+            snprintf(problem, GLTF_PROBLEM_SIZE, "bufferViews[%" PRIu32 "]: its data packed by meshopt is damaged",
+                     views[i]);
+            return false;
+        }
+        view->unpacked = unpacked;
     }
     return true;
 }

@@ -39,6 +39,8 @@ typedef struct made_mesh {
     float vertices[3][10];
     uint32_t indices[3];
     float target[3][3], target_normals[3][3];
+    cog_mesh_layout layout;
+    uint8_t bytes[120];
 } made_mesh;
 
 static made_mesh made_meshes[32];
@@ -53,28 +55,44 @@ static const char *get_part(uint64_t id) {
     return strchr(core_api->resource_id_of(id), '#') + 1;
 }
 
-static made_mesh *note_mesh(cog_resource res, cog_bytes vertices, cog_bytes indices) {
+static made_mesh *note_mesh(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices) {
     made_mesh *made = &made_meshes[__atomic_fetch_add(&made_count, 1, __ATOMIC_RELAXED) % 32];
-    *made = (made_mesh){.triangle_count = (uint32_t)(indices.size / sizeof(uint32_t[3]))};
+    *made = (made_mesh){.triangle_count = (uint32_t)(indices.size / sizeof(uint32_t[3])), .layout = layout};
     snprintf(made->id, sizeof made->id, "%s", get_part(res.id));
     if (vertices.size == sizeof made->vertices) memcpy(made->vertices, vertices.ptr, vertices.size);
+    if (vertices.size <= sizeof made->bytes) memcpy(made->bytes, vertices.ptr, vertices.size);
     if (indices.size == sizeof made->indices) memcpy(made->indices, indices.ptr, indices.size);
     return made;
 }
 
 static cog_mesh create_mesh(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices) {
-    note_mesh(res, vertices, indices);
+    note_mesh(res, layout, vertices, indices);
     return wrapped_scene->mesh_create(res, layout, vertices, indices);
 }
 
 static cog_mesh create_morph_mesh(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices,
                                   const cog_morph_target *targets, uint32_t target_count) {
-    made_mesh *made = note_mesh(res, vertices, indices);
+    made_mesh *made = note_mesh(res, layout, vertices, indices);
     if (targets->positions.size == sizeof made->target && targets->normals.size == sizeof made->target_normals) {
         memcpy(made->target, targets->positions.ptr, sizeof made->target);
         memcpy(made->target_normals, targets->normals.ptr, sizeof made->target_normals);
     }
     return wrapped_mesh_anim->morph_mesh_create(res, layout, vertices, indices, targets, target_count);
+}
+
+// The last skin made, and the names of its joints.
+static cog_mat4 made_binds[8];
+static char made_joints[8][16];
+static uint32_t made_joint_count, made_skin_count;
+
+static cog_skin create_skin(cog_resource res, const cog_skin_desc *desc) {
+    made_skin_count++;
+    made_joint_count = desc->joint_count < 8 ? desc->joint_count : 8;
+    for (uint32_t i = 0; i < made_joint_count; i++) {
+        made_binds[i] = desc->joints[i].inverse_bind;
+        snprintf(made_joints[i], sizeof made_joints[i], "%s", desc->joints[i].name);
+    }
+    return wrapped_mesh_anim->skin_create(res, desc);
 }
 
 static const made_mesh *find_made(const char *id) {
@@ -130,6 +148,7 @@ static void *wrap_mesh_anim(void *, const void *current, uint32_t *) {
     wrapped_mesh_anim = current;
     api = *wrapped_mesh_anim;
     api.morph_mesh_create = create_morph_mesh;
+    api.skin_create = create_skin;
     return &api;
 }
 
@@ -137,7 +156,7 @@ static void *wrap_mesh_anim(void *, const void *current, uint32_t *) {
 static cog_prefab load(const char *id, const char *text) {
     file_text = text;
     *logged = *lists = *featured_materials = '\0';
-    made_count = 0;
+    made_count = made_skin_count = 0;
     const cog_prefab prefab = ecs_api->prefab_get(id);
     while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING && platform_api->test_step()) {}
     return core_api->get_resource_state(id) == COG_RESOURCE_READY ? prefab : (cog_prefab){};
@@ -170,11 +189,16 @@ static void run(void (*checks)(void)) {
 
 // ---- the file
 
+#define BIND(y) {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, y, 0, 1}
+
 static const struct {
     float positions[3][3], normals[3][3], tangents[3][4];
     int16_t shorts[3][4]; // the positions, 1 as 32767
     uint16_t indices[4];
     float moves[3][3], times[2], weights[2];
+    float binds[5][16]; // of the hip and the hand, then of the tip, the hand and the hip
+    float shares[3][4];
+    uint8_t joints[3][4], other_joints[3][4]; // in those two orders, the last vertex on the hand, then on the tip
 } data = {
     .positions = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}},
     .normals = {{0, 0, 1}, {1, 0, 0}, {0.6f, 0.8f, 0}},
@@ -184,23 +208,31 @@ static const struct {
     .moves = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}},
     .times = {0, 1},
     .weights = {0, 1},
+    .binds = {BIND(-1), BIND(-2), BIND(-4), BIND(-2), BIND(-1)},
+    .shares = {{1}, {0.5f, 0.5f}, {1}},
+    .joints = {{0, 200, 200, 200}, {0, 1, 200, 200}, {1, 0, 0, 0}}, // no joint is read where the share is 0
+    .other_joints = {{2, 200, 200, 200}, {2, 1, 200, 200}, {0, 0, 0, 0}},
 };
-static_assert(sizeof data == 204);
+static_assert(sizeof data == 596);
 
 #define VECTORS(offset, count, type)                                                                                   \
     "{\"bufferView\": 0, \"byteOffset\": " offset ", \"componentType\": 5126, \"count\": " count                       \
     ", \"type\": \"" type "\"}"
 #define ZEROS(count) "{\"componentType\": 5125, \"count\": " count ", \"type\": \"SCALAR\"}"
+#define JOINTS(offset)                                                                                                 \
+    "{\"bufferView\": 0, \"byteOffset\": " offset ", \"componentType\": 5121, \"count\": 3, \"type\": \"VEC4\"}"
 #define FILE_OF(meshes, fields)                                                                                        \
     "{\"asset\": {\"version\": \"2.0\"}, \"meshes\": [" meshes "], \"materials\": [{}, {}, {\"name\": \"Card\"}], "    \
     "\"accessors\": [" VECTORS("0", "3", "VEC3") ", " VECTORS("36", "3", "VEC3") ", " VECTORS("72", "3", "VEC4") ", "  \
     "{\"bufferView\": 1, \"componentType\": 5122, \"normalized\": true, \"count\": 3, \"type\": \"VEC3\"}, "           \
     "{\"bufferView\": 0, \"byteOffset\": 144, \"componentType\": 5123, \"count\": 3, \"type\": \"SCALAR\"}, "          \
     VECTORS("152", "3", "VEC3") ", " VECTORS("188", "2", "SCALAR") ", " VECTORS("196", "2", "SCALAR") ", "             \
-    /* 8: */ ZEROS("1200") ", " ZEROS("300") ", " ZEROS("48") ", " ZEROS("12") ", " ZEROS("600") "], "                 \
-    "\"bufferViews\": [{\"buffer\": 0, \"byteLength\": 204}, "                                                         \
+    /* 8: */ ZEROS("1200") ", " ZEROS("300") ", " ZEROS("48") ", " ZEROS("12") ", " ZEROS("600") ", "                  \
+    /* 13: */ VECTORS("204", "2", "MAT4") ", " VECTORS("332", "3", "MAT4") ", " VECTORS("524", "3", "VEC4") ", "       \
+    /* 16: */ JOINTS("572") ", " JOINTS("584") ", " VECTORS("0", "2", "VEC3") "], "                                    \
+    "\"bufferViews\": [{\"buffer\": 0, \"byteLength\": 596}, "                                                         \
     "{\"buffer\": 0, \"byteOffset\": 120, \"byteLength\": 24, \"byteStride\": 8}], "                                   \
-    "\"buffers\": [{\"byteLength\": 204, \"uri\": \"data.bin\"}], " fields "}"
+    "\"buffers\": [{\"byteLength\": 596, \"uri\": \"data.bin\"}], " fields "}"
 
 #define PART(indices, material) PART_AT("0", indices, material)
 #define PART_AT(positions, indices, material)                                                                          \
@@ -217,6 +249,7 @@ static_assert(sizeof data == 204);
 #define NODE(name, fields) "{\"name\": \"" name "\"" fields "}"
 #define WITH(mesh) ", \"mesh\": " #mesh
 #define AT(x) ", \"translation\": [" #x ", 0, 0]"
+#define PIXELS(value) ", \"extras\": {\"note\": \"old\", \"lod_pixels\": " value "}"
 #define ABOVE(nodes) ", \"children\": [" nodes "]"
 
 static const char copies_text[] =
@@ -269,29 +302,41 @@ static const struct {
      "mesh_lods/5/0: mesh/5/0(200) mesh_lods/5/0/1(100)<70 0<35 mesh_lods/5/0/3(4)<7; "
      "mesh_lods/5/1: mesh/5/1(200) mesh_lods/5/1/1(16)<70 mesh_lods/5/1/2(4)<35 0<7; "
      "material_lods/5/0: material/0 material/0 material/0 material/2", ""},
+    // At the sizes that an artist gives, and by the rule after one that is given.
+    {NODES(NODE("Oak", WITH(5) PIXELS("1")) ", " NODE("Oak_LOD1", WITH(6) PIXELS("200")) ", "
+           NODE("Oak_LOD2", WITH(7)) ", " NODE("Oak_LOD3", WITH(8) PIXELS("12.5"))),
+     "-(mesh_lods/5/0 mesh_lods/5/1)",
+     "mesh_lods/5/0: mesh/5/0(200) mesh_lods/5/0/1(100)<200 0<37.6962 mesh_lods/5/0/3(4)<12.5; "
+     "mesh_lods/5/1: mesh/5/1(200) mesh_lods/5/1/1(16)<200 mesh_lods/5/1/2(4)<37.6962 0<12.5; "
+     "material_lods/5/0: material/0 material/0 material/0 material/2", ""},
+    {NODES(NODE("Tree", WITH(0)) ", " NODE("Tree_LOD1", WITH(1) PIXELS("\"60\"")) ", "
+           NODE("Tree_LOD2", WITH(2) PIXELS("0"))),
+     "mesh_lods/0/0", "mesh_lods/0/0: mesh/0/0(400) mesh_lods/0/0/1(100)<70 mesh_lods/0/0/2(16)<35",
+     "\"levels/11.gltf\": nodes[1] \"Tree_LOD1\" has a lod_pixels that is no number above 0, which is left out\n"
+     "\"levels/11.gltf\": nodes[2] \"Tree_LOD2\" has a lod_pixels that is no number above 0, which is left out"},
     // What is warned of.
     {NODES(NODE("Tree_LOD0", WITH(1)) ", " NODE("Tree_LOD1", WITH(0)) ", " NODE("Tree_LOD2", WITH(3) AT(1.5)) ", "
            NODE("Tree_LOD2.001", WITH(3)) ", " NODE("Tree_LOD2.002", WITH(2))),
      "mesh_lods/1/0", "mesh_lods/1/0: mesh/1/0(100) mesh_lods/1/0/1(400)<35 mesh_lods/1/0/2(4)<17.5",
-     "\"levels/10.gltf\": nodes[1] \"Tree_LOD1\" has 400 triangles, more than the 100 of the level of detail before "
+     "\"levels/12.gltf\": nodes[1] \"Tree_LOD1\" has 400 triangles, more than the 100 of the level of detail before "
      "it\n"
-     "\"levels/10.gltf\": nodes[4] \"Tree_LOD2.002\" has the number of nodes[2], another level of detail of nodes[0], "
+     "\"levels/12.gltf\": nodes[4] \"Tree_LOD2.002\" has the number of nodes[2], another level of detail of nodes[0], "
      "so it is left out\n"
-     "\"levels/10.gltf\": nodes[2] \"Tree_LOD2\" stands beside nodes[0], whose level of detail it is, and is drawn "
+     "\"levels/12.gltf\": nodes[2] \"Tree_LOD2\" stands beside nodes[0], whose level of detail it is, and is drawn "
      "there: lay it over that"},
     {NODES(NODE("A_LOD0", WITH(3)) ", " NODE("A_LOD1", WITH(3)) ", " NODE("A_LOD2", WITH(3)) ", "
            NODE("A_LOD3", WITH(3)) ", " NODE("A_LOD4", WITH(3)) ", " NODE("A_LOD5", WITH(3)) ", "
            NODE("A_LOD6", WITH(3)) ", " NODE("A_LOD7", WITH(3)) ", " NODE("A_LOD08", WITH(2))),
      "mesh_lods/3/0", nullptr,
-     "\"levels/11.gltf\": nodes[8] \"A_LOD08\" is left out: nodes[0] has 8 levels of detail before it, which is the "
+     "\"levels/13.gltf\": nodes[8] \"A_LOD08\" is left out: nodes[0] has 8 levels of detail before it, which is the "
      "most"},
     {NODES(NODE("House_LOD0", ABOVE("1")) ", " NODE("Wall", WITH(0)) ", " NODE("House_LOD1", ABOVE("3, 5")) ", "
            NODE("Group", ABOVE("4")) ", " NODE("Wall.001", WITH(1)) ", " NODE("Wall_LOD1", WITH(2) ABOVE("6")) ", "
            NODE("Lamp", ", \"extras\": {\"lit\": 1}")),
      "-(mesh_lods/0/0)", "mesh_lods/0/0: mesh/0/0(400) mesh_lods/0/0/1(16)<70",
-     "\"levels/12.gltf\": nodes[2] \"House_LOD1\" is a level of detail by its name, so what is below it is left out, "
+     "\"levels/14.gltf\": nodes[2] \"House_LOD1\" is a level of detail by its name, so what is below it is left out, "
      "but for levels: nodes[4] \"Wall.001\", the first of 1\n"
-     "\"levels/12.gltf\": nodes[5] \"Wall_LOD1\" is a level of detail by its name, so what is below it is left out, "
+     "\"levels/14.gltf\": nodes[5] \"Wall_LOD1\" is a level of detail by its name, so what is below it is left out, "
      "but for levels: nodes[6] \"Lamp\", the first of 1"},
 };
 
@@ -321,24 +366,30 @@ static void outline_node(cog_world world, cog_entity node, char *outline, size_t
     if (first.index) snprintf(outline + used, size - used, ")");
 }
 
+// Copies prefab into world, and checks what the copy is made of.
+static void check_outline(cog_world world, cog_prefab prefab, const char *expected) {
+    CHECK(prefab.id);
+    char outline[256] = "";
+    cog_entity root;
+    const cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    CHECK(ecs_api->command_buffer_instantiate_prefab(
+        buffer, &(cog_prefab_copies){.prefab = prefab, .count = 1, .roots = &root}));
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
+    outline_node(world, root, outline, sizeof outline);
+    CHECK_EQ_STR(expected, outline);
+}
+
 static void check_named(void) {
     const cog_world world = ecs_api->world_create();
     scene_api->create(world);
     for (uint32_t i = 0; i < sizeof named / sizeof *named; i++) {
-        char id[32], outline[256] = "";
+        char id[32];
         snprintf(id, sizeof id, "levels/%u.gltf", i);
         const cog_prefab prefab = load(id, named[i].text);
         CHECK_EQ_STR(named[i].log, logged);
-        CHECK(prefab.id);
         if (named[i].lists) CHECK_EQ_STR(named[i].lists, lists);
-        cog_entity root;
-        const cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
-        CHECK(ecs_api->command_buffer_instantiate_prefab(
-            buffer, &(cog_prefab_copies){.prefab = prefab, .count = 1, .roots = &root}));
-        ecs_api->world_submit(world, buffer);
-        ecs_api->world_drain_buffers(world);
-        outline_node(world, root, outline, sizeof outline);
-        CHECK_EQ_STR(named[i].outline, outline);
+        check_outline(world, prefab, named[i].outline);
         if (i) continue;
         // A level's own mesh is made for an object that has it, and not for the level alone.
         CHECK(find_made("mesh/1/0"));
@@ -354,31 +405,196 @@ TEST(an_artists_levels_are_told_by_name_and_belong_to_the_full_mesh_and_are_no_e
     CHECK_CHILD_PASSED(loads_named_levels);
 }
 
-// Two objects with a skin each, which cog leaves as they are.
-static void check_skinned(void) {
-    CHECK(load("skinned.gltf",
-         FILE_OF(MESH(PART("8", "0")) ", " MESH(PART("9", "0")),
-                 "\"nodes\": [" NODE("Rig", ABOVE("1, 2, 3")) ", " NODE("Bone", "") ", "
-                 NODE("Body_LOD0", WITH(0) ", \"skin\": 0") ", " NODE("Body_LOD1", WITH(1) ", \"skin\": 0")
-                 "], \"skins\": [{\"joints\": [1]}]")).id);
-    CHECK_EQ_STR("", lists);
-    CHECK(find_made("mesh/0/0"));
-    CHECK(find_made("mesh/1/0"));
-}
-
-TEST_CHILD(loads_skinned_levels) {
-    run(check_skinned);
-}
-
-TEST(what_a_skin_bends_is_no_level_by_its_name) {
-    CHECK_CHILD_PASSED(loads_skinned_levels);
-}
-
-// ---- parts
-
 static void check_floats(const float *expected, const float *actual, uint32_t count) {
     for (uint32_t i = 0; i < count; i++) CHECK_EQ_FLOAT(expected[i], actual[i], 1e-5f);
 }
+
+// ---- characters
+
+#define BENT(joints)                                                                                                   \
+    "{\"primitives\": [{\"attributes\": {\"POSITION\": 0, \"JOINTS_0\": " joints ", \"WEIGHTS_0\": 15}}]}"
+// Meshes of the full one's joints, of the other order's and with none; then skins by their joints, in those two orders.
+#define CHARACTER(nodes, skins)                                                                                        \
+    FILE_OF(BENT("16") ", " BENT("17") ", {\"primitives\": [{" ALL_OF "}]}",                                           \
+            "\"nodes\": [" nodes "], \"skins\": [" skins "], \"animations\": [{\"name\": \"Nod\", "                    \
+            "\"samplers\": [{\"input\": 6, \"output\": 18}], \"channels\": [" NOD("2") ", " NOD("6") "]}]")
+#define NOD(node) "{\"sampler\": 0, \"target\": {\"node\": " node ", \"path\": \"translation\"}}"
+#define SKIN(joints) "{\"joints\": [" joints "], \"inverseBindMatrices\": 13}"
+#define OTHER_SKIN(joints) "{\"joints\": [" joints "], \"inverseBindMatrices\": 14}"
+#define BY_SKIN(skin) ", \"skin\": " #skin
+#define ALL_OF "\"attributes\": {\"POSITION\": 0, \"NORMAL\": 1, \"TANGENT\": 2}"
+
+// On one armature, ten times as large as its mesh: a level that follows a joint more, in an order of its own, then one
+// whose joints no skin bends, and a card, each where the character has it, whatever the full one's own place.
+static const char hero_text[] = CHARACTER(
+    NODE("Hero", AT(7) ABOVE("1, 5, 6, 7, 8")) ", " NODE("Rig", ", \"scale\": [10, 10, 10]" ABOVE("2")) ", "
+    NODE("hip", ABOVE("3")) ", " NODE("hand", AT(1) ABOVE("4")) ", " NODE("tip", AT(1)) ", "
+    NODE("Body_LOD0", WITH(0) BY_SKIN(0) AT(900)) ", " NODE("Body_LOD1", WITH(1) BY_SKIN(1)) ", "
+    NODE("Body_LOD2", WITH(1)) ", " NODE("Body_LOD3", WITH(2) AT(3)),
+    SKIN("2, 3") ", " OTHER_SKIN("4, 3, 2"));
+
+// On two armatures, whose joints have one set of names.
+#define TWINS(hip, hand, tip, copy, skins)                                                                             \
+    CHARACTER(NODE("Hero", ABOVE("1, 9, 5, 10, 11")) ", " NODE("Rig", ABOVE("2")) ", " NODE("hip", ABOVE("3")) ", "    \
+              NODE("hand", AT(1) ABOVE("4")) ", " NODE("tip", AT(1)) ", " NODE("Rig.001", AT(0.5) ABOVE("6")) ", "     \
+              NODE(hip, ABOVE("7")) ", " NODE(hand, AT(1) ABOVE("8")) ", " NODE(tip, AT(1)) ", "                       \
+              NODE("Body_LOD0", WITH(0) BY_SKIN(0)) ", " NODE("Body_LOD1", WITH(1) BY_SKIN(1)) ", "                    \
+              NODE("Copy", copy),                                                                                      \
+              OTHER_SKIN("4, 3, 2") ", " OTHER_SKIN("8, 7, 6") skins)
+static const char twins_text[] = TWINS("hip", "hand", "tip", "", "");
+
+const char *get_hero_levels_text(void) {
+    return hero_text;
+}
+
+const char *get_twins_text(void) {
+    return twins_text;
+}
+
+static cog_mat4 get_place(float x, float y, float turn) {
+    return cog_mat4_trs((cog_vec3){x, y, 0}, cog_quat_from_axis_angle((cog_vec3){0, 0, 1}, turn), (cog_vec3){1, 1, 1});
+}
+
+// Where a pose has a joint, by its name. Those of the second armature, "l_hip" and on, are elsewhere.
+static cog_mat4 get_pose(const char *name) {
+    const bool is_other = strncmp(name, "l_", 2) == 0;
+    const char *joint = name + (is_other ? 2 : 0);
+    const float turn = strcmp(joint, "hip") == 0 ? 0.3f : strcmp(joint, "hand") == 0 ? 0.9f : 2;
+    return get_place(is_other ? 20 : 1, turn, turn);
+}
+
+// Checks that the mesh of that id, bent by the skin made, has its vertices where joints, by the file's own numbers of
+// them, take them.
+static void check_bent(const char *id, const uint8_t numbers[3][4], const cog_mat4 *joints) {
+    const made_mesh *made = find_made(id);
+    CHECK(made);
+    const bool is_wide = made->layout.formats[5] == COG_GFX_VERTEX_UINT16X4;
+    const size_t stride = is_wide ? 36 : 32;
+    for (uint32_t i = 0; i < 3; i++) {
+        const uint8_t *vertex = made->bytes + i * stride;
+        cog_vec3 position, expected = {}, actual = {};
+        float shares[4];
+        memcpy(&position, vertex, sizeof position);
+        memcpy(shares, vertex + stride - sizeof shares, sizeof shares);
+        for (uint32_t k = 0; k < 4; k++) {
+            uint16_t number = vertex[12 + k];
+            if (is_wide) memcpy(&number, vertex + 12 + 2 * k, sizeof number);
+            if (!(shares[k] > 0)) continue;
+            CHECK(number < made_joint_count);
+            const cog_mat4 drawn = cog_mat4_mul(get_pose(made_joints[number]), made_binds[number]);
+            actual = cog_vec3_add(actual, cog_vec3_scale(cog_mat4_transform_point(drawn, position), shares[k]));
+            const cog_mat4 own = joints[numbers[i][k]];
+            expected = cog_vec3_add(expected, cog_vec3_scale(cog_mat4_transform_point(own, position), shares[k]));
+        }
+        check_floats(&expected.x, &actual.x, 3);
+    }
+}
+
+static cog_mat4 get_bind(uint32_t index) {
+    cog_mat4 bind;
+    memcpy(&bind, data.binds[index], sizeof bind);
+    return bind;
+}
+
+static void check_joint_names(const char *expected) {
+    char names[128] = "";
+    for (uint32_t i = 0; i < made_joint_count; i++)
+        snprintf(names + strlen(names), sizeof names - strlen(names), i ? " %s" : "%s", made_joints[i]);
+    CHECK_EQ_STR(expected, names);
+    CHECK_EQ_UINT(1, made_skin_count);
+}
+
+static void check_characters(void) {
+    CHECK(load("hero.gltf", hero_text).id);
+    CHECK_EQ_STR("", logged);
+    check_joint_names("hip hand tip");
+    CHECK_EQ_STR("mesh_lods/0/0: mesh/0/0(0) mesh_lods/0/0/1(0)<0.35 mesh_lods/0/0/2(0)<0.175 "
+                 "mesh_lods/0/0/3(0)<0.0875",
+                 lists);
+    const cog_mat4 full[] = {cog_mat4_mul(get_pose("hip"), get_bind(0)), cog_mat4_mul(get_pose("hand"), get_bind(1))};
+    const cog_mat4 level[] = {cog_mat4_mul(get_pose("tip"), get_bind(2)), full[1], full[0]};
+    check_bent("mesh/0/0", data.joints, full);
+    check_bent("mesh_lods/0/0/1", data.other_joints, level);
+    CHECK_EQ_UINT(COG_GFX_VERTEX_NONE, find_made("mesh_lods/0/0/2")->layout.formats[5]);
+    CHECK_EQ_UINT(COG_GFX_VERTEX_NONE, find_made("mesh_lods/0/0/2")->layout.formats[6]);
+    CHECK_EQ_FLOAT(3, find_made("mesh_lods/0/0/3")->vertices[0][0], 1e-5f);
+
+    // The full one's joints stand in for those of its names, as far from them as the two armatures are at rest.
+    CHECK(load("twins.gltf", twins_text).id);
+    CHECK_EQ_STR("", logged);
+    check_joint_names("tip hand hip tip hand hip");
+    const cog_mat4 apart = get_place(0.5f, 0, 0);
+    cog_mat4 twin[3];
+    for (uint32_t i = 0; i < 3; i++)
+        twin[i] = cog_mat4_mul(get_pose(i == 0 ? "tip" : i == 1 ? "hand" : "hip"),
+                               cog_mat4_mul(apart, get_bind(2 + i)));
+    check_bent("mesh_lods/0/0/1", data.other_joints, twin);
+
+    // With names of their own they are joints of the one skeleton.
+    CHECK(load("strangers.gltf", TWINS("l_hip", "l_hand", "l_tip", "", "")).id);
+    CHECK_EQ_STR("", logged);
+    check_joint_names("tip hand hip l_tip l_hand l_hip");
+    for (uint32_t i = 0; i < 3; i++)
+        twin[i] = cog_mat4_mul(get_pose(i == 0 ? "l_tip" : i == 1 ? "l_hand" : "l_hip"), get_bind(2 + i));
+    check_bent("mesh_lods/0/0/1", data.other_joints, twin);
+
+    // What another object with the full mesh has no joint for.
+    CHECK(load("copies.gltf", TWINS("hip", "hand", "tip", WITH(0) BY_SKIN(2), ", " SKIN("2, 3"))).id);
+    CHECK_EQ_STR("\"copies.gltf\": nodes[10] \"Body_LOD1\" is left out: its skin has joints that those of nodes[9] and "
+                 "its copies, whose level of detail it is, cannot take over", logged);
+}
+
+TEST_CHILD(loads_characters) {
+    run(check_characters);
+}
+
+TEST(a_characters_levels_bend_by_one_skin_of_all_their_joints_as_each_would_by_its_own) {
+    CHECK_CHILD_PASSED(loads_characters);
+}
+
+static const struct {
+    const char *text, *outline, *log;
+} armatures[] = {
+    {twins_text, "-(- - mesh_lods/0/0)", ""},
+    // A lamp in the hand of a level's armature stays there, and so does the armature.
+    {CHARACTER(NODE("Hero", ABOVE("1, 2, 3, 4")) ", " NODE("hip", "") ", " NODE("Body_LOD0", WITH(0) BY_SKIN(0)) ", "
+               NODE("Body_LOD1", WITH(1) BY_SKIN(1)) ", " NODE("hip", ABOVE("5")) ", " NODE("Lamp", WITH(2)) ", "
+               NODE("Top", ""),
+               "{\"joints\": [1, 1]}, {\"joints\": [4, 4, 4]}"), "-(-(-(mesh/2/0) mesh_lods/0/0) -)", ""},
+    // An empty for each level: one whose objects have no such names is left out with its armature, but not where the
+    // full one's objects are bent by that.
+    {CHARACTER(NODE("Man_LOD0", ABOVE("1, 2")) ", " NODE("hip", "") ", " NODE("Body", WITH(0) BY_SKIN(0)) ", "
+               NODE("Man_LOD1", ABOVE("4, 5")) ", " NODE("hip", "") ", " NODE("Body.001", WITH(1) BY_SKIN(1)) ", "
+               NODE("Top", ""),
+               "{\"joints\": [1, 1]}, {\"joints\": [4, 4, 4]}"), "-(-(mesh/0/0) -)",
+     "\"armatures/2.gltf\": nodes[3] \"Man_LOD1\" is a level of detail by its name, so what is below it is left out, "
+     "but for levels: nodes[5] \"Body.001\", the first of 1"},
+    {CHARACTER(NODE("Man_LOD0", ABOVE("1")) ", " NODE("Body_LOD0", WITH(0) BY_SKIN(0)) ", "
+               NODE("Man_LOD1", ABOVE("3, 4")) ", " NODE("hip", "") ", " NODE("Body_LOD1", WITH(1) BY_SKIN(1)) ", "
+               NODE("Top", "") ", " NODE("Top", ""),
+               "{\"joints\": [3, 3]}, {\"joints\": [3, 3, 3]}"), "-(- - - mesh_lods/0/0)", ""},
+};
+
+static void check_armatures(void) {
+    const cog_world world = ecs_api->world_create();
+    scene_api->create(world);
+    for (uint32_t i = 0; i < sizeof armatures / sizeof *armatures; i++) {
+        char id[32];
+        snprintf(id, sizeof id, "armatures/%u.gltf", i);
+        check_outline(world, load(id, armatures[i].text), armatures[i].outline);
+        CHECK_EQ_STR(armatures[i].log, logged);
+    }
+}
+
+TEST_CHILD(loads_armatures) {
+    run(check_armatures);
+}
+
+TEST(the_armature_of_a_level_goes_with_it_unless_something_else_is_bent_by_it_or_hangs_on_it) {
+    CHECK_CHILD_PASSED(loads_armatures);
+}
+
+// ---- parts
 
 // A tree of a trunk and of larger leaves, then a card of another material for both, turned by the model's traits, then
 // three parts for the two places.
@@ -432,7 +648,6 @@ TEST(a_card_takes_a_missing_parts_place_with_its_material_and_all_parts_change_a
 
 // ---- where a level stands
 
-#define ALL_OF "\"attributes\": {\"POSITION\": 0, \"NORMAL\": 1, \"TANGENT\": 2}"
 #define TARGETS ", \"targets\": [{\"POSITION\": 5, \"NORMAL\": 5}]"
 #define CHANNEL(node) "{\"sampler\": 0, \"target\": {\"node\": " node ", \"path\": \"weights\"}}"
 

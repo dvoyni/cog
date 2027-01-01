@@ -47,6 +47,11 @@ cog_bytes get_targets_data(void);
 const char *get_levels_text(void);
 cog_bytes get_levels_data(void);
 
+// Characters' on one armature and on two, with levels of skins of their own, and the same "data.bin"
+// (artist_level_tests.c).
+const char *get_hero_levels_text(void);
+const char *get_twins_text(void);
+
 // One with meshes that cog makes simpler levels of, and its "data.bin" (made_level_tests.c).
 const char *get_made_levels_text(void);
 cog_bytes get_made_levels_data(void);
