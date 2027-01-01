@@ -1,11 +1,11 @@
 // What scene gives an entity to draw its sprite or its text (scene.h; architecture.md, Scene, Sprites and text): its
-// cog_sprite_data or cog_text_data, its mesh, its material and its scene_atlas.
+// cog_sprite_data or cog_text_data, its mesh, its material and its scene_atlas; and to one with a list of levels of
+// detail, its mesh alone.
 //
 // What an entity has is written in place, stamping that column alone. An entity that lacks any is given all it lacks by
-// one command, so its row moves once, and with them what the update would next give any entity whose mesh is ready
-// (scene_list_gained_components), as the quad and a glyph mesh always are, zeroed, so that it does not move again. The
-// entities lacking the same components are gathered into one command, so that new ones, all of a table, move a table at
-// a time.
+// one command, so its row moves once, and with them what the update would next give any entity whose mesh is ready, or
+// is not (scene_list_gained_components), zeroed, so that it does not move again. The entities given the same components
+// are gathered into one command, so that new ones, all of a table, move a table at a time.
 
 #include "scene/builtin/scene.h"
 #include "cog.h"
@@ -66,25 +66,30 @@ static void grow(scene_giving *giving) {
     giving->capacity = giving->capacity ? giving->capacity * 2 : 64;
     giving->entities = core_api->realloc(giving->entities, giving->capacity * sizeof *giving->entities);
     for (uint32_t part = 0; part < SCENE_GIVEN_COUNT; part++)
-        giving->values[part] = core_api->realloc(giving->values[part], (size_t)giving->capacity * sizes[part]);
+        if (giving->components[part])
+            giving->values[part] = core_api->realloc(giving->values[part], (size_t)giving->capacity * sizes[part]);
 }
 
 void scene_give(scene_giving *giving, cog_command_buffer buffer, const cog_world_head *world, cog_entity entity,
-                const void *const values[SCENE_GIVEN_COUNT], uint32_t changes) {
+                const void *const values[SCENE_GIVEN_COUNT], uint32_t changes, bool is_mesh_ready) {
     const cog_table *table = cog_world_record(world, entity)->table;
     if (table != giving->table) {
-        uint32_t lacked = find_lacked(giving, table);
-        if (lacked != giving->lacked) record_gathered(giving, buffer);
         giving->table = table;
+        giving->table_lacked = find_lacked(giving, table);
+    }
+    uint32_t given = changes | (is_mesh_ready ? SCENE_GAINS : SCENE_GAINS & ~SCENE_BOUNDS_GAIN);
+    uint32_t lacked = giving->table_lacked & given;
+    for (uint32_t part = 0; part < SCENE_GIVEN_COUNT; part++)
+        if (changes & ~lacked & 1u << part)
+            memcpy(ecs_api->entity_write(giving->world, entity, giving->components[part]), values[part], sizes[part]);
+    if (!(changes & lacked)) return;
+    if (lacked != giving->lacked) {
+        record_gathered(giving, buffer);
         giving->lacked = lacked;
     }
-    for (uint32_t part = 0; part < SCENE_GIVEN_COUNT; part++)
-        if (changes & ~giving->lacked & 1u << part)
-            memcpy(ecs_api->entity_write(giving->world, entity, giving->components[part]), values[part], sizes[part]);
-    if (!(changes & giving->lacked)) return;
     if (giving->count == giving->capacity) grow(giving);
     for (uint32_t part = 0; part < SCENE_GIVEN_COUNT; part++)
-        if (giving->lacked & 1u << part)
+        if (lacked & 1u << part)
             memcpy((uint8_t *)giving->values[part] + (size_t)giving->count * sizes[part], values[part], sizes[part]);
     giving->entities[giving->count++] = entity;
 }

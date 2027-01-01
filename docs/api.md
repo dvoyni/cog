@@ -523,7 +523,7 @@ Resource types: a plugin makes its own resources as cog's modules make theirs, w
     // 0 only if the id already holds a resource of another type.
     // Also: gfx_api->buffer_get, gfx_api->texture_get, gfx_api->sampler_get, gfx_api->shader_get, gfx_api->pipeline_get,
     // gfx_api->atlas_get, gfx_api->sprite_get, gfx_api->font_get (gfx); audio_api->sound_get (audio); scene_api->mesh_get,
-    // scene_api->material_get, scene_api->animation_get (scene); ecs_api->prefab_get (ecs).
+    // scene_api->material_get, scene_api->animation_get, scene_api->mesh_lods_get (scene); ecs_api->prefab_get (ecs).
 ```
 
 Embedded resources: ids starting with `cog:` are reserved, built into the engine and always loaded. Get them as usual, such as `scene_api->mesh_get("cog:meshes/quad")`.
@@ -3689,6 +3689,7 @@ typedef struct cog_scene { uint64_t id; } cog_scene;
 typedef struct cog_mesh     { uint64_t id; } cog_mesh;       // a resource
 typedef struct cog_material { uint64_t id; } cog_material;   // a resource
 typedef struct cog_animation { uint64_t id; } cog_animation;  // a resource
+typedef struct cog_mesh_lods { uint64_t id; } cog_mesh_lods;  // a resource, a thing's levels, its full mesh first
 
 // scene's tree of a world's nodes, which scene_api->get_tree gives and scene_api->tree_settle brings up to date: scene's
 // own, read through the cog_node links and the roots.
@@ -3713,6 +3714,17 @@ typedef struct cog_mesh_extra {
                         // was destroyed, unloaded, made again by a reload, refused, or lost with its device, whose
                         // reload then brings the mesh, and its data, anew; or the game quits. NULL = nothing to let go of
 } cog_mesh_extra;
+
+// One level of detail: a mesh, and how large a thing with the list stands in a view where that mesh takes over.
+typedef struct cog_mesh_lod {
+    cog_mesh mesh;     // 0 = nothing is drawn at this level; not for the first
+    float    pixels;   // it is drawn under this size, in pixels (cog_scene_detail): the diagonal of the first mesh's own
+                       // box, times the entity's largest scale in the world, at the nearest point of the entity's box. 0 =
+                       // where the triangles of the level before would cover less than about 8 pixels each. Not read of
+                       // the first
+} cog_mesh_lod;
+
+#define COG_MESH_MAX_LODS 8   // in a list, the full mesh among them
 
 // A value of a shader's, by its name there, as scene_api->material_set_var takes it.
 typedef struct cog_material_var {
@@ -4026,6 +4038,8 @@ COG_STATIC_ASSERT(sizeof(cog_clip) == 16, "cog_clip's layout");
 COG_STATIC_ASSERT(sizeof(cog_tint) == 4, "cog_tint's layout");
 COG_STATIC_ASSERT(sizeof(cog_local_bounds) == 24, "cog_local_bounds' layout");
 COG_STATIC_ASSERT(sizeof(cog_mesh) == 8 && sizeof(cog_material) == 8, "cog_mesh's and cog_material's handles");
+COG_STATIC_ASSERT(sizeof(cog_mesh_lods) == 8, "cog_mesh_lods' handle");
+COG_STATIC_ASSERT(sizeof(cog_mesh_lod) == 16 && offsetof(cog_mesh_lod, pixels) == 8, "cog_mesh_lod's layout");
 COG_STATIC_ASSERT(sizeof(cog_sound_emitter) == 8, "cog_sound_emitter's layout");
 COG_STATIC_ASSERT(sizeof(cog_animation_track) == 24 && offsetof(cog_animation_track, start) == 8 &&
                   offsetof(cog_animation_track, loop) == 16, "cog_animation_track's layout");
@@ -4458,6 +4472,21 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
     // them, all of them. 0, silently, where the frame has no more room: the entity is then to be drawn in its mesh's
     // own shape. Anywhere else, or for a count of 0, it gives 0 too, and sets the last error.
     uint32_t (*moved_vertices_add)(cog_scene scene, uint32_t count);
+
+    // Levels of detail. An entity has a cog_mesh_lods in place of its cog_mesh. In each view it is drawn by the level its
+    // size there asks for.
+
+    // Holds a bare cog_mesh_lods. Removing it leaves the entity's cog_mesh as it is, the list's first mesh or the one the
+    // game sets, from then on the entity's own, drawn at every size and saved: to draw nothing, both are removed.
+    cog_component (*mesh_lods_component)(void);
+    // A list of count levels, copied, the full mesh first and each next one simpler. Any of its meshes may still be
+    // loading, and the list does not keep them: a mesh is destroyed as any other. Refused, with 0 and the last error: no
+    // level, more than COG_MESH_MAX_LODS, a first mesh of 0, and a size below 0 or not finite. Scene puts the first mesh in
+    // the entity's cog_mesh, where it is derived: culling, picking and bounds go by it, and a save leaves it out.
+    COG_THREADSAFE cog_mesh_lods (*mesh_lods_create)(cog_resource res, const cog_mesh_lod *lods, uint32_t count);
+    COG_THREADSAFE cog_mesh_lods (*mesh_lods_get)(const char *id);   // loads on first use; 0 if the id holds another type
+    COG_THREADSAFE uint32_t (*mesh_lods_get_count)(cog_mesh_lods lods);   // 0 for one not READY, and for 0
+    COG_THREADSAFE void (*mesh_lods_destroy)(cog_mesh_lods lods);
 } cog_scene_api;
 ```
 

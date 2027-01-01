@@ -24,6 +24,7 @@ typedef struct scene {
     scene_entities *entities;
     scene_sprites *sprites;
     scene_texts *texts;
+    scene_lods *lods;
     scene_sounds *sounds;
     cog_query queries[SCENE_QUERY_COUNT];
     scene_render *render;
@@ -106,6 +107,7 @@ cog_scene scene_create(cog_world world) {
     s->entities = scene_entities_make(world);
     s->sprites = scene_sprites_make(world);
     s->texts = scene_texts_make(world);
+    s->lods = scene_lods_make(world);
     s->sounds = scene_sounds_make(world);
     // The terms of the queries cameras, lights and picking keep.
     const struct {
@@ -148,6 +150,7 @@ void scene_destroy(cog_scene id) {
     scene_entities_free(s->entities);
     scene_sprites_free(s->sprites);
     scene_texts_free(s->texts);
+    scene_lods_free(s->lods);
     scene_sounds_free(s->sounds);
     for (scene_query which = 0; which < SCENE_QUERY_COUNT; which++) scene_query_destroy(s->world, s->queries[which]);
     scene_render_free(s->render);
@@ -186,6 +189,11 @@ void scene_texts_sync(cog_scene id, const char *call) {
     if (s) scene_texts_upload(s->texts);
 }
 
+void scene_lods_derive(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    if (s) scene_lods_update(s->lods, s->buffer);
+}
+
 void scene_settle_components(cog_scene id, const char *call) {
     scene *s = find_scene(id, call);
     if (!s) return;
@@ -210,7 +218,8 @@ void scene_sounds_follow(cog_scene id, const char *call) {
 
 bool scene_is_component_derived(void *, cog_world world, cog_entity entity, cog_component component) {
     if (component != scene_components.mesh && component != scene_components.material) return false;
-    // What scene gives with them marks an entity it gave them to.
+    if (component == scene_components.mesh && scene_lods_is_mesh_given(world, entity)) return true;
+    // What scene gives a sprite or a text with them marks an entity it gave them to.
     bool has_sprite = ecs_api->entity_read(world, entity, scene_components.sprite_data),
          has_text = ecs_api->entity_read(world, entity, scene_components.text_data);
     if (!has_sprite && !has_text) return false;

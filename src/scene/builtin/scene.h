@@ -64,6 +64,11 @@ cog_component scene_text_data_component(void);
 cog_component scene_clip_component(void);
 cog_component scene_tint_component(void);
 cog_component scene_local_bounds_component(void);
+cog_component scene_mesh_lods_component(void);
+COG_THREADSAFE cog_mesh_lods scene_mesh_lods_create(cog_resource res, const cog_mesh_lod *lods, uint32_t count);
+COG_THREADSAFE cog_mesh_lods scene_mesh_lods_get(const char *id);
+COG_THREADSAFE uint32_t scene_mesh_lods_get_count(cog_mesh_lods lods);
+COG_THREADSAFE void scene_mesh_lods_destroy(cog_mesh_lods lods);
 void scene_node_set_parent(cog_world world, cog_entity node, cog_entity parent);
 void scene_node_set_parent_after(cog_world world, cog_entity node, cog_entity parent, cog_entity after);
 void scene_node_destroy_subtree(cog_world world, cog_command_buffer buffer, cog_entity node);
@@ -104,16 +109,16 @@ void scene_set_debug_layers(cog_scene scene, uint32_t layers);
 // where a component has a name of theirs already.
 void scene_register_components(void);
 
-// Whether scene gave entity of world its component, a mesh or a material, for the sprite or the text it shows, by the
-// last update, rather than the game (scene.c): what ecs_api->component_is_derived asks. A text's mesh is told only
-// while world has its scene, which the glyph meshes go with.
+// Whether scene gave entity of world its component, a mesh or a material, for the sprite or the text it shows or as the
+// first of its list, by the last update, rather than the game (scene.c): what ecs_api->component_is_derived asks. A
+// text's mesh is told only while world has its scene, which the glyph meshes go with.
 bool scene_is_component_derived(void *payload, cog_world world, cog_entity entity, cog_component component);
 
 // Scene's components' ids (architecture.md, ECS, Components), in the order they are registered in, its public ones,
 // which cog.h's id functions give, then entity and atlas, its own.
 typedef struct scene_component_ids {
     cog_component transform, node, visibility, draw_order, mesh, material, camera, light, sprite, text, sound_emitter,
-        animation_state, world_transform, bounds, sprite_data, text_data, clip, tint, local_bounds;
+        animation_state, world_transform, bounds, sprite_data, text_data, clip, tint, local_bounds, mesh_lods;
     // Scene's own, which cog.h leaves out: on each entity carrying cog_transform and cog_mesh, or cog_local_bounds in
     // its place, so cog_world_transform once derived, its scene_gpu_entity, which scene_update derives after packing
     // its animations; and on each entity drawing a sprite or a text, its scene_atlas, which scene_update derives with
@@ -994,7 +999,8 @@ static inline void scene_list_gained_components(cog_component gained[SCENE_GAIN_
     gained[2] = scene_components.bounds;
 }
 
-// What scene gives an entity to draw its sprite or its text (given.c), in the order of the values given.
+// What scene gives an entity to draw its sprite or its text, or as the first of its list of levels, which is its mesh
+// alone (given.c), in the order of the values given.
 typedef enum scene_given_part {
     SCENE_GIVEN_DATA, // its cog_sprite_data or cog_text_data
     SCENE_GIVEN_MESH,
@@ -1014,28 +1020,34 @@ enum {
 // Those, then what an entity with a mesh gains.
 constexpr uint32_t SCENE_GIVING_COUNT = SCENE_GIVEN_COUNT + SCENE_GAIN_COUNT;
 
-// The giving of them, the sprites' and the texts' each its own: the entities gathered for the next command, those that
-// lack the same components.
+// All it gains, and the last of that alone, its cog_bounds, which it is given only where the mesh is ready.
+constexpr uint32_t SCENE_BOUNDS_GAIN = 1u << (SCENE_GIVING_COUNT - 1);
+constexpr uint32_t SCENE_GAINS = (1u << SCENE_GIVING_COUNT) - (1u << SCENE_GIVEN_COUNT);
+
+// The giving of them, the sprites', the texts' and the lists' each its own: the entities gathered for the next command,
+// those that lack the same components.
 typedef struct scene_giving {
     cog_world world;
     cog_component components[SCENE_GIVING_COUNT];
     const cog_table *table; // the last entity's, NULL for none since the last finish
-    uint32_t lacked;        // what the entities of table lack, and so those gathered, a bit for each of components
+    uint32_t table_lacked;  // what the entities of table lack, a bit for each of components
+    uint32_t lacked;        // what those gathered lack and are given
     cog_entity *entities;
     void *values[SCENE_GIVEN_COUNT]; // of the entities gathered, of what they lack
     uint32_t count, capacity;
     bool recorded; // since the last finish
 } scene_giving;
 
-// The giving of data_component, cog_sprite_data or cog_text_data, and the rest, to world's entities.
+// The giving of data_component, cog_sprite_data or cog_text_data, 0 where changes never names it, and the rest, to
+// world's entities.
 scene_giving scene_giving_make(cog_world world, cog_component data_component);
 void scene_giving_free(scene_giving *giving);
 
-// Gives entity, alive in world, those of values that changes names, every one it lacks among them:
-// what it has written in place, stamping that column of its chunk alone, and what it lacks added by a command, with all
-// the update adds to an entity with a mesh, so its row moves once. The command is in buffer by the next finish.
+// Gives entity, alive in world, those of values that changes names: what it has written in place, stamping that column
+// of its chunk alone, and what it lacks added by a command, with all the update adds to an entity with a mesh,
+// is_mesh_ready telling whether it is, so its row moves once. The command is in buffer by the next finish.
 void scene_give(scene_giving *giving, cog_command_buffer buffer, const cog_world_head *world, cog_entity entity,
-                const void *const values[SCENE_GIVEN_COUNT], uint32_t changes);
+                const void *const values[SCENE_GIVEN_COUNT], uint32_t changes, bool is_mesh_ready);
 
 // Records what is gathered into buffer, for the caller to apply: whether any was recorded since the last finish.
 bool scene_giving_finish(scene_giving *giving, cog_command_buffer buffer);
@@ -1092,6 +1104,35 @@ static inline cog_box scene_get_own_box(const cog_local_bounds *local, const cog
 // A flag of CogSprite, cog_sprite_data's bit 31: its size is its sprite's design size, given as {0, 0}, so each frame
 // of a flipbook it plays keeps its own.
 constexpr uint32_t scene_sprite_design_size = 1u << 31;
+
+// Lists of levels of detail (lods.c; api.md, scene; architecture.md, Scene, Levels of detail): a cog_mesh_lods' object.
+typedef struct scene_mesh_lods {
+    uint32_t count;
+    cog_mesh_lod items[COG_MESH_MAX_LODS]; // the full mesh first
+} scene_mesh_lods;
+
+// lods' levels, all read at once, valid until the frame ends: NULL for 0 and one not READY, silently, and for a stale
+// one, failing call.
+COG_THREADSAFE const scene_mesh_lods *scene_find_mesh_lods(cog_mesh_lods lods, const char *call);
+
+// The queries and the meshes given that a scene keeps to derive what its world's cog_mesh_lods components need, made
+// with the scene and freed with it.
+typedef struct scene_lods scene_lods;
+
+scene_lods *scene_lods_make(cog_world world);
+void scene_lods_free(scene_lods *lods);
+
+// The update's lists, after its sprites and texts, whose mesh a list takes the place of, and before its derivation,
+// through buffer, applied at once: each entity whose cog_mesh_lods or cog_mesh changed since the last update, or every
+// one with a list where a list did, given its list's first mesh, and no mesh while the list is not READY. A mesh of the
+// game's that is replaced is warned of, once an entity. One that lost its cog_mesh_lods keeps the mesh it has.
+void scene_lods_update(scene_lods *lods, cog_command_buffer buffer);
+
+// Whether the cog_mesh of entity of world is the first of the list it has.
+bool scene_lods_is_mesh_given(cog_world world, cog_entity entity);
+
+// The lists step of scene's update (scene.c), with scene's own buffer.
+void scene_lods_derive(cog_scene scene, const char *call);
 
 // Runs of slots in buffers of many owners' rows (runs.c): the free ones, sorted by start, none touching another, and
 // the first slot never given.

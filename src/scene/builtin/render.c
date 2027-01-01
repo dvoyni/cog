@@ -769,6 +769,7 @@ void scene_update(cog_scene scene) {
     cog_hook_trigger(r->update_hook, &(cog_scene_update_data){scene});
     scene_sprites_derive(scene, call);
     scene_texts_derive(scene, call);
+    scene_lods_derive(scene, call);
     scene_settle_components(scene, call);
     scene_tree_settle(scene_get_tree(scene, call), ecs_api->world_head(r->world, call));
     scene_derive(scene, call);
