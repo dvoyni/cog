@@ -328,7 +328,7 @@ typedef struct scene_flag_names {
 bool scene_flag_is_tested(const cog_wgsl_reflection *reflection, const char *flag);
 
 // Drawings (drawing.c): what a view's subscribers gave by scene_api->drawing_add, kept until the next view's, and what
-// they gave an entity with one, kept until the next prepare, since a view may be drawn in several passes.
+// they gave a row with one, kept until the next prepare, since a view may be drawn in several passes.
 typedef struct scene_given {
     const cog_gfx_bind *bindings; // group 3's, by @binding, their data copied
     uint32_t binding_count;
@@ -336,9 +336,9 @@ typedef struct scene_given {
 } scene_given;
 
 typedef struct scene_drawing {
-    cog_mesh mesh;                 // 0 for the entity's own
+    cog_mesh mesh;                 // 0 for its row's own
     uint32_t count, first_number;  // its numbers, among the view's
-    uint32_t node;                 // its entity, by its place among the prepared nodes in tree order
+    uint32_t seen;                 // what it is for, by its place among the render's seen nodes
     const scene_given *given;      // NULL for nothing
 } scene_drawing;
 
@@ -347,18 +347,18 @@ typedef struct scene_drawing_list {
     uint32_t count, capacity;
     uint32_t *numbers;
     uint32_t number_count, number_capacity;
-    uint32_t *by_slot; // by an entity's slot in the mirror: its drawing counted from 1, 0 for none; valid if count
-    uint32_t slot_count, slot_capacity;
+    uint32_t *by_row; // by a row of render.c's: its drawing counted from 1, 0 for none; valid if count
+    uint32_t row_count, row_capacity;
     cog_arena *given; // the frame's scene_givens and all they point at, NULL until one is given
 } scene_drawing_list;
 
 // Drops what was given with the last frame's drawings. Each prepare's.
 void scene_drawing_list_drop_given(scene_drawing_list *drawings);
 
-// Empties drawings for a view of the mirror's first slot_count slots.
-void scene_drawing_list_begin(scene_drawing_list *drawings, uint32_t slot_count);
+// Empties drawings for a view of row_count rows.
+void scene_drawing_list_begin(scene_drawing_list *drawings, uint32_t row_count);
 
-// What drawing gives its entity of its own, copied: NULL for nothing. Of its flags, those that the shader reflected
+// What drawing gives its row of its own, copied: NULL for nothing. Of its flags, those that the shader reflected
 // tests, since the others change nothing, or all of them for NULL.
 const scene_given *scene_drawing_list_keep_given(scene_drawing_list *drawings, const cog_scene_drawing *drawing,
                                                  const cog_wgsl_reflection *reflection);
@@ -374,13 +374,13 @@ int scene_given_compare(const scene_given *a, const scene_given *b);
 // items, of size bytes each, with room for count: moved, and *capacity at least doubled, where that is less.
 void *scene_make_room(void *items, uint32_t *capacity, uint32_t count, size_t size);
 
-// Has the entity at slot drawn as drawing says, all but its first_number, in place of what it was given before: room
-// for its numbers, until the next add, NULL for none.
-uint32_t *scene_drawing_list_add(scene_drawing_list *drawings, uint32_t slot, scene_drawing drawing);
+// Has row drawn as drawing says, all but its first_number, in place of what it was given before: room for its numbers,
+// until the next add, NULL for none.
+uint32_t *scene_drawing_list_add(scene_drawing_list *drawings, uint32_t row, scene_drawing drawing);
 
-// The drawing of the entity at slot, which was given one.
-static inline const scene_drawing *scene_drawing_list_get(const scene_drawing_list *drawings, uint32_t slot) {
-    return &drawings->items[drawings->by_slot[slot] - 1];
+// The drawing for row, which was given one.
+static inline const scene_drawing *scene_drawing_list_get(const scene_drawing_list *drawings, uint32_t row) {
+    return &drawings->items[drawings->by_row[row] - 1];
 }
 
 void scene_drawing_list_free(scene_drawing_list *drawings);

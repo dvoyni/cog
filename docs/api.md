@@ -4201,8 +4201,8 @@ typedef struct cog_scene_move_vertices_data {
 // How an entity is drawn in one view, given by a subscriber of COG_SCENE_DRAW_HOOK. All that is pointed at is copied
 // as it is given.
 typedef struct cog_scene_drawing {
-    uint32_t             entity;     // its place in cog_scene_draw_data's entities
-    cog_mesh             mesh;       // 0 = its own in the view, of cog_scene_draw_data's meshes
+    uint32_t             entity;     // its row in cog_scene_draw_data's entities
+    cog_mesh             mesh;       // 0 = the row's, of cog_scene_draw_data's meshes
     uint32_t             count;      // how many times, all in one draw; 0 = not in this view
     const cog_gfx_bind  *bindings;   // group 3, array index = @binding; the subscriber keeps what they name until the
                                      // frame has been drawn
@@ -4474,12 +4474,14 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
     // which sets the last error, and, silently, where its viewport there has no size.
     cog_scene_detail (*camera_get_detail)(cog_scene scene, cog_entity camera, cog_size size);
     // Called by a subscriber of COG_SCENE_DRAW_HOOK alone, on the thread it is called on, while it is called: has an
-    // entity drawn as drawing says in this view alone, and gives room for drawing's count numbers, one for each
+    // entity's row drawn as drawing says in this view alone, and gives room for drawing's count numbers, one for each
     // drawing, which the subscriber writes before its next call here or its return, and the shader reads by
-    // cog:wgsl/scene's cog_number_get. A second for the same entity takes the place of the first. Not for an entity
-    // given joints' matrices or moved vertices in this view, nor one that shows a sprite or a text. With bindings, a
-    // shader that declares nothing in group 3 draws nothing, which is warned of once, naming the entity and the shader.
-    // NULL for a count of 0; and anywhere else, or for a drawing that is wrong, NULL too, setting the last error.
+    // cog:wgsl/scene's cog_number_get. A second for the same row takes the place of the first. Each of the two rows of
+    // an entity that fades has its own, a row given none being drawn as it is, and keeps its share of the fade. Not for
+    // an entity given joints' matrices or moved vertices in this view, nor one that shows a sprite or a text. With
+    // bindings, a shader that declares nothing in group 3 draws nothing, which is warned of once, naming the entity and
+    // the shader. NULL for a count of 0; and anywhere else, or for a drawing that is wrong, NULL too, setting the last
+    // error.
     uint32_t *(*drawing_add)(cog_scene scene, const cog_scene_drawing *drawing);
     // Sets one value that material's shader reads, by its name there: a uniform of group 1, or a field of a uniform
     // struct there, "roughness" and not "material.roughness". values: count floats, copied, turned into whole numbers

@@ -44,10 +44,11 @@
 // the mirror's there. Once those numbers are written what is new in the buffer goes up, and
 // COG_SCENE_MOVE_VERTICES_HOOK's subscribers write the vertices.
 //
-// They may also have an entity drawn a number of times in that view alone, as another mesh too (drawing.c). It then has
-// a look of its own, numbered, so it is sorted and batched as any other, apart from those drawn as they are, and its
-// slot is among its draw's indices once for each time. Its numbers stand where the others' do, and its draw binds
-// nothing that moves vertices, so that a shader bending its mesh by joints leaves it as it is.
+// They may also have an entity drawn a number of times in that view alone, as another mesh too (drawing.c), and one
+// that fades for each of its two levels by itself. It then has a look of its own, numbered, so it is sorted and
+// batched as any other, apart from those drawn as they are, and its slot, with its share, is among its draw's indices
+// once for each time. Its numbers stand where the others' do, and its draw binds nothing that moves vertices, so that
+// a shader bending its mesh by joints leaves it as it is.
 //
 // A draw begins its gfx pass first, sets the viewport of a camera that has one, and draws with the pipeline its
 // material makes for the pass's name, its mesh's layout and the formats the pass draws into, with the pass's own
@@ -222,7 +223,7 @@ typedef struct layout {
     uint32_t *culled;
     batch *batches;
     uint32_t culled_count, batch_count, capacity;
-    uint32_t second_count;   // the entities that fade from a level into the next
+    uint32_t second_count;   // the entities drawn at two levels, as they fade from one into the other
     uint32_t repeated_count; // of its order, by number, beyond one for each entity
     // Whether an entity it draws was given joints' matrices or moved vertices, and whether one is drawn by number:
     // where either, a number for each instance, leading to what it was given or its own, follows its order.
@@ -230,13 +231,13 @@ typedef struct layout {
 } layout;
 
 // What a view shows, as COG_SCENE_DRAW_HOOK's subscribers are told of it, a row for each entity, and two for one that
-// fades, one after the other: the entity, what the row draws, its place among the prepared nodes in tree order, and
-// where its joints' matrices and its moved vertices begin.
+// fades, one after the other: the entity, what the row draws, its place among the render's seen nodes, and where its
+// joints' matrices and its moved vertices begin.
 typedef struct told_view {
     cog_entity *entities;
     cog_mesh *meshes;
     cog_material *materials;
-    uint32_t *nodes;
+    uint32_t *seen;
     uint32_t *first_joints, *first_vertices; // in one block at first_joints
     uint32_t count, capacity;
 } told_view;
@@ -258,9 +259,9 @@ struct scene_render {
     // take memory this large from the system again every frame.
     entry *opaque, *blended, *spare;
     uint32_t entry_capacity;
-    uint32_t *run_counts;    // a layout's entries' nodes, each at its entry's first, but for those of a level that fades
-    seen_node *seen_nodes;   // the nodes as a layout's view sees them, in tree order
-    seen_node *second_nodes; // the second of each that has one, at the same place
+    uint32_t *run_counts;    // a layout's entries' nodes, each at its entry's first
+    seen_node *seen_nodes;   // the count nodes as a layout's view sees them, in tree order, then the second of each that
+                             // has one, count places after its first
     look *looks;
     uint32_t look_count, look_capacity;
     // A table over the looks a gather found, kept for the next frame's: each one's place plus 1, 0 for none, where its
@@ -337,7 +338,6 @@ void scene_render_free(scene_render *r) {
     core->free(r->spare);
     core->free(r->run_counts);
     core->free(r->seen_nodes);
-    core->free(r->second_nodes);
     core->free(r->looks);
     core->free(r->look_table);
     core->free(r->levels);
@@ -347,7 +347,7 @@ void scene_render_free(scene_render *r) {
     core->free(r->told.entities);
     core->free(r->told.meshes);
     core->free(r->told.materials);
-    core->free(r->told.nodes);
+    core->free(r->told.seen);
     core->free(r->told.first_joints);
     scene_drawing_list_free(&r->drawings);
     scene_moved_free(&r->moved);
@@ -829,8 +829,7 @@ static void gather(scene_render *r, scene_tree *tree, const char *call) {
         r->ordered = core->realloc(r->ordered, r->capacity * sizeof *r->ordered);
         if (r->draw_hook.id) r->moved.given = core->realloc(r->moved.given, r->capacity * sizeof *r->moved.given);
         r->run_counts = core->realloc(r->run_counts, r->capacity * sizeof *r->run_counts);
-        r->seen_nodes = core->realloc(r->seen_nodes, r->capacity * sizeof *r->seen_nodes);
-        r->second_nodes = core->realloc(r->second_nodes, r->capacity * sizeof *r->second_nodes);
+        r->seen_nodes = core->realloc(r->seen_nodes, r->capacity * 2 * sizeof *r->seen_nodes);
     }
     if (r->moved.given) memset(r->moved.given, 0, slots * sizeof *r->moved.given);
     scene_split_chunks(count, keep_chunks, &g);
@@ -1017,14 +1016,19 @@ static inline void list_node(entry_list *list, uint32_t *run_counts, uint64_t ke
     list->items[list->count++] = (entry){key, index, look};
 }
 
-// Lists the node at index in tree order, which fades, as seen, in one of opaque and blended.
-static void list_fading(entry_list *opaque, entry_list *blended, const seen_node *seen, uint32_t index) {
+// Lists the node at index in tree order, which fades, as seen, in one of opaque and blended: false where a subscriber
+// had it not drawn so.
+static bool list_fading(entry_list *opaque, entry_list *blended, uint32_t *run_counts, const seen_node *seen,
+                        uint32_t index) {
+    if (seen->visibility < OPAQUE) return false;
     entry_list *list = seen->visibility == BLENDED ? blended : opaque;
     // Opaque ones sort by look, and these apart from the look's others.
     const uint64_t key = seen->key | (list == opaque ? fading_key : 0);
     list->sorted = list->sorted && (!list->count || list->items[list->count - 1].key <= key);
     list->items[list->count++] =
         (entry){key, (uint32_t)seen->share << scene_share_shift | index, seen->look | fading_look};
+    run_counts[index] = 1;
+    return true;
 }
 
 // A number as its bits, in depth's order: a negative float's bits count away from zero. -0 is 0.
@@ -1068,12 +1072,21 @@ static int by_batch_order(const void *a_, const void *b_) {
     return a->tree < b->tree ? -1 : a->tree > b->tree;
 }
 
-// Adds the slots of the count nodes from first in tree order, of a numbered look, to l's order from at, each as many
-// times as it is drawn, at least once, giving where they end.
-static uint32_t add_numbered(const scene_render *r, const layout *l, uint32_t at, uint32_t first, uint32_t count) {
+// The row of a view's drawings for index, a slot with its share as its order has it: the slot's own, or for a level that
+// comes one after those of all slots.
+static inline uint32_t get_drawing_row(const scene_render *r, uint32_t index) {
+    const uint32_t share = index >> scene_share_shift;
+    return (index & scene_slot_mask) + (share && share < scene_share_going ? r->capacity : 0);
+}
+
+// Adds the slots of the count nodes from first in tree order, of a numbered look, each with share, to l's order from at,
+// each as many times as it is drawn, at least once, giving where they end.
+static uint32_t add_numbered(const scene_render *r, const layout *l, uint32_t at, uint32_t first, uint32_t count,
+                             uint32_t share) {
     for (uint32_t n = 0; n < count; n++) {
-        const uint32_t slot = r->ordered[first + n], times = scene_drawing_list_get(&r->drawings, slot)->count;
-        for (uint32_t i = 0; i < times; i++) l->order[at++] = slot;
+        const uint32_t index = r->ordered[first + n] | share,
+                       times = scene_drawing_list_get(&r->drawings, get_drawing_row(r, index))->count;
+        for (uint32_t i = 0; i < times; i++) l->order[at++] = index;
     }
     return at;
 }
@@ -1091,23 +1104,20 @@ static void batch_entries(const scene_render *r, layout *l, const entry_list *li
     uint32_t at = l->order_count;
     for (uint32_t i = 0; i < list->count; i++) {
         const entry *e = &items[i];
+        const uint32_t first = e->first & scene_slot_mask, share = e->first & ~scene_slot_mask;
         if (!i || e->look != e[-1].look) {
             if (b) b->count = at - b->first;
             b = &l->batches[l->batch_count++];
             *b = (batch){.first = at, .look = e->look & ~fading_look, .is_fading = e->look & fading_look,
-                         .depth = (uint32_t)e->key, .tree = e->first & scene_slot_mask};
+                         .depth = (uint32_t)e->key, .tree = first};
             numbered = looks[b->look].numbered;
         }
-        if (b->is_fading) {
-            order[at++] = ordered[e->first & scene_slot_mask] | (e->first & ~scene_slot_mask);
-            continue;
-        }
-        const uint32_t count = run_counts[e->first];
+        const uint32_t count = run_counts[first];
         if (numbered) {
-            at = add_numbered(r, l, at, e->first, count);
+            at = add_numbered(r, l, at, first, count, share);
             continue;
         }
-        for (uint32_t n = 0; n < count; n++) order[at + n] = ordered[e->first + n];
+        for (uint32_t n = 0; n < count; n++) order[at + n] = ordered[first + n] | share;
         at += count;
     }
     if (b) b->count = at - b->first;
@@ -1183,6 +1193,7 @@ static void cull_nodes(void *payload, uint32_t first, uint32_t end) {
     for (uint32_t i = first; i < end; i++) {
         const prepared *p = &r->nodes[r->ordered[i]];
         seen_node *seen = &r->seen_nodes[i];
+        seen->share = 0;
         if (!(p->layers & work->v->layers)) {
             seen->visibility = UNSEEN;
             continue;
@@ -1208,8 +1219,9 @@ static void cull_nodes(void *payload, uint32_t first, uint32_t end) {
         *seen = see_node(r, place, p->draw_order, depth);
         if (!chosen.share) continue;
         seen->share = chosen.share | scene_share_going;
-        r->second_nodes[i] = see_node(r, chosen.second, p->draw_order, depth);
-        r->second_nodes[i].share = chosen.share;
+        seen_node *second = seen + r->count;
+        *second = see_node(r, chosen.second, p->draw_order, depth);
+        second->share = chosen.share;
         second_count++;
     }
     __atomic_fetch_add(&work->second_count, second_count, __ATOMIC_RELAXED);
@@ -1249,13 +1261,12 @@ static void lay_out(scene_render *r, layout *l) {
         const seen_node *seen = &r->seen_nodes[i];
         if (seen->visibility == CULLED) {
             l->culled[l->culled_count++] = r->ordered[i];
+        } else if (seen->share) {
+            const bool is_first_drawn = list_fading(&opaque, &blended, r->run_counts, seen, i),
+                       is_second_drawn = list_fading(&opaque, &blended, r->run_counts, seen + r->count, i);
+            if (!is_first_drawn || !is_second_drawn) l->second_count--;
         } else if (seen->visibility >= OPAQUE) {
-            if (!seen->share) {
-                list_node(seen->visibility == BLENDED ? &blended : &opaque, r->run_counts, seen->key, seen->look, i);
-                continue;
-            }
-            list_fading(&opaque, &blended, seen, i);
-            list_fading(&opaque, &blended, &r->second_nodes[i], i);
+            list_node(seen->visibility == BLENDED ? &blended : &opaque, r->run_counts, seen->key, seen->look, i);
         }
     }
     order_entries(&opaque, &r->spare);
@@ -1283,7 +1294,7 @@ static uint32_t order_size(const layout *l) {
     return l->order_count * (uint32_t)sizeof *l->order * (has_instance_numbers(l) ? 2 : 1);
 }
 
-// Writes the number of each of l's instances: those its entity was given, or else what leads to its joints' matrices
+// Writes the number of each of l's instances: those its row was given, or else what leads to its joints' matrices
 // and its moved vertices.
 static void write_instance_numbers(scene_render *r, const layout *l, uint32_t *numbers) {
     for (uint32_t d = 0; d < l->batch_count; d++) {
@@ -1297,7 +1308,7 @@ static void write_instance_numbers(scene_render *r, const layout *l, uint32_t *n
             continue;
         }
         for (uint32_t i = b->first; i < end;) {
-            const scene_drawing *drawing = scene_drawing_list_get(&r->drawings, l->order[i]);
+            const scene_drawing *drawing = scene_drawing_list_get(&r->drawings, get_drawing_row(r, l->order[i]));
             memcpy(&numbers[i], &r->drawings.numbers[drawing->first_number], drawing->count * sizeof *numbers);
             i += drawing->count;
         }
@@ -1387,13 +1398,18 @@ static bool is_given_valid(const cog_scene_drawing *drawing, const char *call) {
     return true;
 }
 
-// What drawing gives its entity, of look own, kept for the frame.
+// What drawing gives its row, of look own, kept for the frame.
 static const scene_given *keep_given(scene_render *r, const look *own, const cog_scene_drawing *drawing,
                                      const char *call) {
     cog_material_desc desc;
     const bool chooses_variant = drawing->flag_count && scene_material_desc(own->material, &desc, call);
     return scene_drawing_list_keep_given(&r->drawings, drawing,
                                          chooses_variant ? gfx_api->shader_reflection(desc.shader) : nullptr);
+}
+
+// The slot in the mirror of the entity that the one at place among r's seen nodes is of.
+static uint32_t get_slot(const scene_render *r, uint32_t place) {
+    return r->ordered[place < r->count ? place : place - r->count];
 }
 
 uint32_t *scene_drawing_add(cog_scene scene, const cog_scene_drawing *drawing) {
@@ -1405,8 +1421,9 @@ uint32_t *scene_drawing_add(cog_scene scene, const cog_scene_drawing *drawing) {
         core_api->fail_at_call(call, "drawing->entity is %u, past the view's %u entities", place, r->told.count);
         return nullptr;
     }
-    const uint32_t node = r->told.nodes[place];
-    const look *own = &r->looks[r->seen_nodes[node].look];
+    const uint32_t seen_place = r->told.seen[place];
+    const seen_node *seen = &r->seen_nodes[seen_place];
+    const look *own = &r->looks[seen->look];
     const char *wrong = is_sprite_or_text(own) ? "its entity shows a sprite or a text"
                         : r->told.first_joints[place] | r->told.first_vertices[place]
                             ? "its entity has joints' matrices or moved vertices"
@@ -1419,12 +1436,13 @@ uint32_t *scene_drawing_add(cog_scene scene, const cog_scene_drawing *drawing) {
     }
     if (!is_given_valid(drawing, call) || (drawing->mesh.id && !can_draw_mesh(drawing->mesh, call))) return nullptr;
     const scene_given *given = drawing->count ? keep_given(r, own, drawing, call) : nullptr;
-    return scene_drawing_list_add(&r->drawings, r->ordered[node],
-                                  (scene_drawing){.mesh = drawing->mesh, .count = drawing->count, .node = node,
+    const uint32_t index = get_slot(r, seen_place) | (uint32_t)seen->share << scene_share_shift;
+    return scene_drawing_list_add(&r->drawings, get_drawing_row(r, index),
+                                  (scene_drawing){.mesh = drawing->mesh, .count = drawing->count, .seen = seen_place,
                                                   .given = given});
 }
 
-// An entity a view draws by number: its drawing, and the look it has by it, not yet among the render's.
+// A row a view draws by number: its drawing, and the look it has by it, not yet among the render's.
 typedef struct numbered_node {
     look look;
     const scene_drawing *drawing;
@@ -1434,7 +1452,7 @@ static int compare_numbered_nodes(const void *a, const void *b) {
     return compare_looks(&((const numbered_node *)a)->look, &((const numbered_node *)b)->look);
 }
 
-// Makes the look that drawing's entity, of look own, is drawn with: false while its mesh is not ready.
+// Makes the look that drawing's row, of look own, is drawn with: false while its mesh is not ready.
 static bool make_numbered_look(look own, const scene_drawing *drawing, const char *call, look *numbered) {
     *numbered = own;
     numbered->numbered = true;
@@ -1445,26 +1463,23 @@ static bool make_numbered_look(look own, const scene_drawing *drawing, const cha
     return numbered->drawn;
 }
 
-// Has l's view draw what r's drawings, given by its subscribers, say of its entities. They are sorted by their looks,
-// so that those batching together, and no others, get one, however many there are.
+// Has l's view draw what r's drawings, given by its subscribers, say of its rows. They are sorted by their looks, so
+// that those batching together, and no others, get one, however many there are.
 static void apply_drawings(scene_render *r, layout *l, cog_arena *arena) {
     static const char call[] = "scene_api->drawing_add";
     numbered_node *nodes = COG_ARENA_ALLOC_ARRAY(arena, numbered_node, r->drawings.count);
     uint32_t count = 0;
     for (uint32_t i = 0; i < r->drawings.count; i++) {
         const scene_drawing *drawing = &r->drawings.items[i];
-        const uint32_t slot = r->ordered[drawing->node];
+        const uint32_t slot = get_slot(r, drawing->seen);
         const scene_moved_pair moved = r->moved.given[slot];
         if (moved.first_joint | moved.first_vertex) {
-            core_api->fail_at_call(call, "entity %u was given joints or vertices after its drawing, which is dropped",
+            core_api->fail_at_call(call, "entity %u was given joints or vertices too, so its drawing is dropped",
                                    r->nodes[slot].entity.index);
             continue;
         }
-        seen_node *seen = &r->seen_nodes[drawing->node];
+        seen_node *seen = &r->seen_nodes[drawing->seen];
         seen->visibility = UNSEEN;
-        // Drawn by number it does not fade, for now: as its fuller level, whole.
-        if (seen->share) l->second_count--;
-        seen->share = 0;
         if (!drawing->count || !make_numbered_look(r->looks[seen->look], drawing, call, &nodes[count].look)) continue;
         nodes[count++].drawing = drawing;
     }
@@ -1472,11 +1487,11 @@ static void apply_drawings(scene_render *r, layout *l, cog_arena *arena) {
     for (uint32_t i = 0, place = scene_no_look; i < count; i++) {
         look *numbered = &nodes[i].look;
         const scene_drawing *drawing = nodes[i].drawing;
-        seen_node *seen = &r->seen_nodes[drawing->node];
+        seen_node *seen = &r->seen_nodes[drawing->seen];
         if (!i || compare_looks(&nodes[i - 1].look, numbered)) {
             const bool is_drawn =
                 !drawing->given || !drawing->given->binding_count ||
-                scene_material_check_group_3(numbered->material, r->nodes[r->ordered[drawing->node]].entity, call);
+                scene_material_check_group_3(numbered->material, r->nodes[get_slot(r, drawing->seen)].entity, call);
             place = is_drawn ? add_look(r, numbered) : scene_no_look;
         }
         if (place == scene_no_look) continue;
@@ -1497,20 +1512,22 @@ static void reserve_told(told_view *told, uint32_t count) {
     told->entities = core->realloc(told->entities, told->capacity * sizeof *told->entities);
     told->meshes = core->realloc(told->meshes, told->capacity * sizeof *told->meshes);
     told->materials = core->realloc(told->materials, told->capacity * sizeof *told->materials);
-    told->nodes = core->realloc(told->nodes, told->capacity * sizeof *told->nodes);
+    told->seen = core->realloc(told->seen, told->capacity * sizeof *told->seen);
     told->first_joints = core->realloc(told->first_joints, told->capacity * 2 * sizeof *told->first_joints);
     told->first_vertices = told->first_joints + told->capacity;
 }
 
-// Adds to r's told a row of the node at index in tree order, as seen.
-static void add_told(scene_render *r, uint32_t index, const seen_node *seen) {
+// Adds to r's told a row of what is at place among its seen nodes, where a view shows it.
+static void add_told(scene_render *r, uint32_t place) {
+    const seen_node *seen = &r->seen_nodes[place];
+    if (seen->visibility < UNMESHED) return;
     told_view *told = &r->told;
-    const uint32_t slot = r->ordered[index], row = told->count++;
+    const uint32_t slot = get_slot(r, place), row = told->count++;
     const look *drawn = &r->looks[seen->look];
     told->entities[row] = r->nodes[slot].entity;
     told->meshes[row] = drawn->mesh;
     told->materials[row] = drawn->material;
-    told->nodes[row] = index;
+    told->seen[row] = place;
     told->first_joints[row] = r->moved.given[slot].first_joint;
     told->first_vertices[row] = r->moved.given[slot].first_vertex;
 }
@@ -1526,12 +1543,10 @@ static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, c
     reserve_told(told, r->count + l->second_count);
     told->count = 0;
     for (uint32_t i = 0; i < r->count; i++) {
-        const seen_node *seen = &r->seen_nodes[i];
-        if (seen->visibility < UNMESHED) continue;
-        add_told(r, i, seen);
-        if (seen->share) add_told(r, i, &r->second_nodes[i]);
+        add_told(r, i);
+        if (r->seen_nodes[i].share) add_told(r, r->count + i);
     }
-    scene_drawing_list_begin(&r->drawings, r->capacity);
+    scene_drawing_list_begin(&r->drawings, l->second_count ? r->capacity * 2 : r->capacity);
     r->calling_draw_subscribers = true;
     cog_hook_trigger(r->draw_hook,
                      &(cog_scene_draw_data){scene, told->entities, told->count, told->meshes, told->materials,
@@ -1539,9 +1554,10 @@ static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, c
                                             l->v.detail});
     r->calling_draw_subscribers = false;
     for (uint32_t i = 0; i < told->count; i++) {
-        scene_moved_pair *given = &r->moved.given[r->ordered[told->nodes[i]]];
+        const uint32_t place = told->seen[i];
+        scene_moved_pair *given = &r->moved.given[get_slot(r, place)];
         scene_moved_pair written = {told->first_joints[i], told->first_vertices[i]};
-        if (r->seen_nodes[told->nodes[i]].share) {
+        if (i + 1 < told->count && told->seen[i + 1] == place + r->count) {
             // What was written for either of its two rows is the entity's.
             i++;
             if (written.first_joint == given->first_joint) written.first_joint = told->first_joints[i];
