@@ -140,6 +140,14 @@ _Avoid_: quality, LOD bias, level, which is one of the forms a thing is drawn in
 One of the forms an entity is drawn in, the first the fullest and each next one simpler, chosen in each view by how large the entity stands there, for each part of a model by itself. An artist gives them, and then all parts change at one distance, or cog makes them from the first. A level, where no level of a game could be meant.
 _Avoid_: LOD, which is for names in code alone, proxy, detail, which is the game's one number, mip, which is a texture's
 
+**Full mesh**:
+The first of a thing's levels of detail, which stays its entity's own: what is in view, what a click hits and how large the thing counts go by it at every distance.
+_Avoid_: base mesh, LOD0, which is for an artist's names alone, original
+
+**Share**:
+How far a thing that fades from one level of detail into the next has come, and so which of its pixels each of the two draws.
+_Avoid_: blend factor, alpha, opacity, since neither level is see-through
+
 **Smallest size**:
 How many pixels large an entity with a mesh has to stand in a view to be drawn there at all, one number for the game, which an entity may have its own in place of.
 _Avoid_: cull size, draw distance, which would be in metres, detail, which scales it
