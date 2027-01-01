@@ -33,6 +33,8 @@ struct CogShadows {
 
 // How much of a light reaches uv of its map, maps' at layer, at depth, by edge's samples, each a blend of 4 texels.
 fn cog_read_map(maps: texture_depth_2d_array, edge: vec2f, uv: vec2f, layer: u32, depth: f32) -> f32 {
+    // First, and by itself: it is what a phone's game sets, and through the loop it takes a phone far longer.
+    if edge.x == 1.0 { return textureSampleCompareLevel(maps, cog_shadow_sampler, uv, layer, depth); }
     let samples = edge.x;
     let spacing = edge.y;
     if samples == 3.0 && spacing == 1.0 { return cog_read_map_by_gathers(maps, uv, layer, depth); }
@@ -72,27 +74,44 @@ fn cog_read_map_by_gathers(maps: texture_depth_2d_array, uv: vec2f, layer: u32, 
     return (dot(a, left * top) + dot(b, right * top) + dot(c, left * bottom) + dot(d, right * bottom)) / 9.0;
 }
 
-// How much of the light at place light in lights, whose map is at place map in the buffer's, maps' at layer, and read
-// by edge, reaches position: 1 past the map, behind a spot light, and by a map of zeros.
-fn cog_read_shadow(maps: texture_depth_2d_array, edge: vec2f, map: u32, layer: u32, light: u32, position: vec3f,
-                   normal: vec3f) -> f32 {
-    // Moved along the normal, by as far as a sample may reach, and less where the surface faces the light, down to a tenth
-    // of that, or rounding alone would put it in its own shadow. A spot light's texel is as much larger as position is
-    // farther along its axis, which is w, 1 for a sun, and what counts is how the surface faces that axis.
+// A sun's map and a spot light's are read apart, since a sun's needs no division and no look at what lies behind it or
+// outside its cone. One function for both takes a phone 2 ms of a frame more (architecture.md, What shadows cost).
+
+// How far position is moved along normal before it is looked up in a map read by edge, in the map's texels: by as far
+// as a sample may reach, and less where the surface faces the way that the light at place light in lights shines, down to
+// a tenth of that, or rounding alone would put it in its own shadow.
+fn cog_find_shift(edge: vec2f, light: u32, normal: vec3f) -> f32 {
     let reach = (edge.x - 1.0) * 0.5 * edge.y + 1.0;
     let facing = dot(normal, lights[light].direction);
-    let texel = cog_shadows.maps[map].texel * (cog_shadows.maps[map].from_world * vec4f(position, 1.0)).w;
-    let shift = cog_shadows.normal_bias * texel * reach * sqrt(max(1.0 - facing * facing, 0.01));
-    let moved = cog_shadows.maps[map].from_world * vec4f(position + normal * shift, 1.0);
-    let place = moved.xyz / moved.w;
-    if moved.w <= 0.0 || any(place.xy != saturate(place.xy)) { return 1.0; }
-    // A spot light's map is of a cone, though it is square.
-    if map >= 16u && distance(place.xy, vec2f(0.5)) > 0.5 { return 1.0; }
-    return cog_read_map(maps, edge, place.xy, layer, min(place.z, 1.0));
+    return cog_shadows.normal_bias * reach * sqrt(max(1.0 - facing * facing, 0.01));
 }
 
-// The same for a sun by all its cascades, its first map at first: by the one that position is in by its depth in the view,
-// which over its last part goes over into the next, and the last one into the light.
+// How much of the spot light at place light in lights, whose map is at place map in the buffer's, reaches position: 1
+// behind it and outside its map.
+fn cog_read_spot(map: u32, light: u32, position: vec3f, normal: vec3f) -> f32 {
+    let from_world = cog_shadows.maps[map].from_world;
+    let found = from_world * vec4f(position, 1.0);
+    // A texel is as much larger as position is farther along the light's axis, which is w.
+    let shift = cog_find_shift(cog_shadows.spot_edge, light, normal) * cog_shadows.maps[map].texel * found.w;
+    let moved = found + from_world * vec4f(normal * shift, 0.0);
+    let place = moved.xyz / moved.w;
+    // The map is of a cone, though it is square.
+    if moved.w <= 0.0 || distance(place.xy, vec2f(0.5)) > 0.5 { return 1.0; }
+    return cog_read_map(cog_spot_maps, cog_shadows.spot_edge, place.xy, map - 16u, min(place.z, 1.0));
+}
+
+// How much of a sun reaches position by the one map at place map, position moved along normal by shift texels: 1 past
+// the map, and by a matrix of zeros, which gives every point the nearest depth there is.
+fn cog_read_cascade(map: u32, position: vec3f, normal: vec3f, shift: f32) -> f32 {
+    let moved = position + normal * (shift * cog_shadows.maps[map].texel);
+    let place = (cog_shadows.maps[map].from_world * vec4f(moved, 1.0)).xyz;
+    if any(place.xy != saturate(place.xy)) { return 1.0; }
+    return cog_read_map(cog_sun_maps, cog_shadows.sun_edge, place.xy, map, min(place.z, 1.0));
+}
+
+// How much of the sun at place light in lights reaches position by all its cascades, its first map at first: by the one
+// that position is in by its depth in the view, which over its last part goes over into the next, and the last one into
+// the light.
 fn cog_read_cascades(first: u32, light: u32, position: vec3f, normal: vec3f) -> f32 {
     let ends = cog_shadows.cascade_ends;
     let distance = -(scene.view * vec4f(position, 1.0)).z;
@@ -107,11 +126,10 @@ fn cog_read_cascades(first: u32, light: u32, position: vec3f, normal: vec3f) -> 
     let blend = select(cog_shadows.cascade_blend, cog_shadows.distance_fade, is_last);
     let share = saturate((ends[cascade] - distance) / max((ends[cascade] - start) * blend, 1e-6));
     let map = first + cascade;
-    let lit = cog_read_shadow(cog_sun_maps, cog_shadows.sun_edge, map, map, light, position, normal);
+    let shift = cog_find_shift(cog_shadows.sun_edge, light, normal);
+    let lit = cog_read_cascade(map, position, normal, shift);
     var beyond = 1.0;
-    if share < 1.0 && !is_last {
-        beyond = cog_read_shadow(cog_sun_maps, cog_shadows.sun_edge, map + 1u, map + 1u, light, position, normal);
-    }
+    if share < 1.0 && !is_last { beyond = cog_read_cascade(map + 1u, position, normal, shift); }
     return mix(beyond, lit, share);
 }
 //#endif
@@ -122,17 +140,21 @@ fn cog_read_cascades(first: u32, light: u32, position: vec3f, normal: vec3f) -> 
 // branch, and in the fragment stage alone.
 fn cog_shadow(light: u32, position: vec3f, normal: vec3f) -> f32 {
 //#if IS_SHADOWED
-    if light >= 256u { return 1.0; }
-    let entry = cog_shadows.lights[light / 4u][light % 4u];
-    if entry == 0u { return 1.0; }
-    let map = (entry & 0xffffu) - 1u;
-    let strength = f32(entry >> 16u) / 65535.0;
-    if map >= 16u {
-        let spot = cog_read_shadow(cog_spot_maps, cog_shadows.spot_edge, map, map - 16u, light, position, normal);
-        return mix(1.0, spot, strength);
+    // With one way out: returning from the middle takes a phone 1 ms of a frame more.
+    var lit = 1.0;
+    var entry = 0u;
+    if light < 256u { entry = cog_shadows.lights[light / 4u][light % 4u]; }
+    if entry != 0u {
+        let map = (entry & 0xffffu) - 1u;
+        let strength = f32(entry >> 16u) / 65535.0;
+        if map >= 16u {
+            lit = cog_read_spot(map, light, position, normal);
+        } else {
+            lit = cog_read_cascades(map, light, position, normal);
+        }
+        lit = mix(1.0, lit, strength);
     }
-    let sun = cog_read_cascades(map, light, position, normal);
-    return mix(1.0, sun, strength);
+    return lit;
 //#else
     return 1.0;
 //#endif
