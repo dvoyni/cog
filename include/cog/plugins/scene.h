@@ -493,6 +493,8 @@ typedef struct cog_camera_shadows {
     float    distance_fade;     // the last share of the last cascade over which the shadows end, 0 to 1; 0.1 by default
     float    caster_distance;   // metres toward the sun from what is seen within which things cast, 0 or more: 0 = all,
                                 // the default
+    uint32_t suns;              // how many directional lights that ask cast, the brightest first, 0 to 4; 1 by default.
+                                // The others light without a shadow
 } cog_camera_shadows;
 
 // The whole game's shadows, for every scene and pipeline. What a new game has is beside each field. Every number means
@@ -518,7 +520,7 @@ typedef struct cog_shadow_settings {
                                         // measure of cog_smallest_size, casts nothing, 0 or more; 0
 } cog_shadow_settings;
 
-COG_STATIC_ASSERT(sizeof(cog_shadow_edge) == 8 && sizeof(cog_camera_shadows) == 36 && sizeof(cog_shadow_settings) == 92,
+COG_STATIC_ASSERT(sizeof(cog_shadow_edge) == 8 && sizeof(cog_camera_shadows) == 40 && sizeof(cog_shadow_settings) == 96,
                   "the shadows' settings' layouts");
 
 // Picking: nearest first; tests the ray against cog_bounds as the last scene_api->update left them, on the entities it

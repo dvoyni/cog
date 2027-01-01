@@ -67,6 +67,7 @@ static const number_range number_ranges[] = {
 
 static const count_range count_ranges[] = {
     {FIELD(camera.cascades), 0, 4},
+    {FIELD(camera.suns), 0, 4},
     {FIELD(sun_edge.samples), 1, 9},
     {FIELD(spot_edge.samples), 1, 9},
     {FIELD(sun_size), 1, 8192},
@@ -94,11 +95,16 @@ static bool is_rising(const cog_camera_shadows *camera) {
     return true;
 }
 
+// Whether the field at offset in given is of the suns' shadows, and given has none cast.
+static bool is_unused(const cog_shadow_settings *given, size_t offset) {
+    return !given->camera.cascades && offset < sizeof given->camera;
+}
+
 // Whether each field of given is in its range: otherwise false, with the last error.
 static bool is_in_range(const cog_shadow_settings *given) {
     for (size_t i = 0; i < sizeof number_ranges / sizeof *number_ranges; i++) {
         const number_range *range = &number_ranges[i];
-        if (!given->camera.cascades && range->offset < sizeof given->camera) continue; // the sun's, which casts none
+        if (is_unused(given, range->offset)) continue;
         const float value = *(const float *)((const char *)given + range->offset);
         if (value >= range->least && value <= range->most) continue;
         core_api->fail_at_call(call, "settings->%s is %g, not a finite number%s", range->name, (double)value,
@@ -107,6 +113,7 @@ static bool is_in_range(const cog_shadow_settings *given) {
     }
     for (size_t i = 0; i < sizeof count_ranges / sizeof *count_ranges; i++) {
         const count_range *range = &count_ranges[i];
+        if (is_unused(given, range->offset)) continue;
         const uint32_t value = *(const uint32_t *)((const char *)given + range->offset);
         if (value >= range->least && value <= range->most) continue;
         core_api->fail_at_call(call, "settings->%s is %u, not from %u to %u", range->name, value, range->least,

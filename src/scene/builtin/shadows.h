@@ -89,8 +89,8 @@ scene_spot_view scene_fit_spot_view(const scene_light *light, float near, float 
 
 // The textures of maps (shadow_maps.c), the main thread's.
 
-// The sun's maps, at least layers of them, of size texels a side and depth_bits, 16 or 32, each, made by the first call,
-// and again for others, for more layers and after a device loss. The render callback's.
+// The suns' maps, at least layers of them, of size texels a side and depth_bits, 16 or 32, each, made by the first
+// call, and again for others, for more layers and after a device loss. The render callback's.
 cog_gfx_texture scene_get_sun_maps(uint32_t size, uint32_t depth_bits, uint32_t layers);
 
 // The spot lights', layers of them at least, 1 to 64, in the same way, and again where there are fewer: another id then,
