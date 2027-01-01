@@ -2,8 +2,8 @@
 // each test in a child stepping an offscreen cog_test_run: the moved vertices read back from the GPU beside the sum
 // worked out here, with all of a mesh's targets on; by pixels, through lit and in a pass of depth alone, after a lost
 // device too; and on headless which entities are moved and by how many dispatches, once a frame for two views, and all
-// of them again as their buffer grows, what the profiler counts of them, and what is left as it is once a frame has no
-// room for more.
+// of them again as their buffer grows, what the profiler counts of them, which are moved less than a pixel and so left
+// as they are, and what else is once a frame has no room for more.
 
 #include "mesh_anim/builtin/mesh_anim.h"
 #include "mesh_anim/characters.h"
@@ -341,7 +341,7 @@ static void check_dispatches(void) {
                      in_second = put_shape(still, large, none);
     put_shape((cog_transform){{5000, 0, 0}, unturned, unscaled}, small, none); // in no view
     put(scene_world, in_second, scene_api->visibility_component(), &(cog_visibility){true, 2});
-    CHECK(set(second, "Up", 0.5f));
+    CHECK(set(second, "Up", 2));
     CHECK(set(off, "Up", 0)); // Still, which moves nothing, is on
     platform_api->on_render(render_two_views, nullptr);
     CHECK(step_until_mesh_ready(small) && step_until_mesh_ready(other) && step_until_mesh_ready(large));
@@ -397,6 +397,125 @@ TEST_CHILD(dispatches_once) {
 TEST(what_a_view_shows_with_a_weight_on_is_moved_once_a_frame_by_a_dispatch_a_mesh_and_again_as_its_buffer_grows) {
     struct test_child child;
     SPAWN(dispatches_once, &child);
+    check_child(&child);
+}
+
+// ---- what moves less than a pixel
+
+// The frame's two views, each of all that stands there but for what its projection leaves out.
+static cog_scene_pass measured_views[2];
+
+static void render_measured(void *, cog_gfx_texture target) {
+    scene_api->update(scene);
+    for (int i = 0; i < 2; i++) {
+        cog_scene_pass *pass = &measured_views[i];
+        pass->targets.color[0].texture = target;
+        pass->targets.color[0].keep = true;
+        scene_api->draw(scene, pass);
+    }
+}
+
+// A view of zoom pixels for each unit, with that measure of detail, its own for zeros.
+static cog_scene_pass make_view(float zoom, cog_scene_detail detail) {
+    const float right = (float)target_width / 2 / zoom, top = (float)target_height / 2 / zoom;
+    return (cog_scene_pass){.name = "color", .view = cog_mat4_identity(),
+                            .projection = cog_mat4_ortho(-right, right, -top, top, -1000, 1000), .detail = detail};
+}
+
+// A hundredth of create_morph_mesh's triangle, on one joint, whose target Up moves it by a hundredth and whose Turn
+// changes its normals alone.
+static cog_mesh create_small_mesh(void) {
+    static const struct {
+        cog_vec3 position, normal;
+        uint8_t joints[4];
+        float weights[4];
+    } vertices[3] = {{{-0.5f, -0.5f, 0}, {0, 0, 1}, {}, {1}},
+                     {{0.5f, -0.5f, 0}, {0, 0, 1}, {}, {1}},
+                     {{0, 0.5f, 0}, {0, 0, 1}, {}, {1}}};
+    static const cog_vec3 up[3] = {{0, 0.01f, 0}, {0, 0.01f, 0}, {0, 0.01f, 0}}, turn[3] = {{1, 0, 0}};
+    const cog_morph_target targets[] = {{"Up", .positions = COG_BYTES(up)}, {"Turn", .normals = COG_BYTES(turn)}};
+    return mesh_anim_api->morph_mesh_create(
+        core_api->new_resource_id(),
+        (cog_mesh_layout){{[0] = COG_GFX_VERTEX_FLOAT32X3, [1] = COG_GFX_VERTEX_FLOAT32X3,
+                           [5] = COG_GFX_VERTEX_UINT8X4, [6] = COG_GFX_VERTEX_FLOAT32X4}},
+        COG_BYTES(vertices), (cog_bytes){}, targets, 2);
+}
+
+// An entity that draws mesh as its skeleton's one joint, a hundred times as large as the mesh, has it.
+static cog_entity put_enlarged(cog_mesh mesh) {
+    const cog_joint root = {"root", nullptr, {{}, unturned, {100, 100, 100}}};
+    const cog_skeleton skeleton = create_skeleton(&root, 1);
+    const cog_skin_joint bound = {"root", cog_mat4_identity(), {{-0.5f, -0.5f, 0}, {0.5f, 0.5f, 0}}};
+    const cog_skin skin =
+        mesh_anim_api->skin_create(core_api->new_resource_id(), &(cog_skin_desc){skeleton, &bound, 1});
+    return make_entity((const cog_component[]){scene_api->transform_component(), scene_api->mesh_component(),
+                                               mesh_anim_api->skeleton_component(), mesh_anim_api->skin_component()},
+                       (const void *const[]){&(cog_transform){{}, unturned, unscaled}, &mesh, &skeleton, &skin}, 4);
+}
+
+static void check_pixel_measure(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    static const cog_vec3 up[3] = {{0, 1, 0}, {0, 1, 0}, {0, 1, 0}}, left[3] = {{-1, 0, 0}, {-1, 0, 0}, {-1, 0, 0}};
+    const cog_morph_target targets[] = {{"Up", .positions = COG_BYTES(up)}, {"Left", .positions = COG_BYTES(left)}};
+    const cog_mesh mesh = create_morph_mesh(core_api->new_resource_id(), targets, 2), small = create_small_mesh();
+    const cog_transform still = {{}, unturned, unscaled};
+    const struct {
+        cog_entity entity;
+        float up, left, turn;
+        bool is_moved[2];
+    } shown[] = {
+        // The first view has 2 pixels for a unit at the nearest point of what stands in the middle, and 3 the second.
+        {put_shape(still, mesh, (cog_material){}), .up = 0.3f, .is_moved = {false, false}},
+        {put_shape(still, mesh, (cog_material){}), .up = 0.4f, .is_moved = {false, true}},
+        {put_shape(still, mesh, (cog_material){}), .up = 0.6f, .is_moved = {true, true}},
+        {put_shape(still, mesh, (cog_material){}), .up = 0.3f, .left = -0.3f, .is_moved = {true, true}},
+        // Farther off, 0.67 pixels in the first.
+        {put_shape((cog_transform){{100, 0, 0}, unturned, unscaled}, mesh, (cog_material){}), .up = 0.6f,
+         .is_moved = {false, true}},
+        {put_shape((cog_transform){{}, unturned, {1, 4, 1}}, mesh, (cog_material){}), .up = 0.2f,
+         .is_moved = {true, true}},
+        {put_enlarged(small), .up = 0.6f, .is_moved = {true, true}},
+        {put_shape(still, small, (cog_material){}), .up = 0.6f, .is_moved = {false, false}},
+        {put_shape(still, small, (cog_material){}), .turn = 0.01f, .is_moved = {true, true}},
+    };
+    constexpr int shown_count = sizeof shown / sizeof *shown;
+    for (int i = 0; i < shown_count; i++) {
+        if (shown[i].up != 0) CHECK(set(shown[i].entity, "Up", shown[i].up));
+        if (shown[i].left != 0) CHECK(set(shown[i].entity, "Left", shown[i].left));
+        if (shown[i].turn != 0) CHECK(set(shown[i].entity, "Turn", shown[i].turn));
+    }
+    measured_views[0] = make_view(1, (cog_scene_detail){{-100, 0, 0}, 100, false});
+    measured_views[1] = make_view(1, (cog_scene_detail){{}, 3, true});
+    platform_api->on_render(render_measured, nullptr);
+    CHECK(step_until_mesh_ready(mesh) && step_until_mesh_ready(small));
+    CHECK(step_until_shader_ready(gfx_api->shader_get("cog:shaders/lit")) && step_until_dispatch_ready());
+    CHECK_DISPATCHES(2 + 1); // both meshes for the first view, and one again for what the second is closer to
+    for (int i = 0; i < shown_count; i++)
+        for (int view = 0; view < 2; view++)
+            CHECK_EQ_INT(shown[i].is_moved[view], given[view][shown[i].entity.index] != 0);
+
+    // The camera's view, of a pixel for each unit, and a light's, which has ten and goes by the camera's.
+    const cog_entity entity = shown[2].entity;
+    measured_views[0] = (cog_scene_pass){.name = "color", .camera = scene_camera};
+    for (int scale = 1; scale <= 2; scale++) {
+        scene_api->set_detail((float)scale);
+        measured_views[1] = make_view(
+            10, scene_api->camera_get_detail(scene, scene_camera, (cog_size){target_width, target_height}));
+        CHECK(platform_api->test_step());
+        for (int view = 0; view < 2; view++) CHECK_EQ_INT(scale == 2, given[view][entity.index] != 0);
+    }
+}
+
+BODY(check_pixel_measure)
+
+TEST_CHILD(measures_pixels) {
+    compose_counting();
+    run_offscreen(body_check_pixel_measure);
+}
+
+TEST(a_mesh_is_moved_in_the_first_view_where_its_targets_together_take_a_vertex_a_pixel_far_or_turn_normals_alone) {
+    struct test_child child;
+    SPAWN(measures_pixels, &child);
     check_child(&child);
 }
 

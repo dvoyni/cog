@@ -307,6 +307,11 @@ static void update_mesh(box_update *update, const boxed_mesh *mesh, cog_entity c
         remove_component(update, mesh, scene_api->local_bounds_component());
 }
 
+float mesh_anim_get_worn_stretch(const cog_record *row) {
+    const mesh_anim_box_state *state = cog_record_value(row, mesh_anim_components.box_state);
+    return state && !mesh_anim_is_empty_box(&state->worn.box) ? state->worn.stretch : 1;
+}
+
 // What a buffer gave for a parent may be below the node itself until the tree is settled. It moves no row.
 static void settle_tree(box_update *update) {
     if (update->is_tree_settled) return;
