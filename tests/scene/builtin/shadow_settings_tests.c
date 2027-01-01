@@ -1,15 +1,32 @@
-// The settings of shadows (architecture.md, Scene, Shadows), in children and with no GPU: what the setter takes and
-// refuses, by the api alone, and in a game that registers no shadows, that what is read is whole while another thread
-// sets, and, on headless, that each setting changes the map of the next frame drawn. How an edge looks by them is in
-// shadow_tests.c.
+// The settings of shadows (architecture.md, Scene, Shadows), in children and with no GPU: what a camera's own count
+// as out of their range, what the setter takes and refuses, by the api alone, and in a game that registers no
+// shadows, that what is read is whole while another thread sets, and, on headless, that each setting changes the
+// map of the next frame drawn. How an edge looks by them is in shadow_tests.c.
 
 #include "cog.h"
 #include "run.h"
+#include "scene/builtin/shadows.h"
 #include "scene_run.h"
 #include "test.h"
 
 #include <math.h>
 #include <string.h>
+
+TEST(a_cameras_own_number_out_of_its_range_counts_as_the_nearest_in_it) {
+    const cog_camera_shadows high = scene_clamp_camera_shadows(
+        (cog_camera_shadows){9, INFINITY, 2, {INFINITY, 1, 2}, 1.5f, 7, INFINITY});
+    CHECK_EQ_UINT(4, high.cascades);
+    CHECK(isfinite(high.distance) && high.distance > 1e30f && isfinite(high.caster_distance));
+    CHECK(high.cascade_split < 1 && high.cascade_split > .99f);
+    CHECK(isfinite(high.cascade_ends[0]) && high.cascade_ends[1] == 1 && high.cascade_ends[2] == 2);
+    CHECK(high.cascade_blend == 1 && high.distance_fade == 1);
+    const cog_camera_shadows low = scene_clamp_camera_shadows(
+        (cog_camera_shadows){0, NAN, -1, {NAN, -1, -INFINITY}, -1, NAN, -5});
+    CHECK(low.cascades == 0 && low.distance == 0 && low.caster_distance == 0);
+    CHECK(low.cascade_split > 0 && low.cascade_split < .01f);
+    for (int i = 0; i < 3; i++) CHECK_EQ_FLOAT(0, low.cascade_ends[i], 0);
+    CHECK(low.cascade_blend == 0 && low.distance_fade == 0);
+}
 
 static bool is_same(const cog_shadow_settings *a, const cog_shadow_settings *b) {
     return !memcmp(a, b, sizeof *a); // none of its bytes is padding

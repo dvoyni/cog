@@ -38,6 +38,7 @@ static const struct {
     {offsetof(cog_scene_api, material_lods_component), "cog_material_lods", sizeof(cog_material_lods)},
     {offsetof(cog_scene_api, smallest_size_component), "cog_smallest_size", 4},
     {offsetof(cog_scene_api, no_shadow_component), "cog_no_shadow", 0},
+    {offsetof(cog_scene_api, camera_shadows_component), "cog_camera_shadows", sizeof(cog_camera_shadows)},
 };
 constexpr uint32_t count = sizeof expected / sizeof *expected;
 

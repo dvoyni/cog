@@ -104,6 +104,7 @@ static const cog_scene_api api = {
     .set_smallest_size = scene_set_smallest_size,
     .set_detail_fade = scene_set_detail_fade,
     .no_shadow_component = scene_no_shadow_component,
+    .camera_shadows_component = scene_camera_shadows_component,
     .set_shadow_settings = scene_set_shadow_settings,
     .get_shadow_settings = scene_get_shadow_settings,
 };

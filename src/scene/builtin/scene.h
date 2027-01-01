@@ -79,6 +79,7 @@ cog_component scene_smallest_size_component(void);
 COG_THREADSAFE void scene_set_smallest_size(float pixels);
 COG_THREADSAFE void scene_set_detail_fade(float part);
 cog_component scene_no_shadow_component(void);
+cog_component scene_camera_shadows_component(void);
 COG_THREADSAFE void scene_set_shadow_settings(const cog_shadow_settings *settings);
 COG_THREADSAFE cog_shadow_settings scene_get_shadow_settings(void);
 void scene_node_set_parent(cog_world world, cog_entity node, cog_entity parent);
@@ -131,7 +132,7 @@ bool scene_is_component_derived(void *payload, cog_world world, cog_entity entit
 typedef struct scene_component_ids {
     cog_component transform, node, visibility, draw_order, mesh, material, camera, light, sprite, text, sound_emitter,
         animation_state, world_transform, bounds, sprite_data, text_data, clip, tint, local_bounds, mesh_lods,
-        material_lods, smallest_size, no_shadow;
+        material_lods, smallest_size, no_shadow, camera_shadows;
     // Scene's own, which cog.h leaves out: on each entity carrying cog_transform and cog_mesh, or cog_local_bounds in
     // its place, so cog_world_transform once derived, its scene_gpu_entity, which scene_update derives after packing
     // its animations; and on each entity drawing a sprite or a text, its scene_atlas, which scene_update derives with
@@ -621,6 +622,10 @@ void scene_lights_keep_visible(scene_lights *lights, cog_entity camera, cog_mat4
 // scene's lights (render.c), NULL if scene cannot be used.
 scene_lights *scene_get_lights(cog_scene scene, const char *call);
 
+// What a file's cog_camera_shadows has for a field it leaves out, and a new game's settings for every camera.
+constexpr cog_camera_shadows scene_default_camera_shadows = {
+    .cascades = 4, .distance = 500, .cascade_split = 1.f / 3, .cascade_blend = .1f, .distance_fade = .1f};
+
 // Shadows (shadow_calls.c): what cog_shadows_register, in shadows.c, gives scene, which names nothing of theirs.
 typedef struct scene_shadow_hooks {
     const char *wgsl; // cog:wgsl/shadows
@@ -665,6 +670,11 @@ bool scene_lay_out_casters(cog_scene scene, cog_scene_pass *pass, float reach, f
 
 // The same, and draws it.
 bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass, float reach, float smallest_size);
+
+// Whether the view of pass shows a thing that light lights, by its layers and its range, and that reads shadows, its
+// shader testing IS_SHADOWED. That view is laid out for it, as scene_draw of pass then finds it in the frame, so asking
+// before the maps are drawn works nothing out twice. For shadows alone, in the render, outside any pass.
+bool scene_shows_receiver(cog_scene scene, const cog_scene_pass *pass, const scene_light *light);
 
 // Scene's embedded resources (api.md, Resources): "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite",
 // "cog:shaders/text", "cog:shaders/clear", "cog:shaders/debug", "cog:materials/default" and the meshes
