@@ -25,7 +25,11 @@ enum {
     WEIGHTS_LOCATION = 6
 };
 
-enum { FIRST_JOINT_ATTRIBUTE = 6, ATTRIBUTE_COUNT = 9 }; // the normal's three, the colour's, then its joints' middle
+// The normal's three, the colour's, its joints' middle, then how far its targets take it, in TARGET_SUM_COUNT sums.
+enum {
+    FIRST_JOINT_ATTRIBUTE = 6, FIRST_TARGET_ATTRIBUTE = 9, TARGET_SUM_COUNT = 2,
+    ATTRIBUTE_COUNT = FIRST_TARGET_ATTRIBUTE + 3 * TARGET_SUM_COUNT
+};
 
 // A mesh as it is simplified. Its arrays are its own but for vertices and targets.
 typedef struct source_mesh {
@@ -172,6 +176,12 @@ static followed_joints read_followed_joints(const source_mesh *mesh, const cog_m
     return followed;
 }
 
+// What a length is multiplied by to be weighed as the shape is: that is against the largest side of its box.
+static float get_attribute_scale(const source_mesh *mesh) {
+    const cog_vec3 size = cog_vec3_sub(mesh->box.max, mesh->box.min);
+    return 1 / fmaxf(size.x, fmaxf(size.y, size.z));
+}
+
 // Reads the middle of each vertex's joints, each by its weight. It is weighed as the shape is, so that an arm straight
 // at rest keeps the rings that its elbow bends by. A mesh comes with no skin to say where a joint is, so that is the
 // middle of the vertices that follow it, which bends as well.
@@ -189,9 +199,8 @@ static void read_joints(source_mesh *mesh, const cog_mesh_layout *layout) {
     }
     // Of each, the sum of its vertices, and of their weights.
     cog_vec4 *joints = core_api->alloc_zero(joint_count * sizeof *joints);
-    // From the box's corner and against its largest side, the unit that attributes are weighed in.
-    const cog_vec3 corner = mesh->box.min, size = cog_vec3_sub(mesh->box.max, corner);
-    const float scale = 1 / fmaxf(size.x, fmaxf(size.y, size.z));
+    const cog_vec3 corner = mesh->box.min;
+    const float scale = get_attribute_scale(mesh);
     for (uint32_t i = 0; i < mesh->vertex_count; i++) {
         const followed_joints followed = read_followed_joints(mesh, layout, i);
         const cog_vec3 place = cog_vec3_scale(cog_vec3_sub(mesh->positions[i], corner), scale);
@@ -219,6 +228,26 @@ static void read_joints(source_mesh *mesh, const cog_mesh_layout *layout) {
         attributes[2] = make_finite(middle.z / total);
     }
     core_api->free(joints);
+}
+
+// Reads how far the targets take each vertex, so that a sheet flat at rest keeps the vertices that its waves need. A
+// mesh may have too many targets to weigh each, so they are added up, in turn to one sum or the other: two that undo
+// each other, a brow's up and down, mostly stand side by side. Weighed as the shape is, sharp waves were 10 pixels off.
+static void read_targets(source_mesh *mesh) {
+    constexpr float target_weight = 2;
+    const float scale = get_attribute_scale(mesh);
+    for (uint32_t i = 0; i < mesh->target_count; i++) {
+        const cog_vec3 *changes = mesh->targets[i].positions.ptr;
+        if (!mesh->targets[i].positions.size) continue;
+        const uint32_t first = FIRST_TARGET_ATTRIBUTE + i % TARGET_SUM_COUNT * 3;
+        for (int c = 0; c < 3; c++) mesh->weights[first + c] = target_weight;
+        for (uint32_t k = 0; k < mesh->vertex_count; k++) {
+            float *sum = &mesh->attributes[k][first];
+            sum[0] = make_finite(sum[0] + changes[k].x * scale);
+            sum[1] = make_finite(sum[1] + changes[k].y * scale);
+            sum[2] = make_finite(sum[2] + changes[k].z * scale);
+        }
+    }
 }
 
 // Locks the seams between UVs, whose sides would take each other's part of the image, and those that targets open, as
@@ -357,6 +386,7 @@ bool gltf_mesh_levels_make(cog_mesh_layout layout, cog_bytes vertices, cog_bytes
             gltf_is_quick_to_simplify(mesh.indices, mesh.index_count, mesh.positions, mesh.vertex_count)) {
             read_attributes(&mesh, &layout);
             read_joints(&mesh, &layout);
+            read_targets(&mesh);
             lock_seams(&mesh, &layout);
             join_equal_vertices(&mesh);
             levels->parts[0] = (scene_shared_mesh){.vertex_count = mesh.vertex_count, .index_count = mesh.index_count};
