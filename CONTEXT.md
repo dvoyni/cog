@@ -176,6 +176,10 @@ _Avoid_: option, keyword, flag, define
 A shader compiled for one set of what a mesh has, what a material gives and what is turned on.
 _Avoid_: permutation, version, specialization
 
+**Fog**:
+What a camera sees fade into a colour, the more the farther away it is, and by height where that is asked. It is the camera's, so another camera over the same world may see none.
+_Avoid_: haze, mist, atmosphere, depth cue, fade, which is a level of detail's
+
 ## Worlds
 
 **Prefab**:
