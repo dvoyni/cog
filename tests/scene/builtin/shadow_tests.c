@@ -172,8 +172,11 @@ static void drawing_maps(void) {
     // One that asks casts though 256 others were there before it.
     write_light(dim)->cast_shadows = write_light(bright)->cast_shadows = false;
     for (uint32_t i = 0; i < 256; i++) add_sun(down, (cog_light){});
-    add_sun(across, (cog_light){.cast_shadows = true});
+    const cog_entity last = add_sun(across, (cog_light){.cast_shadows = true});
     CHECK(platform_api->test_step());
+    // Before anything is drawn, so that a view drawn before its shadows has the same order.
+    uint32_t light_count;
+    CHECK(same_entity(scene_api->get_visible_lights(scene, scene_camera, &light_count)[0], last));
     passes = passes_drawn(4);
     CHECK(passes);
     CHECK_EQ_FLOAT(1, -passes[0].view.m[2], 1e-5f);
@@ -265,16 +268,15 @@ static void drawing_cascades(void) {
     CHECK(platform_api->test_step());
     CHECK(check_cascades(1, 1, (const float[]){140, 140, 140, 140}));
 
-    // Back to more maps than there are.
+    // Back to all four, each with a layer.
     camera.far_plane = 1000;
     put(scene_world, scene_camera, scene_api->camera_component(), &camera);
-    const uint64_t maps = passes_drawn(2)[1].bindings[5].texture.id;
     settings.camera.cascades = 4;
     settings.camera.cascade_ends[0] = 0;
     scene_api->set_shadow_settings(&settings);
     CHECK(platform_api->test_step());
     CHECK(check_cascades(2, 4, (const float[]){50, 100, 200, 400}));
-    CHECK(passes_drawn(3)[2].bindings[5].texture.id != maps);
+    CHECK_EQ_UINT(4, gfx_api->texture_get_layers(passes_drawn(3)[2].bindings[5].texture));
 
     settings.camera.cascades = 0;
     scene_api->set_shadow_settings(&settings);

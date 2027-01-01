@@ -1,5 +1,5 @@
 // What the files of scene's shadows offer each other (architecture.md, Scene, Shadows), which shadows.c alone leads to:
-// their settings, where a map lies, and the textures of maps.
+// their settings, what the shaders read, where a map lies, the textures of maps, and the spot lights'.
 
 #ifndef COG_SCENE_SHADOWS_H
 #define COG_SCENE_SHADOWS_H
@@ -13,7 +13,34 @@
 COG_THREADSAFE void scene_store_shadow_settings(const cog_shadow_settings *settings);
 COG_THREADSAFE cog_shadow_settings scene_load_shadow_settings(void);
 
+// The maps the shaders' buffer has room for, suns' and then spot lights', and the lights it tells of.
+constexpr uint32_t shadow_map_count = 80, first_spot_map = 16, told_light_count = 256;
+
+// cog:wgsl/shadows's CogShadowMap and CogShadows, as WGSL lays them out.
+typedef struct gpu_shadow_map {
+    cog_mat4 from_world;
+    float texel, padding[3];
+} gpu_shadow_map;
+
+typedef struct gpu_shadows {
+    gpu_shadow_map maps[shadow_map_count];
+    uint32_t lights[told_light_count];
+    float cascade_ends[4];
+    uint32_t cascade_count;
+    float cascade_blend, distance_fade, normal_bias;
+    float sun_edge[2], spot_edge[2];
+} gpu_shadows;
+
+static_assert(sizeof(gpu_shadows) == 80 * 80 + 64 * 16 + 48, "cog:wgsl/shadows's CogShadows");
+
 // Where a map lies (shadow_fit.c): arithmetic alone.
+
+// What the shaders find a place in a map by, drawn by view and projection.
+gpu_shadow_map scene_make_gpu_shadow_map(const cog_mat4 *view, const cog_mat4 *projection, float texel);
+
+// How many texels past what a map is for are read: a point of the picture is moved along its normal by normal_bias, and
+// read by edge's samples round it.
+float scene_find_map_border(cog_shadow_edge edge, float normal_bias);
 
 // The part of a perspective view between two distances along it.
 typedef struct scene_view_slice {
@@ -46,13 +73,39 @@ typedef struct scene_sun_view {
 // size and apart by whole texels, so that an edge in them stands still.
 scene_sun_view scene_fit_sun_view(const scene_view_slice *slice, cog_vec3 direction, uint32_t size, float border);
 
+// What a spot light sees.
+typedef struct scene_spot_view {
+    cog_mat4 view, projection;
+    float texel; // metres, at 1 m along its axis
+} scene_spot_view;
+
+// The view of light, a spot one, into a map of size texels a side that holds its cone, up to a half-angle of widest
+// radians, and border texels more on every side, from near of its range to its end.
+scene_spot_view scene_fit_spot_view(const scene_light *light, float near, float widest, uint32_t size, float border);
+
 // The textures of maps (shadow_maps.c), the main thread's.
 
-// The sun's maps, count layers of size texels a side and depth_bits, 16 or 32, each, made by the first call, and again
-// for others and after a device loss. The render callback's.
-cog_gfx_texture scene_get_sun_maps(uint32_t count, uint32_t size, uint32_t depth_bits);
+// The sun's maps, at least layers of them, of size texels a side and depth_bits, 16 or 32, each, made by the first call,
+// and again for others, for more layers and after a device loss. The render callback's.
+cog_gfx_texture scene_get_sun_maps(uint32_t size, uint32_t depth_bits, uint32_t layers);
+
+// The spot lights', layers of them at least, 1 to 64, in the same way, and again where there are fewer: another id then,
+// and nothing is in them.
+cog_gfx_texture scene_get_spot_maps(uint32_t size, uint32_t depth_bits, uint32_t layers);
 
 // Lets go of them, until they are next asked for.
 void scene_release_sun_maps(void);
+void scene_release_spot_maps(void);
+
+// The spot lights' maps (shadow_spots.c), the main thread's.
+
+// Draws the maps of the spot lights that camera, whose picture is of size, sees, but for those the frame has drawn for
+// another camera, and puts into values, its lights empty as yet but for suns', which light has which, and the edge they
+// are read by: their texture, 0 where none casts a shadow. In the render, outside any pass.
+cog_gfx_texture scene_draw_spot_maps(cog_scene scene, cog_entity camera, cog_size size,
+                                     const cog_shadow_settings *settings, gpu_shadows *values);
+
+// Lets go of their texture where it was last drawn into for scene, which is destroyed.
+void scene_forget_spot_maps(cog_scene scene);
 
 #endif // COG_SCENE_SHADOWS_H

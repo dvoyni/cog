@@ -11,8 +11,12 @@
 static cog_shadow_settings settings = {
     .camera = {.cascades = 4, .distance = 500, .cascade_split = 1.f / 3, .cascade_blend = .1f, .distance_fade = .1f},
     .sun_edge = {.samples = 3, .spacing = 1},
+    .spot_edge = {.samples = 3, .spacing = 1},
     .sun_size = 2048,
+    .spot_size = 1024,
     .depth_bits = 32,
+    .spot_near = .01f,
+    .spot_widest_angle = 1.3962634f, // 80 degrees
     .normal_bias = 1,
     .slope_bias = 1,
 };
@@ -35,12 +39,12 @@ typedef struct count_range {
 #define FIELD(field) #field, offsetof(cog_shadow_settings, field)
 #define FROM_TO(least, most) least, most, " from " #least " to " #most
 #define FROM_0 0, FLT_MAX, " of 0 or more"
-#define ABOVE_0_BELOW_1 FLT_MIN, 1 - FLT_EPSILON / 2, " above 0 and below 1"
+#define ABOVE_0_BELOW(end) FLT_MIN, (float)(end * (1 - FLT_EPSILON / 2)), " above 0 and below " #end
 #define WITH_NO_LIMIT -FLT_MAX, FLT_MAX, ""
 
 static const number_range number_ranges[] = {
     {FIELD(camera.distance), FROM_0},
-    {FIELD(camera.cascade_split), ABOVE_0_BELOW_1},
+    {FIELD(camera.cascade_split), ABOVE_0_BELOW(1)},
     {FIELD(camera.cascade_ends[0]), FROM_0},
     {FIELD(camera.cascade_ends[1]), FROM_0},
     {FIELD(camera.cascade_ends[2]), FROM_0},
@@ -48,6 +52,9 @@ static const number_range number_ranges[] = {
     {FIELD(camera.distance_fade), FROM_TO(0, 1)},
     {FIELD(camera.caster_distance), FROM_0},
     {FIELD(sun_edge.spacing), FROM_TO(0, 16)},
+    {FIELD(spot_edge.spacing), FROM_TO(0, 16)},
+    {FIELD(spot_near), ABOVE_0_BELOW(1)},
+    {FIELD(spot_widest_angle), ABOVE_0_BELOW(1.5707963)}, // a quarter turn
     {FIELD(normal_bias), WITH_NO_LIMIT},
     {FIELD(slope_bias), WITH_NO_LIMIT},
     {FIELD(constant_bias), FROM_TO(-16777216, 16777216)},
@@ -57,7 +64,9 @@ static const number_range number_ranges[] = {
 static const count_range count_ranges[] = {
     {FIELD(camera.cascades), 0, 4},
     {FIELD(sun_edge.samples), 1, 9},
+    {FIELD(spot_edge.samples), 1, 9},
     {FIELD(sun_size), 1, 8192},
+    {FIELD(spot_size), 1, 8192},
     {FIELD(level_choice), COG_SCENE_LEVEL_FADING, COG_SCENE_LEVEL_SIMPLEST},
 };
 

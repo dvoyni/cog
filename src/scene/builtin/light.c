@@ -70,17 +70,25 @@ void scene_lights_collect(scene_lights *l, cog_query query) {
     l->count = 0;
     l->camera_count = 0;
     bool is_asking = false;
+    uint32_t asking_count = 0;
     for (uint32_t i = 0; i < chunk_count; i++) {
         const cog_entity *ids = cog_chunk_ids(&chunks[i]);
         const cog_light *light = cog_chunk_column(&chunks[i], 0);
         const cog_world_transform *world = cog_chunk_column(&chunks[i], 1);
         for (uint32_t row = 0; row < chunks[i].count; row++) {
             // Shown or not, so that shaders compile before a lamp is lit. A point light's asking is ignored.
-            is_asking |= light[row].cast_shadows && light[row].type != COG_LIGHT_POINT;
+            const bool asks = light[row].cast_shadows && light[row].type != COG_LIGHT_POINT;
+            is_asking |= asks;
             // An entity not shown, its own or an ancestor's visibility hiding it, switches its light off.
             if (!world[row].shown) continue;
-            l->entities[l->count] = ids[row];
-            l->lights[l->count++] = in_world(&light[row], world[row].matrix);
+            uint32_t place = l->count++;
+            if (asks) {
+                l->entities[place] = l->entities[asking_count];
+                l->lights[place] = l->lights[asking_count];
+                place = asking_count++;
+            }
+            l->entities[place] = ids[row];
+            l->lights[place] = in_world(&light[row], world[row].matrix);
         }
     }
     if (!is_asking || l->has_asked_for_shadows) return;

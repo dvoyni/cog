@@ -4178,9 +4178,14 @@ typedef struct cog_camera_shadows {
 // what it says, 0 among them, but where 0 is said to be something else, and each float is finite.
 typedef struct cog_shadow_settings {
     cog_camera_shadows camera;
-    cog_shadow_edge    sun_edge;
+    cog_shadow_edge    sun_edge, spot_edge;
     uint32_t           sun_size;        // texels a side of a cascade's map, 1 to 8192; 2048
+    uint32_t           spot_size;       // and of a spot light's; 1024
     uint32_t           depth_bits;      // of a texel, 32 or 16; 32. 16 takes half the memory, and is no faster
+    float              spot_near;       // the share of a spot light's range nearer than which nothing casts in it, above 0
+                                        // and below 1; 0.01
+    float              spot_widest_angle; // the widest half-angle a map covers, radians, above 0 and below a quarter
+                                        // turn; 80 degrees. A wider light shines on past it, with no shadow there
     float              normal_bias;     // how far along its normal a point is moved before it is looked up, in texels,
                                         // times how far the edge's samples reach, the less the more it faces the
                                         // light; 1
@@ -4192,7 +4197,7 @@ typedef struct cog_shadow_settings {
                                         // measure of cog_smallest_size, casts nothing, 0 or more; 0
 } cog_shadow_settings;
 
-COG_STATIC_ASSERT(sizeof(cog_shadow_edge) == 8 && sizeof(cog_camera_shadows) == 36 && sizeof(cog_shadow_settings) == 72,
+COG_STATIC_ASSERT(sizeof(cog_shadow_edge) == 8 && sizeof(cog_camera_shadows) == 36 && sizeof(cog_shadow_settings) == 92,
                   "the shadows' settings' layouts");
 
 // Picking: nearest first; tests the ray against cog_bounds as the last scene_api->update left them, on the entities it

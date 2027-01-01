@@ -142,3 +142,32 @@ TEST(the_suns_texels_far_from_the_worlds_origin_turn_with_a_sun_about_a_place_ne
                          after = scene_fit_sun_view(&slice, turned, side, border);
     CHECK(find_shift(&before, &after, place) < .15);
 }
+
+TEST(a_spot_lights_map_holds_its_cone_with_a_border_from_near_of_its_range_to_its_end_and_no_wider_than_it_may) {
+    static const float half_angles[] = {.1f, 1, 1.3f, 1.55f}; // the last wider than a map may be
+    constexpr float widest = 1.4f;
+    for (size_t i = 0; i < sizeof half_angles / sizeof *half_angles; i++) {
+        const cog_vec3 axis = cog_vec3_normalize((cog_vec3){.3f, -.8f, .5f}), place = {70, 3, -20};
+        const scene_light light = {.position = place, .direction = axis, .range = 20,
+                                   .outer_cos = cosf(half_angles[i])};
+        const scene_spot_view spot = scene_fit_spot_view(&light, .01f, widest, 1024, border);
+        const gpu_shadow_map map = scene_make_gpu_shadow_map(&spot.view, &spot.projection, spot.texel);
+        // On the rim of the cone, along each side of the map, and along the axis.
+        const cog_vec3 right = {spot.view.m[0], spot.view.m[4], spot.view.m[8]};
+        const float half = fminf(half_angles[i], widest);
+        static const float distances[] = {.2f, 5, 20}, depths[] = {0, .97f, 1};
+        for (int d = 0; d < 3; d++) {
+            const cog_vec3 along = cog_vec3_add(place, cog_vec3_scale(axis, distances[d]));
+            const cog_vec3 rim = cog_vec3_add(along, cog_vec3_scale(right, tanf(half) * distances[d]));
+            const float *m = map.from_world.m;
+            const float w = m[3] * rim.x + m[7] * rim.y + m[11] * rim.z + m[15];
+            const cog_vec3 at = cog_mat4_transform_point(map.from_world, rim);
+            CHECK_EQ_FLOAT(distances[d], w, 1e-3f);
+            CHECK_EQ_FLOAT(1 - border / 1024, at.x / w, 1e-3f);
+            CHECK_EQ_FLOAT(.5f, at.y / w, 1e-3f);
+            CHECK_EQ_FLOAT(depths[d], at.z / w, 1e-3f);
+        }
+        // So many texels at 1 m are as wide as the cone.
+        CHECK_EQ_FLOAT(2 * tanf(half) / (1024 - 2 * border), spot.texel, 1e-5f);
+    }
+}
