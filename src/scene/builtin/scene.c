@@ -8,6 +8,8 @@
 // Scene calls are not thread-safe: the game calls them from its update, or from main() before cog_run, and render
 // reads the world, never at once. So nothing here locks, and a call from a background job's item does nothing.
 
+#include "gfx/api.h"
+#include "platform/api.h"
 #include "scene/builtin/scene.h"
 #include "cog.h"
 #include "core/api.h"
@@ -273,6 +275,13 @@ scene_debug *scene_get_debug(cog_scene id, const char *call) {
 
 bool scene_is_live(cog_scene id, const char *call) {
     return live_scene(id, call);
+}
+
+void scene_run_on_main(void (*fn)(void *data), void *object) {
+    if (gfx_api->rendering())
+        fn(&object);
+    else
+        platform_api->loop_queue(fn, &object, sizeof object);
 }
 
 // Waiting entities.

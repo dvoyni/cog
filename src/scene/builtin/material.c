@@ -726,10 +726,7 @@ cog_material scene_material_make(cog_resource res, const cog_material_desc *desc
     uint64_t handle = core_api->resource_put(res, &material_type, m, COG_RESOURCE_PENDING, call);
     if (handle) take_held(m);
     core_api->mutex_unlock(&holding.lock);
-    if (gfx_api->rendering())
-        settle_queued(&m);
-    else
-        platform_api->loop_queue(settle_queued, &m, sizeof m);
+    scene_run_on_main(settle_queued, m);
     return (cog_material){handle};
 }
 
