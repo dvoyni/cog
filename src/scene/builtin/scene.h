@@ -685,9 +685,9 @@ void scene_release_shadows(void);
 // by pass's detail, which is set, 0 for none, of which COG_SCENE_DRAW_HOOK's subscribers are not told. It is culled by
 // swept, or for NULL by the frustum of its matrices. A directional light's projection is orthographic, its near plane
 // at 0. What swept leaves may stand before that, and so pass is given the projection with its near plane right before
-// the nearest thing that casts, before COG_SCENE_DRAW_HOOK's subscribers read it. A spot light's is a perspective one,
-// which stays as it is. False where nothing casts, pass left as it was. For shadows alone, in the render, outside any
-// pass.
+// the nearest of what casts that stands before the map, by its box, before COG_SCENE_DRAW_HOOK's subscribers read it. A
+// spot light's is a perspective one, which stays as it is. False where nothing casts, pass left as it was. For shadows
+// alone, in the render, outside any pass.
 bool scene_lay_out_casters(cog_scene scene, cog_scene_pass *pass, const scene_frustum *swept, float smallest_size);
 
 // Asks for the pipelines that scene_draw would draw pass with, one of depth alone that it has just drawn, into a target

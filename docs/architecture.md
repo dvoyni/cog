@@ -2037,7 +2037,7 @@ That a fragment stage that writes a colour may run so, with no colour target, wa
 | behind the camera | 8 | 76 | 628 | 5359 | 6071 | 1008 |
 | before the camera | 19 | 163 | 1251 | 8688 | 10,121 | 2062 |
 
-- **Nothing between the sun and the picture is lost:** things are found with no near plane, and the map's is then put at the nearest that casts. Where that is 4 km off, 16 bits tell depths 6 cm apart, and 32 bits far finer.
+- **Nothing between the sun and the picture is lost:** things are found with no near plane, and the map's is then put at the nearest that casts, of each by the part of its box that stands before the map alone, so land of kilometres puts it no farther than the light crosses the terrain's `lowest` to `highest`, which its box is made by. Where it is 4 km off, 16 bits tell depths 6 cm apart, and 32 bits far finer. By 16 bits a cliff some 300 m high that faces the sun may so have faint stripes, which a `constant_bias` of 1 takes away.
 - **One sun casts for a camera,** the brightest of those that ask and share a layer with it, or up to 4 where `suns` says so. The others light with no shadow. From sun to moon the shadows so change at once as the one becomes the brighter: a game does that while both are dim, or lets two cast.
 - **A sun turned a little each frame has its edges crawl,** hard ones the more. Turned in small steps some time apart they crawl less.
 - **An orthographic camera has one map,** whatever the number of cascades, fitted to what it shows and not to the distance nor to how deep its view is, so a game seen from above is as sharp as its picture is small: seen 46 m high, a texel is some 5 cm.
@@ -2045,7 +2045,7 @@ That a fragment stage that writes a colour may run so, with no colour target, wa
   - **Its size changes in coarse steps alone,** of a seventh to a quarter, four to each doubling, so that edges stand still as the camera moves, and as things move, come and go. They move once where a step is taken: as a tower comes into the picture, or as the camera zooms, and to and fro where a thing that makes the picture deeper sways right at a step.
   - **A box tells no more of a thing than how far it reaches,** so what is deep along the view makes the map coarser: a tower, or land of high hills, which counts by the whole of their height. With 260 m of hills in the same picture, seen at 45°, a texel is some 22 cm. A game sets the near and far planes as close round what it shows as it can, and nothing past them counts. A sky of a shader that reads shadows counts too, unless it is past the far plane or on a layer that the sun does not light.
   - **A 2D game's sprites read no shadows,** so its camera has no map, though it shares its scene with a sun that asks.
-- **Land past the distance casts nothing,** a mountain on the horizon among it.
+- **Land past the distance shows no shadow,** neither its own nor another's, a mountain on the horizon among it. Toward the sun it still darkens what is nearer, unless `caster_distance` cuts it off.
 
 **Maps, and which spot lights get one,** decided in [shadows: where the maps are kept, which lights cast, and what is done when more ask than fit](https://github.com/dvoyni/cog/issues/2482):
 

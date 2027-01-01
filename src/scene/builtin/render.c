@@ -2085,12 +2085,12 @@ static void leave_out_shadowless(scene_render *r, const cog_scene_detail *detail
     }
 }
 
-// How far toward what view, which looks down its -Z, looks away from the nearest of what casts among r's seen nodes
-// reaches: -INFINITY where nothing casts.
-static float find_nearest_caster(const scene_render *r, const cog_mat4 *view, cog_arena *arena, const char *call) {
+// How far before v, toward what it looks away from, the nearest of what casts among r's seen nodes reaches: -INFINITY
+// where nothing casts. Of each box no more counts than what stands before an orthographic view's square picture, since
+// land reaches kilometres past it. Of a perspective view it tells only whether anything casts.
+static float find_nearest_caster(const scene_render *r, const view *v, cog_arena *arena, const char *call) {
     bool *casting = COG_ARENA_ALLOC_ARRAY(arena, bool, r->look_count);
     for (uint32_t i = 0; i < r->look_count; i++) casting[i] = is_casting(&r->looks[i], call);
-    const float x = view->m[2], y = view->m[6], z = view->m[10];
     float nearest = -INFINITY;
     for (uint32_t i = 0; i < r->count; i++) {
         const seen_node *seen = &r->seen_nodes[i], *second = seen->share ? seen + r->count : seen;
@@ -2098,10 +2098,21 @@ static float find_nearest_caster(const scene_render *r, const cog_mat4 *view, co
             !(second->visibility >= UNMESHED && casting[second->look]))
             continue;
         const cog_box *box = &r->nodes[r->ordered[i]].bounds;
-        nearest = fmaxf(nearest, fmaxf(x * box->min.x, x * box->max.x) + fmaxf(y * box->min.y, y * box->max.y) +
-                                     fmaxf(z * box->min.z, z * box->max.z));
+        const float min[3] = {box->min.x, box->min.y, box->min.z}, max[3] = {box->max.x, box->max.y, box->max.z};
+        float reach = v->view.m[14], leave = INFINITY;
+        for (int axis = 0; axis < 3; axis++) {
+            const float *column = &v->view.m[axis * 4]; // the axis, as it lies in the view
+            const float toward = column[2], side = toward > 0 ? max[axis] : min[axis];
+            if (!toward) continue;
+            reach += toward * side;
+            // Where the picture, moved toward there, has all of it gone past that side of the box.
+            const float origin = -(column[0] * v->view.m[12] + column[1] * v->view.m[13] + column[2] * v->view.m[14]);
+            const float around = (fabsf(column[0]) + fabsf(column[1])) / v->projection.m[0];
+            leave = fminf(leave, (side - origin) / toward + around / fabsf(toward));
+        }
+        nearest = fmaxf(nearest, fminf(reach, leave));
     }
-    return nearest + view->m[14];
+    return nearest;
 }
 
 bool scene_shows_receiver(cog_scene scene, const cog_scene_pass *pass, const scene_light *light) {
@@ -2189,7 +2200,7 @@ bool scene_lay_out_casters(cog_scene scene, cog_scene_pass *pass, const scene_fr
     const size_t start = core_api->arena_mark(arena);
     layout *l = add_layout(r, &v, &frustum);
     leave_out_shadowless(r, &v.detail, smallest_size, call);
-    const float nearest = find_nearest_caster(r, &v.view, arena, call);
+    const float nearest = find_nearest_caster(r, &v, arena, call);
     const bool is_drawn = nearest > -INFINITY;
     if (is_drawn) {
         if (pass->projection.m[15]) { // orthographic
