@@ -2111,6 +2111,58 @@ bool scene_shows_receiver(cog_scene scene, const cog_scene_pass *pass, const sce
     return is_shown;
 }
 
+static cog_vec3 get_absolute(cog_vec3 v) {
+    return (cog_vec3){fabsf(v.x), fabsf(v.y), fabsf(v.z)};
+}
+
+// Narrows *from and *to, metres along middle, to where box may stand before the picture round it that reaches to side
+// and to up: false where it does not.
+static bool find_before_picture(cog_box box, cog_ray middle, cog_vec3 side, cog_vec3 up, float *from, float *to) {
+    const cog_vec3 half = cog_vec3_scale(cog_vec3_sub(box.max, box.min), .5f);
+    const cog_vec3 away = cog_vec3_sub(cog_vec3_add(box.min, half), middle.origin);
+    if (fabsf(cog_vec3_dot(away, side)) > cog_vec3_dot(side, side) + cog_vec3_dot(half, get_absolute(side)) ||
+        fabsf(cog_vec3_dot(away, up)) > cog_vec3_dot(up, up) + cog_vec3_dot(half, get_absolute(up)))
+        return false;
+    // No farther than the box itself reaches, which tells of a tower.
+    const float along = cog_vec3_dot(away, middle.direction),
+                reach = cog_vec3_dot(half, get_absolute(middle.direction));
+    *from = fmaxf(*from, along - reach);
+    *to = fminf(*to, along + reach);
+    // And where the picture moved along middle meets the box, as middle alone meets one larger by the picture, which
+    // tells of wide ground.
+    const cog_vec3 around = cog_vec3_add(get_absolute(side), get_absolute(up));
+    return scene_cross_box(middle, (cog_box){cog_vec3_sub(box.min, around), cog_vec3_add(box.max, around)}, from, to);
+}
+
+bool scene_find_receivers(cog_scene scene, const cog_scene_pass *pass, const scene_light *light, cog_ray middle,
+                          cog_vec3 side, cog_vec3 up, float *from, float *to) {
+    static const char call[] = "scene_find_receivers";
+    scene_render *r = scene_get_render(scene, call);
+    view v;
+    cog_rect viewport;
+    if (!r || !view_of(scene, pass, call, &v, &viewport)) return false;
+    prepare(scene, r, call);
+    cog_arena *arena = core_api->get_thread_arena();
+    const size_t start = core_api->arena_mark(arena);
+    const layout *l = layout_of(scene, r, &v, arena);
+    float nearest = INFINITY, farthest = -INFINITY;
+    for (uint32_t i = 0; i < l->batch_count; i++) {
+        const batch *b = &l->batches[i];
+        if (!is_receiving(&r->looks[b->look], call)) continue;
+        for (uint32_t j = b->first; j < b->first + b->count; j++) {
+            const prepared *p = &r->nodes[l->order[j] & scene_slot_mask];
+            float enter = *from, leave = *to;
+            if (!is_lit_by(p, light) || !find_before_picture(p->bounds, middle, side, up, &enter, &leave)) continue;
+            nearest = fminf(nearest, enter);
+            farthest = fmaxf(farthest, leave);
+        }
+    }
+    core_api->arena_reset_to(arena, start);
+    *from = nearest;
+    *to = farthest;
+    return nearest <= farthest;
+}
+
 bool scene_lay_out_casters(cog_scene scene, cog_scene_pass *pass, float reach, float smallest_size) {
     static const char call[] = "scene_lay_out_casters";
     scene_render *r = scene_get_render(scene, call);

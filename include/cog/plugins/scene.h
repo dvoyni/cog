@@ -479,9 +479,10 @@ typedef struct cog_shadow_edge {
 // leaves out has the default here, and not the game's. In code begin from scene_api->get_shadow_settings().camera.
 typedef struct cog_camera_shadows {
     uint32_t cascades;          // the parts the sun's shadow is split into by distance, 0 to 4, each with a map: 4 by
-                                // default, 0 = the sun casts none, and nothing else here of the sun's is looked at
+                                // default, 0 = the sun casts none, and nothing else here of the sun's is looked at. An
+                                // orthographic camera has one map for any number above 0
     float    distance;          // metres from the camera to where the sun's shadows end, cut by its far plane, 0 or
-                                // more: 500 by default, 0 = the sun casts none
+                                // more: 500 by default, 0 = the sun casts none. An orthographic camera's do not end
     float    cascade_split;     // where each cascade ends, as a share of where the next does, above 0 and below 1: a
                                 // third by default, so 18, 55, 166 and 500 m
     float    cascade_ends[3];   // the ends themselves, in metres and rising, in place of the share: of each cascade but

@@ -62,6 +62,13 @@ static cog_entity add_asking_light(cog_light_type type, bool is_shown) {
                        (const void *const[]){&transform, &light, &(cog_visibility){is_shown, 1}}, 3);
 }
 
+// Has no sun cast, so that what reads shadows reads the empty maps.
+static void leave_out_suns(void) {
+    cog_shadow_settings settings = scene_api->get_shadow_settings();
+    settings.camera.distance = 0;
+    scene_api->set_shadow_settings(&settings);
+}
+
 // ---- by which variant
 
 // shader's variant of these two flags alone, which a render has asked for.
@@ -155,6 +162,7 @@ TEST(a_scene_takes_to_shadowed_variants_once_a_light_asks_and_draws_what_it_drew
 static void failing(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     scene_inspect(true);
+    leave_out_suns();
     add_asking_light(COG_LIGHT_DIRECTIONAL, true);
     const cog_gfx_shader shader = make_shader(failing_wgsl);
     const cog_entity whole = square((cog_entity){}, 0, 0, make_material(shader)),
@@ -251,6 +259,7 @@ static void check_both_pipelines(void) {
 
 static void binding(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    leave_out_suns();
     square((cog_entity){}, -150, 0, make_material(gfx_api->shader_get(own_id)));
     square((cog_entity){}, 150, 0, (cog_material){});
     const cog_entity light = add_asking_light(COG_LIGHT_DIRECTIONAL, true);

@@ -281,6 +281,25 @@ static inline cog_box scene_box_transform(cog_box box, cog_mat4 m) {
     return (cog_box){{lo[0], lo[1], lo[2]}, {hi[0], hi[1], hi[2]}};
 }
 
+// Whether ray's line is in box anywhere from *enter to *leave along it, by the slab method, both of them narrowed to
+// there. A line in a slab's plane is inside it or not.
+static inline bool scene_cross_box(cog_ray ray, cog_box box, float *enter, float *leave) {
+    const float origin[3] = {ray.origin.x, ray.origin.y, ray.origin.z};
+    const float direction[3] = {ray.direction.x, ray.direction.y, ray.direction.z};
+    const float min[3] = {box.min.x, box.min.y, box.min.z}, max[3] = {box.max.x, box.max.y, box.max.z};
+    for (int axis = 0; axis < 3; axis++) {
+        if (direction[axis] == 0) {
+            if (origin[axis] < min[axis] || origin[axis] > max[axis]) return false;
+            continue;
+        }
+        float to_min = (min[axis] - origin[axis]) / direction[axis];
+        float to_max = (max[axis] - origin[axis]) / direction[axis];
+        *enter = fmaxf(*enter, fminf(to_min, to_max));
+        *leave = fminf(*leave, fmaxf(to_min, to_max));
+    }
+    return *enter <= *leave;
+}
+
 // Calls fn over ranges of count chunks, first to end, that cover them all, on several threads where they are many, and
 // waits for it: fn writes only what is its range's own.
 void scene_split_chunks(uint32_t count, void (*fn)(void *payload, uint32_t first, uint32_t end), void *payload);
@@ -675,6 +694,12 @@ bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass, float reach, floa
 // shader testing IS_SHADOWED. That view is laid out for it, as scene_draw of pass then finds it in the frame, so asking
 // before the maps are drawn works nothing out twice. For shadows alone, in the render, outside any pass.
 bool scene_shows_receiver(cog_scene scene, const cog_scene_pass *pass, const scene_light *light);
+
+// The same of an orthographic camera's view, and where along it they stand: narrows *from and *to, metres along middle,
+// to what holds the part before the picture of each one's box, and seldom to more. middle is the line through the middle
+// of the picture, and side and up go from there to its right edge and to its upper one.
+bool scene_find_receivers(cog_scene scene, const cog_scene_pass *pass, const scene_light *light, cog_ray middle,
+                          cog_vec3 side, cog_vec3 up, float *from, float *to);
 
 // Scene's embedded resources (api.md, Resources): "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite",
 // "cog:shaders/text", "cog:shaders/clear", "cog:shaders/debug", "cog:materials/default" and the meshes

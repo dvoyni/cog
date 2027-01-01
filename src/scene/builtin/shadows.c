@@ -1,8 +1,8 @@
 // Shadows, linked only where cog_shadows_register is called (api.md, scene; architecture.md, Scene, Shadows): which
 // light casts for a camera, its maps drawn, and what the camera's colour pass reads them by, group 2's bindings 4 to 7,
-// for each camera before its pass. The brightest sun that a perspective camera sees casts, by a map for each cascade, and
-// so do the spot lights that it sees (shadow_spots.c), each where the camera shows anything that it lights and that reads
-// shadows. Where none does the map bound is empty, and all is lit.
+// for each camera before its pass. The brightest sun that a camera sees casts, by a map for each cascade, and by one for
+// an orthographic camera, and so do the spot lights that it sees (shadow_spots.c), each where the camera shows anything
+// that it lights and that reads shadows. Where none does the map bound is empty, and all is lit.
 
 #include "gfx/api.h"
 #include "scene/builtin/scene.h"
@@ -17,6 +17,10 @@
 static const char shadows_wgsl[] = {
 #embed <scene/builtin/wgsl/shadows.wgsl>
     , 0};
+
+// Where the one map of an orthographic camera ends along its view: past any place, and a number that the fade before it
+// can be worked out from.
+constexpr float no_end = 1e30f;
 
 // What every game's cameras share. The main thread's.
 static struct {
@@ -66,39 +70,44 @@ typedef struct seen_camera {
     cog_entity entity;
     cog_size size; // of its target
     uint32_t layers;
-    scene_view_slice slice; // as far as a sun's shadows reach
+    scene_view_slice slice; // as far as a sun's shadows reach, or all of an orthographic view
     float scale; // of the camera's view: what a metre of the world is in it
     cog_mat4 view_projection;
 } seen_camera;
 
-// Reads entity's camera, which draws into a target of size, its suns' shadows reaching distance: false for an
-// orthographic one, for which no sun casts, and while its viewport has no size.
+// Reads entity's camera, which draws into a target of size, its suns' shadows reaching distance: false while its
+// viewport has no size.
 static bool read_camera(cog_scene scene, cog_entity entity, cog_size size, float distance, seen_camera *seen) {
     static const char call[] = "scene_draw_shadows";
     cog_world world;
     const cog_camera *camera = scene_camera_of(scene, entity, "camera", &world, call);
     cog_mat4 view, projection;
     cog_vec3 position;
-    if (!camera || camera->projection != COG_CAMERA_PERSPECTIVE ||
+    if (!camera ||
         !scene_camera_get_view(world, entity, camera, scene_camera_viewport(camera, size), &view, &projection,
                                &position))
         return false;
     const cog_vec2 planes = scene_camera_get_planes(camera);
-    const float wide = 1 / projection.m[0], high = 1 / projection.m[5];
-    // The planes are in the view's units, which a scaled camera's are no metres.
+    // The planes are in the view's units, which a scaled camera's are no metres. Its width is taken into the world.
     const float scale = cog_vec3_length((cog_vec3){view.m[2], view.m[6], view.m[10]});
+    const bool is_orthographic = camera->projection == COG_CAMERA_ORTHOGRAPHIC;
+    const float far = planes.y / scale, widened = is_orthographic ? 1 : scale;
+    const cog_mat4 placed = cog_mat4_invert(view);
+    const cog_vec3 side = cog_vec3_scale((cog_vec3){placed.m[0], placed.m[1], placed.m[2]}, widened / projection.m[0]);
+    const cog_vec3 up = cog_vec3_scale((cog_vec3){placed.m[4], placed.m[5], placed.m[6]}, widened / projection.m[5]);
     *seen = (seen_camera){
         .scene = scene,
         .entity = entity,
         .size = size,
         .layers = camera->layers ? camera->layers : 1,
-        .slice = {.position = position,
+        .slice = {.is_orthographic = is_orthographic,
+                  .position = position,
                   .direction = cog_vec3_normalize((cog_vec3){-view.m[2], -view.m[6], -view.m[10]}),
-                  .side = cog_vec3_scale((cog_vec3){view.m[0], view.m[4], view.m[8]}, wide / scale),
-                  .up = cog_vec3_scale((cog_vec3){view.m[1], view.m[5], view.m[9]}, high / scale),
+                  .side = side,
+                  .up = up,
                   .from = planes.x / scale,
-                  .to = fminf(distance, planes.y / scale),
-                  .spread = wide * wide + high * high},
+                  .to = is_orthographic ? far : fminf(distance, far),
+                  .spread = cog_vec3_dot(side, side) + cog_vec3_dot(up, up)},
         .scale = scale,
         .view_projection = cog_mat4_mul(projection, view),
     };
@@ -164,6 +173,21 @@ static bool draw_cascade(const seen_camera *camera, const scene_light *sun, cons
     return true;
 }
 
+// Finds the parts of what camera, whose picture pass draws, sees that sun has a map for by shown, and counts them: its
+// cascades, or an orthographic camera's one part, where all that may show a shadow stands. 0 where nothing may.
+static uint32_t find_cascades(const seen_camera *camera, const cog_scene_pass *pass, const scene_light *sun,
+                              const cog_camera_shadows *shown, scene_view_slice cascades[4]) {
+    if (!camera->slice.is_orthographic) {
+        const uint32_t count = scene_cut_cascades(&camera->slice, shown, cascades);
+        return count && scene_shows_receiver(camera->scene, pass, sun) ? count : 0;
+    }
+    scene_view_slice *seen = &cascades[0];
+    *seen = camera->slice;
+    return shown->cascades && shown->distance > 0 &&
+           scene_find_receivers(camera->scene, pass, sun, (cog_ray){seen->position, seen->direction}, seen->side,
+                                seen->up, &seen->from, &seen->to);
+}
+
 // Draws the maps of the sun that casts for the camera entity, whose picture pass draws and which shows the shadows shown,
 // and says in the buffer which light it is: the sun's maps, 0 where none casts a shadow.
 static cog_gfx_texture draw_sun(cog_scene scene, cog_entity entity, cog_size size, const cog_scene_pass *pass,
@@ -176,12 +200,13 @@ static cog_gfx_texture draw_sun(cog_scene scene, cog_entity entity, cog_size siz
         return (cog_gfx_texture){};
     const cog_shadow_settings *settings = &shadows.settings;
     scene_view_slice cascades[4];
-    const uint32_t count = scene_cut_cascades(&camera.slice, shown, cascades);
     const uint32_t place = find_place(lights, &camera, sun);
     gpu_shadows *values = &shadows.values;
-    if (!count || place >= sizeof values->lights / sizeof *values->lights) return (cog_gfx_texture){};
-    if (!scene_shows_receiver(scene, pass, &lights->lights[sun])) return (cog_gfx_texture){};
-    const cog_gfx_texture maps = scene_get_sun_maps(settings->sun_size, settings->depth_bits, shown->cascades);
+    if (place >= sizeof values->lights / sizeof *values->lights) return (cog_gfx_texture){};
+    const uint32_t count = find_cascades(&camera, pass, &lights->lights[sun], shown, cascades);
+    if (!count) return (cog_gfx_texture){};
+    const uint32_t layers = camera.slice.is_orthographic ? 1 : shown->cascades;
+    const cog_gfx_texture maps = scene_get_sun_maps(settings->sun_size, settings->depth_bits, layers);
     shadows.sun_scene = scene;
     bool is_drawn = false;
     for (uint32_t i = 0; i < count; i++)
@@ -189,7 +214,9 @@ static cog_gfx_texture draw_sun(cog_scene scene, cog_entity entity, cog_size siz
     if (!is_drawn) return (cog_gfx_texture){};
     // Its first map's place and 1 more, 1, and as strong as can be.
     values->lights[place] = 1 | 0xffffu << 16;
-    for (uint32_t i = 0; i < 4; i++) values->cascade_ends[i] = cascades[i < count ? i : count - 1].to * camera.scale;
+    for (uint32_t i = 0; i < 4; i++)
+        values->cascade_ends[i] =
+            camera.slice.is_orthographic ? no_end : cascades[i < count ? i : count - 1].to * camera.scale;
     values->cascade_count = count;
     values->cascade_blend = shown->cascade_blend;
     values->distance_fade = shown->distance_fade;
