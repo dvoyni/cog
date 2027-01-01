@@ -12,22 +12,23 @@
 
 #include <math.h>
 
-enum { SEGMENTS = 32, RINGS = 24, VERTEX_COUNT = (SEGMENTS + 1) * (RINGS + 1) };
+// The last vertex is in no triangle, and so in no simpler level, whichever of the others those keep.
+enum { SEGMENTS = 32, RINGS = 24, BALL_COUNT = (SEGMENTS + 1) * (RINGS + 1), VERTEX_COUNT = BALL_COUNT + 1 };
 
 static struct ball {
     cog_vec3 positions[VERTEX_COUNT], fatter[VERTEX_COUNT], mole[VERTEX_COUNT];
     uint32_t indices[RINGS * SEGMENTS * 6];
 } ball;
 
-// A ball of radius 1, with a target that makes it twice as large and one that moves a single vertex.
+// A ball of radius 1, with a target that makes it twice as large and one that moves the last vertex alone.
 static void make_ball(void) {
     constexpr float pi = 3.14159265f;
-    for (uint32_t i = 0; i < VERTEX_COUNT; i++) {
+    for (uint32_t i = 0; i < BALL_COUNT; i++) {
         const float turn = (float)(i % (SEGMENTS + 1) % SEGMENTS) * (2 * pi / SEGMENTS);
         const float down = (float)(i / (SEGMENTS + 1)) * (pi / RINGS);
         ball.positions[i] = ball.fatter[i] = (cog_vec3){sinf(down) * cosf(turn), cosf(down), sinf(down) * sinf(turn)};
     }
-    ball.mole[7 * (SEGMENTS + 1) + 5].x = 0.1f;
+    ball.mole[BALL_COUNT].x = 0.1f;
     for (uint32_t i = 0; i < RINGS * SEGMENTS; i++) {
         const uint32_t a = i / SEGMENTS * (SEGMENTS + 1) + i % SEGMENTS, b = a + SEGMENTS + 1;
         const uint32_t square[6] = {a, a + 1, b + 1, a, b + 1, b};
