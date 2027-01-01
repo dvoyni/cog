@@ -1,6 +1,5 @@
-// What only cog's private headers tell (bench.h): which entities a view drew twice, by scene's inspection;
-// lit's own source, to add a pass of depth to; and the levels that cog makes of a mesh, before they come to share
-// a pair of buffers.
+// What only cog's private headers tell (bench.h): which entities a view drew twice, by scene's inspection; and the
+// levels that cog makes of a mesh, before they come to share a pair of buffers.
 
 #include "bench.h"
 
@@ -9,18 +8,6 @@
 
 #include <stdlib.h>
 #include <string.h>
-
-// A shadow's pass for what lit draws, which places a vertex as lit does, and has a fragment stage only where it fades.
-static const char shader_text[] = {
-#embed "scene/builtin/wgsl/lit.wgsl"
-    ,
-    '\n',
-#embed "depth.wgsl"
-    , 0};
-
-cog_gfx_shader create_shader(void) {
-    return gfx_api->shader_create(core_api->new_resource_id(), shader_text, NULL, 0);
-}
 
 drawn_counts count_drawn(void) {
     scene_inspect(true);

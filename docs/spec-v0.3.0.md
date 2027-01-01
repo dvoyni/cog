@@ -814,7 +814,7 @@ For shadows, each with the ticket that builds it. What the decisions left open, 
 | **Which variant is drawn:** the shadowed one where it is ready. Else the plain one where it was asked for before, drawn or not ready yet; where it never was, only the shadowed one is asked for, and the plain one once that has failed, which is logged once for the material. A thing that fades wants both flags, and falls back to its shadowed variant without the fade before the plain ones | [scene: a shadowed variant of each shader, and shadows linked apart](https://github.com/dvoyni/cog/issues/2497) |
 | **The scene remembers that a light asked:** `scene_api->update` notes the first `cog_light` with `cast_shadows` it meets, its entity hidden or not, and its intensity whatever it is. Until then `draw_shadows` leaves the pass as it is. `cog_light` reads an intensity of 0 as 1, so a lamp to be lit later is placed at load on a hidden entity, which is off, and not with an intensity of 0 | [scene: a shadowed variant of each shader, and shadows linked apart](https://github.com/dvoyni/cog/issues/2497) |
 | **A pass has its faces and its bias by three fields of `cog_scene_pass`,** `shows_both_faces`, `depth_bias` and `depth_bias_slope`, the two named and counted as `cog_gfx_pipeline_desc`'s are. They are part of what a material's pipeline is found by. Any pass of a game's own may set them, and 0 in all three is what a pass does today | [scene: the pass `depth`, in lit, in unlit and in a shader of the game's own](https://github.com/dvoyni/cog/issues/2496) |
-| **Where `depth` runs a shader's `fs_color`, it runs its `vs_color` too,** whether it has a `vs_depth` or not, since the two stages have to agree on what passes between them | [scene: the pass `depth`, in lit, in unlit and in a shader of the game's own](https://github.com/dvoyni/cog/issues/2496) |
+| **Where `depth` runs a shader's `fs_color`, it runs its `vs_color` too,** whether it has a `vs_depth` or not, since the two stages have to agree on what passes between them. What they write to no target is dropped, and so the pass takes no colour attachment: one that has any is refused | [scene: the pass `depth`, in lit, in unlit and in a shader of the game's own](https://github.com/dvoyni/cog/issues/2496) |
 | **What `depth` leaves out it leaves out for everyone:** blended materials, those with `no_depth_write`, sprites and texts are not drawn in a pass of that name, a game's own pass among them. `cog_no_shadow`, `smallest_size` and the swept slice are not the pass's: the shadows' code gives them to scene's drawing by a private call, so a game that draws `depth` for a camera has everything solid in it | [scene: the pass `depth`, in lit, in unlit and in a shader of the game's own](https://github.com/dvoyni/cog/issues/2496), [scene: `cog_no_shadow`, a thing that casts none](https://github.com/dvoyni/cog/issues/2500), [scene: each cascade draws only what can darken its slice](https://github.com/dvoyni/cog/issues/2502) |
 | **A plugin culls by planes it is given.** `cog_scene_draw_data` gains `planes` and `plane_count`, those a view is culled by: six for any view but a cascade's, whose swept slice has more, 16 at most. Terrain takes its patches through them in place of the six it works out from the matrices. Scene tests 8 planes at once today, and takes two such groups where there are more | [scene: each cascade draws only what can darken its slice](https://github.com/dvoyni/cog/issues/2502) |
 | **A map's near plane is found before the hook:** things are culled with no near plane, the nearest of what stays gives it, and only then is `cog.scene.draw` triggered, so the `projection` a subscriber reads is the one drawn with | [scene: each cascade draws only what can darken its slice](https://github.com/dvoyni/cog/issues/2502) |
@@ -2986,7 +2986,8 @@ COG_STATIC_ASSERT(sizeof(cog_shadow_edge) == 8 && sizeof(cog_camera_shadows) == 
     bool  is_shadowed;        // materials draw by the variants that read shadows, IS_SHADOWED, from bindings 4 to 7.
                               // scene_api->draw_shadows sets it as it fills them; a game does not
     bool  shows_both_faces;   // both faces of everything are drawn, whatever a material's cull says
-    float depth_bias;         // cog_gfx_pipeline_desc's two, for everything drawn: 0 = none
+    float depth_bias;         // cog_gfx_pipeline_desc's two, for everything drawn: 0 = none. Finite, and not
+                              // to be changed at every frame, since each material keeps a pipeline for each
     float depth_bias_slope;
 ```
 
@@ -2997,7 +2998,8 @@ and `bindings` says `group 2, array index = @binding: 0 to 3 are the pipeline's 
                             // "depth" is for what is solid: blended materials, those with no_depth_write, sprites and
                             // texts are left out of it, and no shader is skipped: one without vs_depth draws by its
                             // vs_color, and one without fs_depth, where its material has an alpha_cutoff or the thing
-                            // fades, by its vs_color and fs_color, for what they discard, with no colour written
+                            // fades, by its vs_color and fs_color, for what they discard. It takes no colour
+                            // attachment, and as any pass it gives the group 2 that the shaders it draws by declare
 ```
 
 **What a view tells its subscribers,** at the end of `cog_scene_draw_data`:

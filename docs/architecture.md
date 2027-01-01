@@ -1613,7 +1613,7 @@ Materials:
   - **Storage buffers are set from code alone,** and so are matrices.
   - **Its loader is registered by a call of its own,** `cog_material_loader_register()`, which `cog_plugin_register_builtins_3d` makes and `cog_plugin_register_builtins` does not, so a 2D game carries none of it.
 - Passes are names. A pass named `color` uses the entry points `vs_color` and `fs_color`; a pass whose fragment entry point is missing draws depth only, as an outline's may. A material without the pass's vertex entry point is skipped in that pass. Pipelines can invent their own passes, such as `outline`.
-- **One pass, `depth`, skips no shader,** since it is for all that is solid: shadows are drawn by it, and a pipeline of the game's own may draw it for a camera. A shader without `vs_depth` draws by its `vs_color`, and one without `fs_depth`, where something is to be cut out, by its `fs_color`. Blended materials, those with `no_depth_write`, sprites and texts are left out of it (see Shadows, below).
+- **One pass, `depth`, skips no shader,** since it is for all that is solid: shadows are drawn by it, and a pipeline of the game's own may draw it for a camera. A shader without `vs_depth` draws by its `vs_color`, and one without `fs_depth`, where something is to be cut out, by its `fs_color`. Blended materials, those with `no_depth_write`, sprites and texts are left out of it (see Shadows, below). It has a depth target alone: one given a colour target is refused, with the last error, since what stands in for an `fs_depth` would write its colour there. A game's shader that declares group 2 needs it in this pass as in any other, or what it draws is missing from it, with the last error.
 
 Instancing:
 

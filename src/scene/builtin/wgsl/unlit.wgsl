@@ -8,6 +8,8 @@
 // is below the alpha whose bits ALPHA_CUTOFF_BITS holds. Under FACE_CAMERA, a material's feature, a card, a flat mesh
 // with normals, read at 1 under HAS_NORMAL for that alone, turns to the camera by cog:wgsl/face_camera. Under IS_FADING,
 // the variant for the two levels of what fades from one into the other, it drops the other's pixels by cog:wgsl/fade.
+// In the depth pass it places its vertices as in the color one, and has a fragment stage only where a cutoff or a fade
+// drops something.
 // Group 1 is declared the same in every variant, so they share its layout and a material's bindings.
 
 #include cog:wgsl/face_camera
@@ -74,9 +76,11 @@ fn place_vertex(in: Vertex, instance: u32, vertex: u32) -> vec4f {
     return world * vec4f(shape.position, 1.0);
 }
 
-@vertex fn vs_color(in: Vertex) -> Fragment {
+// What both passes' vertex entry points give for in, and both's fragment ones make of it: the depth pass takes all that
+// the color one does, since what is cut out takes the whole colour. instance and vertex are as place_vertex's.
+fn make_fragment(in: Vertex, instance: u32, vertex: u32) -> Fragment {
     var out: Fragment;
-    out.position = scene.projection * scene.view * place_vertex(in, in.instance, in.vertex);
+    out.position = scene.projection * scene.view * place_vertex(in, instance, vertex);
     out.uv = vec2f(0.0);
     out.color = vec4f(1.0);
 //#if HAS_UV & HAS_BASE_COLOR_TEXTURE
@@ -85,14 +89,14 @@ fn place_vertex(in: Vertex, instance: u32, vertex: u32) -> vec4f {
 //#if HAS_COLOR
     out.color = in.color;
 //#endif
-    out.color *= cog_tint_get(in.instance);
+    out.color *= cog_tint_get(instance);
 //#if IS_FADING
-    out.instance = in.instance;
+    out.instance = instance;
 //#endif
     return out;
 }
 
-@fragment fn fs_color(in: Fragment) -> @location(0) vec4f {
+fn get_color(in: Fragment) -> vec4f {
     var color = material.base_color * in.color;
 //#if HAS_BASE_COLOR_TEXTURE & HAS_UV
     color *= textureSample(base_color_texture, material_sampler, in.uv);
@@ -105,3 +109,21 @@ fn place_vertex(in: Vertex, instance: u32, vertex: u32) -> vec4f {
 //#endif
     return color;
 }
+
+@vertex fn vs_color(in: Vertex) -> Fragment {
+    return make_fragment(in, in.instance, in.vertex);
+}
+
+@fragment fn fs_color(in: Fragment) -> @location(0) vec4f {
+    return get_color(in);
+}
+
+@vertex fn vs_depth(in: Vertex) -> Fragment {
+    return make_fragment(in, in.instance, in.vertex);
+}
+
+//#if HAS_ALPHA_CUTOFF | IS_FADING
+@fragment fn fs_depth(in: Fragment) {
+    _ = get_color(in);
+}
+//#endif

@@ -185,15 +185,16 @@ static void make_depth(void) {
 }
 
 // Gives the first of each row its weight once the scene is updated, having taken it away before. Then a pass of depth
-// alone, and the color pass over it.
+// alone, a little deeper, and the color pass over it.
 static void render_after_depth(void *, cog_gfx_texture target) {
     for (int row = 0; row < 2; row++) set(rows[row][0], "Right", 0);
     scene_api->update(scene);
     for (int row = 0; row < 2; row++) set(rows[row][0], "Right", 2);
-    cog_scene_pass pass = {.name = "depth", .camera = scene_camera,
+    cog_scene_pass pass = {.name = "depth", .camera = scene_camera, .depth_bias = 16,
                            .targets.depth = {.texture = depth, .clear = {1}}};
     scene_api->draw(scene, &pass);
     pass.name = "color";
+    pass.depth_bias = 0;
     pass.targets = (cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}},
                                   .depth = {.texture = depth, .keep = true}};
     scene_api->draw(scene, &pass);
@@ -210,9 +211,9 @@ static void check_pixels(void) {
     scene_api->material_set_var(red, "base_color", (const float[]){1, 0, 0, 1}, 4);
     const cog_material shadowed =
         scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shadow});
-    const cog_material white =
-        scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = unlit});
-    // A white floor behind them, which shows but where the pass of depth drew.
+    const cog_material white = scene_api->material_create(
+        core_api->new_resource_id(), &(cog_material_desc){.shader = unlit, .no_depth_write = true});
+    // A white floor behind them, which shows but where the pass of depth drew, without it.
     put_shape((cog_transform){{0, 0, -5}, unturned, {target_width, target_height, 1}},
               scene_api->mesh_get("cog:meshes/quad"), white);
     cog_mesh mesh = make_square();
@@ -239,8 +240,8 @@ static void check_pixels(void) {
     PROBE(ROW(30, RED), ROW(-60, BLACK));
     const scene_inspected_pass *passes = passes_drawn(2);
     CHECK(passes);
-    // Moved or not, the three are one draw; the floor is the other.
-    CHECK_EQ_UINT(1, passes[0].draw_count);
+    // Moved or not, the three are one draw, in each pass; the floor is the other.
+    CHECK_EQ_UINT(2, passes[0].draw_count);
     CHECK_EQ_UINT(2, passes[1].draw_count);
 
     // What the game made without an id is the game's to make again; the dispatch comes back by itself.
