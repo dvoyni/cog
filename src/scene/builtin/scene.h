@@ -677,6 +677,10 @@ bool scene_layout_has_attribute(const cog_mesh_layout *layout, uint32_t location
 // thread's: it stays valid until the frame ends.
 const scene_mesh *scene_mesh_ready(cog_mesh mesh, const char *call);
 
+// Whether mesh went with the device, and no create has put another in its place: false for 0 and a stale handle,
+// silently. The main thread's.
+bool scene_mesh_is_lost(cog_mesh mesh);
+
 // What a mesh placed in buffers it does not own draws: 32-bit indices of indices from first_index, over vertices.
 typedef struct scene_mesh_part {
     cog_gfx_buffer vertices, indices;
@@ -976,6 +980,10 @@ static inline uint32_t scene_flipbook_frame_at(const scene_flipbook_frame *frame
 const scene_flipbook_frame *scene_flipbook_of(const cog_animation_state *playing, uint32_t *count,
                                               const char *call);
 
+// Has fn called with the address of object, a pointer to what a resource holds, on the main thread: at once inside the
+// render callback, else at step 2 of the next frame, as gfx makes what is created there and elsewhere.
+COG_THREADSAFE void scene_run_on_main(void (*fn)(void *data), void *object);
+
 // Entities waiting for what they show to be ready, each listed once (scene.c): the sprites' and the texts'.
 typedef struct scene_waiting {
     cog_entity *entities;
@@ -1112,6 +1120,7 @@ constexpr uint32_t scene_sprite_design_size = 1u << 31;
 typedef struct scene_mesh_lods {
     uint32_t count;
     cog_mesh_lod items[COG_MESH_MAX_LODS]; // the full mesh first
+    void (*let_go)(void *data); // queued by its destroy, of the list's address: frees it, with the meshes it owns
 } scene_mesh_lods;
 
 // lods' levels, all read at once, valid until the frame ends: NULL for 0 and one not READY, silently, and for a stale

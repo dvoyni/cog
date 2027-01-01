@@ -2748,7 +2748,8 @@ typedef struct scene_shared_mesh {
 // mesh_create refuses; the extras are then let go of.
 COG_THREADSAFE bool scene_mesh_create_shared(cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, const scene_shared_mesh *parts, uint32_t count, cog_mesh *meshes);
 
-// scene_api->mesh_lods_create's, but that the list owns its meshes: they are destroyed with it, and it is lost with them.
+// scene_api->mesh_lods_create's, but that the list owns its meshes, none of them an id's: they are destroyed with it,
+// and it is lost with them. They are its own from the call on, so a list refused destroys them too.
 COG_THREADSAFE cog_mesh_lods scene_mesh_lods_create_owning(cog_resource res, const cog_mesh_lod *lods, uint32_t count);
 ```
 

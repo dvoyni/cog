@@ -6,6 +6,10 @@
 // A list is freed on the main thread, at step 2 of the frame after its destroy, so a render reading it keeps it until
 // the frame ends.
 //
+// A list may own its meshes, for src/gltf/ (scene/shared_mesh.h): it destroys them as it is freed, and is listed for a
+// device loss as they are, so that a create into its handle puts a new one in its place. A game that makes none carries
+// none of that, which a list reaches through its let_go alone.
+//
 // A CHANGED query hands out the chunks whose cog_mesh_lods or cog_mesh was stamped since the last update, so a mesh the
 // game sets beside a list is replaced at the next one. A list made or destroyed changes what every entity
 // holding it has, and stamps none, so the update after looks at every entity with a list. One whose list is not READY
@@ -15,8 +19,10 @@
 // that it warns of the game's alone. With the component removed the mesh stays as the entity's own: a game that goes
 // back to one mesh may set that very one as it removes the list, which no update could tell from scene's.
 
+#include "gfx/api.h"
 #include "platform/api.h"
 #include "scene/builtin/scene.h"
+#include "scene/shared_mesh.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -32,8 +38,9 @@ static void free_queued(void *data) {
 }
 
 static void destroy(void *object) {
+    const scene_mesh_lods *list = object;
     __atomic_add_fetch(&list_changes, 1, __ATOMIC_ACQ_REL);
-    platform_api->loop_queue(free_queued, &object, sizeof object);
+    platform_api->loop_queue(list->let_go, &object, sizeof object);
 }
 
 static const cog_resource_type mesh_lods_type = {.name = "mesh_lods", .destroy = destroy};
@@ -61,14 +68,82 @@ static bool is_list_valid(const cog_mesh_lod *lods, uint32_t count, const char *
     return true;
 }
 
-cog_mesh_lods scene_mesh_lods_create(cog_resource res, const cog_mesh_lod *lods, uint32_t count) {
-    static const char call[] = "scene_api->mesh_lods_create";
-    if (!res.id || !is_list_valid(lods, count, call)) return (cog_mesh_lods){};
-    scene_mesh_lods *list = core_api->alloc_zero(sizeof *list);
+// Puts list, all zeros, into res, made of lods, which make one, and let go of by let_go.
+static cog_mesh_lods put_list(cog_resource res, scene_mesh_lods *list, const cog_mesh_lod *lods, uint32_t count,
+                              void (*let_go)(void *data), const char *call) {
+    list->let_go = let_go;
     list->count = count;
     memcpy(list->items, lods, count * sizeof *lods);
     cog_mesh_lods made = {core_api->resource_put(res, &mesh_lods_type, list, COG_RESOURCE_READY, call)};
     __atomic_add_fetch(&list_changes, 1, __ATOMIC_ACQ_REL);
+    return made;
+}
+
+cog_mesh_lods scene_mesh_lods_create(cog_resource res, const cog_mesh_lod *lods, uint32_t count) {
+    static const char call[] = "scene_api->mesh_lods_create";
+    if (!res.id || !is_list_valid(lods, count, call)) return (cog_mesh_lods){};
+    return put_list(res, core_api->alloc_zero(sizeof(scene_mesh_lods)), lods, count, free_queued, call);
+}
+
+// ---- lists that own their meshes
+
+typedef struct owning_list {
+    scene_mesh_lods list; // first, as the resource's object
+    uint32_t holds;       // its resource's, and its listing's until that has run: the main thread's once it is put
+    cog_gfx_made made;
+} owning_list;
+
+static void destroy_meshes(const cog_mesh_lod *lods, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) scene_mesh_destroy(lods[i].mesh);
+}
+
+static void let_go_of_hold(owning_list *owner) {
+    if (--owner->holds) return;
+    gfx_api->made_remove(&owner->made);
+    core_api->free(owner);
+}
+
+static void let_go_owning_queued(void *data) {
+    owning_list *owner = *(owning_list **)data;
+    destroy_meshes(owner->list.items, owner->list.count);
+    let_go_of_hold(owner);
+}
+
+// A device loss's release of a list whose meshes went with the device.
+static bool lose(void *) {
+    __atomic_add_fetch(&list_changes, 1, __ATOMIC_ACQ_REL);
+    return true;
+}
+
+// Lists for a device loss a list that owns its meshes, or loses it at once where a loss took them first. The main
+// thread's.
+static void list_queued(void *data) {
+    owning_list *owner = *(owning_list **)data;
+    const uint64_t handle = owner->made.handle;
+    bool is_lost = false;
+    for (uint32_t i = 0; i < owner->list.count; i++)
+        is_lost = is_lost || scene_mesh_is_lost(owner->list.items[i].mesh);
+    if (is_lost) {
+        lose(owner);
+        core_api->resource_lost(handle, owner);
+    } else {
+        gfx_api->made_add(&owner->made, handle, owner, lose);
+    }
+    let_go_of_hold(owner);
+}
+
+cog_mesh_lods scene_mesh_lods_create_owning(cog_resource res, const cog_mesh_lod *lods, uint32_t count) {
+    static const char call[] = "scene_mesh_lods_create_owning";
+    if (!res.id || !is_list_valid(lods, count, call)) {
+        if (lods) destroy_meshes(lods, count);
+        return (cog_mesh_lods){};
+    }
+    owning_list *owner = core_api->alloc_zero(sizeof *owner);
+    owner->holds = 2;
+    owner->made.handle = res.id;
+    cog_mesh_lods made = put_list(res, &owner->list, lods, count, let_go_owning_queued, call);
+    // At once inside the render callback, as its meshes are.
+    scene_run_on_main(list_queued, owner);
     return made;
 }
 
