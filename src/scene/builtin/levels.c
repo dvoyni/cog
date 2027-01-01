@@ -41,7 +41,8 @@ static float detail_fade = 0.2f;
 
 void scene_set_detail_fade(float part) {
     if (!isfinite(part) || part < 0 || part >= 1) {
-        core_api->fail_at_call("scene_api->set_detail_fade", "part is %g, not a number from 0 to below 1", (double)part);
+        core_api->fail_at_call("scene_api->set_detail_fade", "part is %g, not a finite number of 0 or more and below 1",
+                               (double)part);
         return;
     }
     __atomic_store(&detail_fade, &part, __ATOMIC_RELAXED);

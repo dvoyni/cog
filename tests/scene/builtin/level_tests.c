@@ -406,7 +406,8 @@ static void fading_between(void) {
 
     const float refused[] = {-.1f, 1, NAN};
     for (int i = 0; i < 3; i++) scene_api->set_detail_fade(refused[i]);
-    CHECK_EQ_STR("scene_api->set_detail_fade: part is nan, not a number from 0 to below 1", core_api->get_last_error());
+    CHECK_EQ_STR("scene_api->set_detail_fade: part is nan, not a finite number of 0 or more and below 1",
+                 core_api->get_last_error());
     scene_api->set_detail_fade(.1f);
     CHECK(platform_api->test_step());
     check_fading(0, entities[4], two, none);
