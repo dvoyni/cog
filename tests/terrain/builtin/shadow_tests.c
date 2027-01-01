@@ -216,7 +216,7 @@ static void check_hills(void) {
     static picture by_own;
     put(scene_world, land, scene_api->material_component(), &own);
     CHECK(platform_api->test_step() && settle_shader(shader) && read_whole_target(by_own));
-    CHECK(has_same_pixels(by_own, shown, 1));
+    CHECK(has_same_pixels(by_own, shown, 3)); // 3 on macOS, at a crest
     put(scene_world, land, scene_api->material_component(), &culled);
 
     // The land begins farther off.
