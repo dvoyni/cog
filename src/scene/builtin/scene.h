@@ -1198,8 +1198,44 @@ typedef struct scene_levels {
 // that has one.
 float scene_find_level_pixels(float given, float pixels_before, uint32_t triangles_before);
 
-// What scene_set_smallest_size gave, 1 before.
+// What scene_set_smallest_size gave, and before.
 float scene_get_smallest_size(void);
+
+constexpr float scene_default_smallest_size = 1;
+
+// The level each entity was drawn by in a camera's picture in one frame, kept for the next, in which one that switches
+// at once keeps its own by a margin.
+typedef struct scene_kept_levels {
+    struct scene_kept_levels *next;
+    cog_entity camera;
+    uint64_t frame;
+    float pixels;               // the most that a metre covered in a picture of the camera's
+    uint32_t index_count;       // of levels
+    uint32_t newest_generation; // of the entities that switch at once
+    uint8_t levels[];           // by entity index: its level plus 1, 0 for one not in view, too small or never kept
+} scene_kept_levels;
+
+// Where a picture of camera's in frame, in which a metre covers pixels, keeps its levels, all 0, in *first's list, which
+// holds those of frame and of the one before alone: room for index_count entity indices, none of a generation after
+// newest_generation. NULL where a larger picture of the camera's has kept its own, which stand whichever is drawn first.
+// In *last those of the camera's in the frame before, left as it is where there are none.
+uint8_t *scene_keep_levels(scene_kept_levels **first, cog_entity camera, uint64_t frame, float pixels,
+                           uint32_t index_count, uint32_t newest_generation, const scene_kept_levels **last);
+
+// Frees all in *first's list but those of frame, 0 for all.
+void scene_free_kept_levels(scene_kept_levels **first, uint64_t frame);
+
+// What kept has for entity, as its levels. An entity made since is of a later generation than all in it, so it is not
+// taken for the destroyed one whose index it has.
+static inline uint32_t scene_get_kept_level(const scene_kept_levels *kept, cog_entity entity) {
+    return entity.index < kept->index_count && entity.generation <= kept->newest_generation
+               ? kept->levels[entity.index]
+               : 0;
+}
+
+// What an entity's distance squared counts as where it goes simpler, or too small, from the level it was drawn by: it
+// does so a tenth below the size at which it comes back.
+constexpr float scene_margin_squared = 0.9f * 0.9f;
 
 // What divides the square of detail's pixels at the point of box nearest to the view, as cog_scene_detail_get_pixels has
 // it: the distance there, squared, or 1 where the view is orthographic. Every view asks for every entity, so sizes are
@@ -1210,16 +1246,17 @@ static inline float scene_get_distance_squared(const cog_scene_detail *detail, c
     return far > 1e-12f ? far : 1e-12f;
 }
 
-// The look of the level that an entity is drawn by in a view: the last whose size it stands under, or else the first. Its
-// size in pixels, squared, is pixels_squared over distance_squared, scene_get_distance_squared's. Nothing branches by
-// what it finds.
-static inline uint32_t scene_choose_level(const scene_levels *levels, float pixels_squared, float distance_squared) {
-    uint32_t look = levels->items[0].look;
+// The level that an entity is drawn by in a view: the last whose size it stands under, or else the first. Its size in
+// pixels, squared, is pixels_squared over distance_squared, scene_get_distance_squared's, or over simpler_squared for
+// those after the one it had, kept_level, as scene_get_kept_level has it. Nothing branches by what it finds.
+static inline uint32_t scene_choose_level(const scene_levels *levels, float pixels_squared, float distance_squared,
+                                          float simpler_squared, uint32_t kept_level) {
+    uint32_t chosen = 0;
     for (uint32_t i = 1; i < levels->count; i++) {
-        const scene_level *level = &levels->items[i];
-        look = pixels_squared < level->pixels_squared * distance_squared ? level->look : look;
+        const float squared = i < kept_level ? distance_squared : simpler_squared;
+        chosen = pixels_squared < levels->items[i].pixels_squared * squared ? i : chosen;
     }
-    return look;
+    return chosen;
 }
 
 // Runs of slots in buffers of many owners' rows (runs.c): the free ones, sorted by start, none touching another, and
