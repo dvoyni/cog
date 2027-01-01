@@ -19,6 +19,8 @@ typedef struct cog_scene { uint64_t id; } cog_scene;
 typedef struct cog_mesh     { uint64_t id; } cog_mesh;       // a resource
 typedef struct cog_material { uint64_t id; } cog_material;   // a resource
 typedef struct cog_animation { uint64_t id; } cog_animation;  // a resource
+typedef struct cog_mesh_lods { uint64_t id; } cog_mesh_lods;  // a resource, a thing's levels, its full mesh first
+typedef struct cog_material_lods { uint64_t id; } cog_material_lods;  // a resource, their materials
 
 // scene's tree of a world's nodes, which scene_api->get_tree gives and scene_api->tree_settle brings up to date: scene's
 // own, read through the cog_node links and the roots.
@@ -44,6 +46,17 @@ typedef struct cog_mesh_extra {
                         // reload then brings the mesh, and its data, anew; or the game quits. NULL = nothing to let go of
 } cog_mesh_extra;
 
+// One level of detail: a mesh, and how large a thing with the list stands in a view where that mesh takes over.
+typedef struct cog_mesh_lod {
+    cog_mesh mesh;     // 0 = nothing is drawn at this level; not for the first
+    float    pixels;   // it is drawn under this size, in pixels (cog_scene_detail): the diagonal of the first mesh's own
+                       // box, times the entity's largest scale in the world, at the nearest point of the entity's box. 0 =
+                       // where the triangles of the level before would cover less than about 8 pixels each. Not read of
+                       // the first
+} cog_mesh_lod;
+
+#define COG_MESH_MAX_LODS 8   // in a list, the full mesh among them
+
 // A value of a shader's, by its name there, as scene_api->material_set_var takes it.
 typedef struct cog_material_var {
     const char  *name;
@@ -61,7 +74,8 @@ typedef struct cog_material_sampler { const char *name; cog_gfx_sampler sampler;
 // They read vertex attributes at these locations, any float, unorm or snorm format, and adapt to the ones a mesh has:
 //   0 position, 1 normal, 2 UV, 3 tangent, 4 color, 5 joints, 6 weights.
 // Joints, 4 a vertex, are UINT8X4 or UINT16X4, and their weights any of those formats of 4 components: unlit and lit
-// bend a mesh that has both, by the matrices a subscriber of COG_SCENE_DRAW_HOOK gives its entity.
+// bend a mesh that has both, by the matrices a subscriber of COG_SCENE_DRAW_HOOK gives its entity. Under the feature
+// FACE_CAMERA both turn a card, a flat mesh with normals, to the camera, about the world's upright axis alone.
 // Any shader, cog's or a game's, is compiled once for each set of the flags it tests that what it draws has: a variant.
 // A flag counts where an #if tests it, or a #const gives it a default, in the shader or in what it includes, so a
 // shader that tests none is compiled once. From the mesh: HAS_NORMAL, HAS_UV, HAS_TANGENT, HAS_COLOR, HAS_JOINTS and
@@ -150,6 +164,12 @@ typedef struct cog_material_desc {
 //   from the previous animation to the current one by, and cog_clip(instance, position), which discards a fragment
 //   whose position in the entity's local space lies outside its cog_clip, called in the fragment stage after anything
 //   taking derivatives. The built-in sprite and text shaders clip, and cog:wgsl/sprite's cog_sprite_sample does.
+//   #include cog:wgsl/face_camera gives cog_face_camera(world, normal), which turns an entity's world transform so that
+//   its card faces the camera, as lit and unlit do under FACE_CAMERA.
+//   #include cog:wgsl/fade gives cog_fade(instance, position), by which a shader fades from a level of detail into the
+//   next, as lit and unlit do: it discards a fragment, whose @builtin(position) is position, that is the other level's,
+//   called in the fragment stage after anything taking derivatives, under the flag IS_FADING, which scene sets for what
+//   fades.
 
 // Cameras: entities carrying cog_camera. The camera entity's world transform places it; it looks down its -Z axis, +Y up.
 // A zero-filled cog_camera is a perspective camera that clears to black. Aspect comes from the viewport's pixel size.
@@ -235,6 +255,12 @@ typedef struct cog_tint {
 typedef struct cog_local_bounds {
     cog_box box;
 } cog_local_bounds;
+
+// The size under which this entity is not drawn in a view, in place of what scene_api->set_smallest_size gave. It counts
+// for its entity alone, and not for those below it.
+typedef struct cog_smallest_size {
+    float pixels;   // 0 = drawn however small it stands
+} cog_smallest_size;
 
 // Each update moves its voice to its entity's world position, visible or not, playing or not; on an entity without
 // cog_transform the voice stays where it is. Nothing removes it, and removing it or destroying its entity leaves its
@@ -355,7 +381,10 @@ COG_STATIC_ASSERT(sizeof(cog_draw_order) == 4, "cog_draw_order's layout");
 COG_STATIC_ASSERT(sizeof(cog_clip) == 16, "cog_clip's layout");
 COG_STATIC_ASSERT(sizeof(cog_tint) == 4, "cog_tint's layout");
 COG_STATIC_ASSERT(sizeof(cog_local_bounds) == 24, "cog_local_bounds' layout");
+COG_STATIC_ASSERT(sizeof(cog_smallest_size) == 4, "cog_smallest_size's layout");
 COG_STATIC_ASSERT(sizeof(cog_mesh) == 8 && sizeof(cog_material) == 8, "cog_mesh's and cog_material's handles");
+COG_STATIC_ASSERT(sizeof(cog_mesh_lods) == 8 && sizeof(cog_material_lods) == 8, "cog_mesh_lods' and cog_material_lods' handles");
+COG_STATIC_ASSERT(sizeof(cog_mesh_lod) == 16 && offsetof(cog_mesh_lod, pixels) == 8, "cog_mesh_lod's layout");
 COG_STATIC_ASSERT(sizeof(cog_sound_emitter) == 8, "cog_sound_emitter's layout");
 COG_STATIC_ASSERT(sizeof(cog_animation_track) == 24 && offsetof(cog_animation_track, start) == 8 &&
                   offsetof(cog_animation_track, loop) == 16, "cog_animation_track's layout");
@@ -380,10 +409,13 @@ COG_STATIC_ASSERT(sizeof(cog_text_data) == 64 && offsetof(cog_text_data, outline
 
 // How large a thing stands on the screen in a view, by which what gets simpler with distance chooses its form.
 typedef struct cog_scene_detail {
-    cog_vec3 position;          // the view's place in the world
-    float    pixels;            // that a metre covers, one metre from there, or anywhere where is_orthographic, times
-                                // what scene_api->set_detail gave
-    bool     is_orthographic;   // it is the same at any distance
+    cog_vec3   position;          // the view's place in the world
+    float      pixels;            // that a metre covers, one metre from there, or anywhere where is_orthographic, times
+                                  // what scene_api->set_detail gave
+    bool       is_orthographic;   // it is the same at any distance
+    cog_vec3   direction;         // the way the view looks, of length 1: what a card turns against where
+                                  // is_orthographic
+    cog_entity camera;            // whose it is: the levels this camera chose are the view's too; {0} = no camera's
 } cog_scene_detail;
 
 // How many pixels a metre covers at place, in the world, in detail's view: detail's pixels over its
@@ -392,6 +424,14 @@ static inline float cog_scene_detail_get_pixels(const cog_scene_detail *detail, 
     if (detail->is_orthographic) return detail->pixels;
     return detail->pixels / fmaxf(cog_vec3_length(cog_vec3_sub(place, detail->position)), 1e-6f);
 }
+
+// How a pass picks among an entity's levels of detail. Its camera is the one its detail names, or else its own; with
+// neither the pass picks by its own measure and keeps nothing from frame to frame.
+typedef enum cog_scene_level_choice {
+    COG_SCENE_LEVEL_FADING,      // as its camera does, two levels where one fades into the other
+    COG_SCENE_LEVEL_SWITCHING,   // as its camera would where nothing faded: one level alone
+    COG_SCENE_LEVEL_SIMPLEST     // the last level in the list that has a mesh, at any distance
+} cog_scene_level_choice;
 
 // A pass of a render pipeline, which scene_api->draw draws and scene_api->draw_debug draws the debug shapes of.
 typedef struct cog_scene_pass {
@@ -404,6 +444,8 @@ typedef struct cog_scene_pass {
     uint32_t        binding_count;     // at most 8
     cog_scene_detail detail;   // pixels 0 = its own: its camera's, or by its matrices and its targets' size. A shadow's
                                // view gives that of the camera it serves, by scene_api->camera_get_detail
+    cog_scene_level_choice level_choice;   // what is too small for the camera is left out by all three, and by the last
+                                           // two goes at once
 } cog_scene_pass;
 
 // Picking: nearest first; tests the ray against cog_bounds as the last scene_api->update left them, on the entities it
@@ -455,15 +497,21 @@ typedef struct cog_moved_vertex {
 
 typedef struct cog_scene_draw_data {
     cog_scene         scene;
-    const cog_entity *entities;       // those the view shows after culling, each once, in no particular order
-    uint32_t          entity_count;
-    uint32_t         *first_joints;   // for each of entities, where its joints' matrices begin, by
-                                      // scene_api->joint_matrices_add: 0 = none, the mesh drawn as it is. A
-                                      // subscriber writes it, and what it wrote stands for the frame's later views too
+    const cog_entity *entities;       // a row for each the view shows after culling, and two, one right after the
+                                      // other, the fuller first, for one that fades from a level into the next; in no
+                                      // particular order otherwise
+    uint32_t          entity_count;   // the rows
+    const cog_mesh     *meshes;       // what each row draws, its level's; 0 for an entity with no mesh
+    const cog_material *materials;    // and the material it draws with
+    uint32_t         *first_joints;   // for each row, where its joints' matrices begin, by
+                                      // scene_api->joint_matrices_add: 0 = none, the mesh drawn as it is. A subscriber
+                                      // writes it for one of an entity's two rows or both, which have the same, and
+                                      // what it wrote stands for the entity in the frame's later views too
     uint32_t         *first_vertices;    // the same for where its moved vertices begin, by
                                          // scene_api->moved_vertices_add: 0 = none, the mesh drawn in its own shape. For
-                                         // an entity whose mesh has the flag HAS_MORPH_TARGETS, one for each vertex of
-                                         // it, in the mesh's order
+                                         // a mesh that has the flag HAS_MORPH_TARGETS, one for each vertex of it, in the
+                                         // mesh's order. They are of this row's mesh, so 0 as each view begins; a place
+                                         // given in an earlier view of the frame is still good
     cog_mat4         view, projection;   // the view's
     cog_scene_detail detail;             // its measure
 } cog_scene_draw_data;
@@ -478,8 +526,8 @@ typedef struct cog_scene_move_vertices_data {
 // How an entity is drawn in one view, given by a subscriber of COG_SCENE_DRAW_HOOK. All that is pointed at is copied
 // as it is given.
 typedef struct cog_scene_drawing {
-    uint32_t             entity;     // its place in cog_scene_draw_data's entities
-    cog_mesh             mesh;       // 0 = its cog_mesh
+    uint32_t             entity;     // its row in cog_scene_draw_data's entities
+    cog_mesh             mesh;       // 0 = the row's, of cog_scene_draw_data's meshes
     uint32_t             count;      // how many times, all in one draw; 0 = not in this view
     const cog_gfx_bind  *bindings;   // group 3, array index = @binding; the subscriber keeps what they name until the
                                      // frame has been drawn
@@ -693,12 +741,14 @@ typedef struct cog_scene_api {
     // which sets the last error, and, silently, where its viewport there has no size.
     cog_scene_detail (*camera_get_detail)(cog_scene scene, cog_entity camera, cog_size size);
     // Called by a subscriber of COG_SCENE_DRAW_HOOK alone, on the thread it is called on, while it is called: has an
-    // entity drawn as drawing says in this view alone, and gives room for drawing's count numbers, one for each
+    // entity's row drawn as drawing says in this view alone, and gives room for drawing's count numbers, one for each
     // drawing, which the subscriber writes before its next call here or its return, and the shader reads by
-    // cog:wgsl/scene's cog_number_get. A second for the same entity takes the place of the first. Not for an entity
-    // given joints' matrices or moved vertices in this view, nor one that shows a sprite or a text. With bindings, a
-    // shader that declares nothing in group 3 draws nothing, which is warned of once, naming the entity and the shader.
-    // NULL for a count of 0; and anywhere else, or for a drawing that is wrong, NULL too, setting the last error.
+    // cog:wgsl/scene's cog_number_get. A second for the same row takes the place of the first. Each of the two rows of
+    // an entity that fades has its own, a row given none being drawn as it is, and keeps its share of the fade. Not for
+    // an entity given joints' matrices or moved vertices in this view, nor one that shows a sprite or a text. With
+    // bindings, a shader that declares nothing in group 3 draws nothing, which is warned of once, naming the entity and
+    // the shader. NULL for a count of 0; and anywhere else, or for a drawing that is wrong, NULL too, setting the last
+    // error.
     uint32_t *(*drawing_add)(cog_scene scene, const cog_scene_drawing *drawing);
     // Sets one value that material's shader reads, by its name there: a uniform of group 1, or a field of a uniform
     // struct there, "roughness" and not "material.roughness". values: count floats, copied, turned into whole numbers
@@ -727,6 +777,48 @@ typedef struct cog_scene_api {
     // them, all of them. 0, silently, where the frame has no more room: the entity is then to be drawn in its mesh's
     // own shape. Anywhere else, or for a count of 0, it gives 0 too, and sets the last error.
     uint32_t (*moved_vertices_add)(cog_scene scene, uint32_t count);
+
+    // Levels of detail. An entity has a cog_mesh_lods in place of its cog_mesh, and may have a cog_material_lods in
+    // place of its cog_material. In each view it is drawn by the level its size there asks for.
+
+    // Holds a bare cog_mesh_lods. Removing it leaves the entity's cog_mesh as it is, the list's first mesh or the one the
+    // game sets, from then on the entity's own, drawn at every size and saved: to draw nothing, both are removed.
+    cog_component (*mesh_lods_component)(void);
+    // A list of count levels, copied, the full mesh first and each next one simpler. Any of its meshes may still be
+    // loading, and the list does not keep them: a mesh is destroyed as any other. Refused, with 0 and the last error: no
+    // level, more than COG_MESH_MAX_LODS, a first mesh of 0, and a size below 0 or not finite. Scene puts the first mesh in
+    // the entity's cog_mesh, where it is derived: culling, picking and bounds go by it, and a save leaves it out.
+    COG_THREADSAFE cog_mesh_lods (*mesh_lods_create)(cog_resource res, const cog_mesh_lod *lods, uint32_t count);
+    COG_THREADSAFE cog_mesh_lods (*mesh_lods_get)(const char *id);   // loads on first use; 0 if the id holds another type
+    COG_THREADSAFE uint32_t (*mesh_lods_get_count)(cog_mesh_lods lods);   // 0 for one not READY, and for 0
+    COG_THREADSAFE void (*mesh_lods_destroy)(cog_mesh_lods lods);   // and its meshes, for one cog_mesh_lods_make gave
+
+    // Holds a bare cog_material_lods. Removing it leaves the entity's cog_material as it is, as mesh_lods_component has
+    // it: to draw with "cog:materials/default", both are removed.
+    cog_component (*material_lods_component)(void);
+    // The materials of count levels, copied, by their places in the list of meshes: where there are fewer, the last
+    // stays. 0 = "cog:materials/default". With a cog_mesh and no list of them, the first is used. Refused, with 0 and
+    // the last error: no material, and more than COG_MESH_MAX_LODS. Scene puts the first in the entity's cog_material,
+    // where it is derived. While the list is not READY its entity is not drawn, and a level is drawn once its mesh and
+    // its material both are READY, with the textures and buffers the material binds. At a level whose mesh is 0 the
+    // material is that of what another entity draws in its place, which it waits for alike.
+    COG_THREADSAFE cog_material_lods (*material_lods_create)(cog_resource res, const cog_material *materials, uint32_t count);
+    COG_THREADSAFE cog_material_lods (*material_lods_get)(const char *id);   // loads on first use; 0 if the id holds another type
+    COG_THREADSAFE uint32_t (*material_lods_get_count)(cog_material_lods lods);   // 0 for one not READY, and for 0
+    COG_THREADSAFE void (*material_lods_destroy)(cog_material_lods lods);
+
+    cog_component (*smallest_size_component)(void);   // holds a cog_smallest_size
+    // An entity with a mesh that stands smaller than pixels in a view is not drawn there, from the next frame drawn: 1 by
+    // default, 0 = none is left out. Its size is as a cog_mesh_lod's, but of the box it is culled by, its cog_local_bounds
+    // where it has one. Sprites, texts, and a mesh whose box has no size, are always drawn. One below 0, or not finite,
+    // is refused, setting the last error.
+    COG_THREADSAFE void (*set_smallest_size)(float pixels);
+
+    // How long one level takes to fade into the next, and a thing too small to vanish, as a part of the size where it
+    // begins, from the next frame drawn: 0.2 by default, so what begins at 200 pixels has ended at 160. It ends at the
+    // next level's size at the latest. 0 = levels switch at once, as they do where a shader does not call
+    // cog:wgsl/fade's cog_fade. One below 0, 1 or more, or not finite, is refused, setting the last error.
+    COG_THREADSAFE void (*set_detail_fade)(float part);
 } cog_scene_api;
 
 #define COG_SCENE_API         "cog.scene"
@@ -748,6 +840,18 @@ COG_API void cog_scene_builtin_register(void);
 // it, and scene, gfx and ecs by the time a material loads. A material is PENDING until its shader has compiled, and so
 // until there is a device.
 COG_API void cog_material_loader_register(void);
+
+// A list whose first level is the mesh scene_api->mesh_create would make of the same arguments, and the rest made from
+// it: up to 5 simpler ones, off by 0.5, 1, 2, 5 and 10 % of its box's diagonal, each taking over where that is a pixel.
+// They share its buffers and go with the list. A mesh of under 100 triangles, or one that loses over a fifth of its area
+// as it is simplified, as leaves and hair do, has fewer, or none, and the list is then of the mesh alone. It is worked
+// out in the call, about 1 ms for 1000 triangles natively. Each level's triangles are in an order of cog's, so a mesh
+// whose own order shows, a blended one, is better given levels of the game's. What joints bend is made so that it still
+// bends, but its sizes go by its box as it is stored: one that its skin draws much larger or smaller is better stored as
+// large as it is drawn. Refused as mesh_create is; scene_api->mesh_update refuses its meshes. Needs scene and gfx
+// registered. A static or web game that does not call it, and registers no loader of models, carries nothing of what
+// makes them.
+COG_API COG_THREADSAFE cog_mesh_lods cog_mesh_lods_make(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices);
 
 static inline const cog_scene_api *cog_scene_api_get(void) {
     return (const cog_scene_api *)cog_api_get(COG_SCENE_API, COG_SCENE_API_VERSION);

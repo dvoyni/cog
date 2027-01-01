@@ -1327,7 +1327,7 @@ static const char keyed_text[] = MODEL(ASSET, NODES,
     "{\"name\": \"Ground\"}, {\"name\": \"Gold\", \"normalTexture\": {\"index\": 1}}");
 
 static const char keyed_traits[] =
-    "{\"materials\": {\"Leaf\": {\"blend\": \"add\", \"alpha_cutoff\": 0.25,\n"
+    "{\"materials\": {\"Leaf\": {\"blend\": \"add\", \"alpha_cutoff\": 0.25, \"features\": [\"FACE_CAMERA\"],\n"
     "\"textures\": {\"normal_texture\": \"shared/leaf.png\"}},\n"
     "\"Ground\": {\"shader\": \"shaders/ground.wgsl\", \"features\": [\"REPEATS=4\"], \"depth_write\": false,\n"
     "\"textures\": {\"grounds\": [\"shared/sand.png\", \"shared/rock.png\"]},\n"
@@ -1356,6 +1356,7 @@ static void check_keys(void) {
     CHECK_EQ_INT(COG_GFX_BLEND_ADD, leaf->desc.blend);
     CHECK_EQ_FLOAT(0.25f, leaf->desc.alpha_cutoff, 0);
     CHECK_EQ_INT(COG_GFX_CULL_NONE, leaf->desc.cull);
+    CHECK_EQ_STR("FACE_CAMERA", leaf->feature);
     CHECK(leaf->desc.no_depth_write);
     CHECK_EQ_UINT(get_id("keyed.gltf#image/0"), leaf->textures[0]);
     CHECK_EQ_UINT(get_id("shared/leaf.png"), leaf->textures[2]);
@@ -1363,6 +1364,7 @@ static void check_keys(void) {
     CHECK_EQ_FLOAT(0.5f, leaf->values[0], 0);
     CHECK_EQ_UINT(get_id("cog:shaders/unlit"), unlit->desc.shader.id);
     CHECK_EQ_INT(COG_GFX_BLEND_ADD, unlit->desc.blend);
+    CHECK_EQ_STR("FACE_CAMERA", unlit->feature);
     CHECK_EQ_INT(COG_GFX_CULL_BACK, unlit->desc.cull);
     // The normal map of the traits' has the tangents it needs, and a material without one none.
     CHECK_EQ_UINT(COG_GFX_VERTEX_FLOAT32X4, made_meshes[0].layout.formats[3]);
@@ -2766,7 +2768,7 @@ void describe_good_components(void) {
 }
 
 uint32_t get_good_files(const good_file **files) {
-    static good_file good[23];
+    static good_file good[27];
     const cog_bytes packed = make_packed_file(2, true);
     const good_file made[] = {
         {packed},
@@ -2792,6 +2794,10 @@ uint32_t get_good_files(const good_file **files) {
         {get_text_bytes(get_library_text()), get_clips_data(), get_text_bytes(get_library_traits())},
         {get_text_bytes(get_targets_text()), get_targets_data()},
         {get_text_bytes(get_target_names_text()), get_targets_data()},
+        {get_text_bytes(get_levels_text()), get_levels_data()},
+        {get_text_bytes(get_hero_levels_text()), get_levels_data()},
+        {get_text_bytes(get_twins_text()), get_levels_data()},
+        {get_text_bytes(get_made_levels_text()), get_made_levels_data()},
     };
     static_assert(sizeof made <= sizeof good);
     memcpy(good, made, sizeof made);

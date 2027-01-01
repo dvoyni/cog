@@ -8,6 +8,8 @@
 // Scene calls are not thread-safe: the game calls them from its update, or from main() before cog_run, and render
 // reads the world, never at once. So nothing here locks, and a call from a background job's item does nothing.
 
+#include "gfx/api.h"
+#include "platform/api.h"
 #include "scene/builtin/scene.h"
 #include "cog.h"
 #include "core/api.h"
@@ -24,6 +26,7 @@ typedef struct scene {
     scene_entities *entities;
     scene_sprites *sprites;
     scene_texts *texts;
+    scene_lods *lods;
     scene_sounds *sounds;
     cog_query queries[SCENE_QUERY_COUNT];
     scene_render *render;
@@ -106,6 +109,7 @@ cog_scene scene_create(cog_world world) {
     s->entities = scene_entities_make(world);
     s->sprites = scene_sprites_make(world);
     s->texts = scene_texts_make(world);
+    s->lods = scene_lods_make(world);
     s->sounds = scene_sounds_make(world);
     // The terms of the queries cameras, lights and picking keep.
     const struct {
@@ -148,6 +152,7 @@ void scene_destroy(cog_scene id) {
     scene_entities_free(s->entities);
     scene_sprites_free(s->sprites);
     scene_texts_free(s->texts);
+    scene_lods_free(s->lods);
     scene_sounds_free(s->sounds);
     for (scene_query which = 0; which < SCENE_QUERY_COUNT; which++) scene_query_destroy(s->world, s->queries[which]);
     scene_render_free(s->render);
@@ -171,6 +176,12 @@ void scene_query_destroy(cog_world world, cog_query query) {
     if (ecs_api->world_head(world, nullptr)) ecs_api->query_destroy(query);
 }
 
+void *scene_find_ready(uint64_t id, const cog_resource_type *type, const char *call) {
+    cog_resource_state state;
+    void *object = core_api->resource_object(id, type, call, &state, nullptr);
+    return state == COG_RESOURCE_READY ? object : nullptr;
+}
+
 void scene_sprites_derive(cog_scene id, const char *call) {
     scene *s = find_scene(id, call);
     if (s) scene_sprites_update(s->sprites, s->buffer);
@@ -184,6 +195,11 @@ void scene_texts_derive(cog_scene id, const char *call) {
 void scene_texts_sync(cog_scene id, const char *call) {
     scene *s = find_scene(id, call);
     if (s) scene_texts_upload(s->texts);
+}
+
+void scene_lods_derive(cog_scene id, const char *call) {
+    scene *s = find_scene(id, call);
+    if (s) scene_lods_update(s->lods, s->buffer);
 }
 
 void scene_settle_components(cog_scene id, const char *call) {
@@ -210,7 +226,8 @@ void scene_sounds_follow(cog_scene id, const char *call) {
 
 bool scene_is_component_derived(void *, cog_world world, cog_entity entity, cog_component component) {
     if (component != scene_components.mesh && component != scene_components.material) return false;
-    // What scene gives with them marks an entity it gave them to.
+    if (scene_lods_is_given(world, entity, component)) return true;
+    // What scene gives a sprite or a text with them marks an entity it gave them to.
     bool has_sprite = ecs_api->entity_read(world, entity, scene_components.sprite_data),
          has_text = ecs_api->entity_read(world, entity, scene_components.text_data);
     if (!has_sprite && !has_text) return false;
@@ -264,6 +281,13 @@ scene_debug *scene_get_debug(cog_scene id, const char *call) {
 
 bool scene_is_live(cog_scene id, const char *call) {
     return live_scene(id, call);
+}
+
+void scene_run_on_main(void (*fn)(void *data), void *object) {
+    if (gfx_api->rendering())
+        fn(&object);
+    else
+        platform_api->loop_queue(fn, &object, sizeof object);
 }
 
 // Waiting entities.

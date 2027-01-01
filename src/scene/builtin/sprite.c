@@ -293,7 +293,7 @@ static bool derive(scene_sprites *system, const cog_world_head *world, cog_comma
     uint32_t changes = find_changes(sprite, &shown, &all, has, &data);
     if (changes)
         scene_give(&system->giving, buffer, world, entity,
-                   (const void *const[]){&data, &all.mesh, &all.material, &shown.atlas}, changes);
+                   (const void *const[]){&data, &all.mesh, &all.material, &shown.atlas}, changes, true);
     return false;
 }
 

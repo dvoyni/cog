@@ -52,8 +52,10 @@ static void ask(void *, void *data) {
         for (uint32_t g = 0; g < given_count; g++) {
             struct given *of = &given[g];
             if (of->scene.id != draw->scene.id || !cog_entity_equal(draw->entities[i], of->entity)) continue;
-            if (of->writer != NOT_MOVED && !draw->first_vertices[i])
-                draw->first_vertices[i] = of->first_vertex = scene_api->moved_vertices_add(draw->scene, 4);
+            CHECK_EQ_UINT(0, draw->first_vertices[i]);
+            if (of->writer != NOT_MOVED && !of->first_vertex)
+                of->first_vertex = scene_api->moved_vertices_add(draw->scene, 4);
+            draw->first_vertices[i] = of->first_vertex;
             if (!of->joint_x || draw->first_joints[i]) continue;
             cog_joint_matrix *joints =
                 scene_api->joint_matrices_add(draw->scene, joint_count, &draw->first_joints[i]);

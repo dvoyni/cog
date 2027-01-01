@@ -4,6 +4,7 @@
 #define COG_SCENE_H
 
 #include "scene/linear_color.h"
+#include "scene/nearest_point.h"
 #include "ecs/api.h"
 #include "gfx/api.h"
 #include "cog.h"
@@ -64,6 +65,19 @@ cog_component scene_text_data_component(void);
 cog_component scene_clip_component(void);
 cog_component scene_tint_component(void);
 cog_component scene_local_bounds_component(void);
+cog_component scene_mesh_lods_component(void);
+COG_THREADSAFE cog_mesh_lods scene_mesh_lods_create(cog_resource res, const cog_mesh_lod *lods, uint32_t count);
+COG_THREADSAFE cog_mesh_lods scene_mesh_lods_get(const char *id);
+COG_THREADSAFE uint32_t scene_mesh_lods_get_count(cog_mesh_lods lods);
+COG_THREADSAFE void scene_mesh_lods_destroy(cog_mesh_lods lods);
+cog_component scene_material_lods_component(void);
+COG_THREADSAFE cog_material_lods scene_material_lods_create(cog_resource res, const cog_material *materials, uint32_t count);
+COG_THREADSAFE cog_material_lods scene_material_lods_get(const char *id);
+COG_THREADSAFE uint32_t scene_material_lods_get_count(cog_material_lods lods);
+COG_THREADSAFE void scene_material_lods_destroy(cog_material_lods lods);
+cog_component scene_smallest_size_component(void);
+COG_THREADSAFE void scene_set_smallest_size(float pixels);
+COG_THREADSAFE void scene_set_detail_fade(float part);
 void scene_node_set_parent(cog_world world, cog_entity node, cog_entity parent);
 void scene_node_set_parent_after(cog_world world, cog_entity node, cog_entity parent, cog_entity after);
 void scene_node_destroy_subtree(cog_world world, cog_command_buffer buffer, cog_entity node);
@@ -104,16 +118,17 @@ void scene_set_debug_layers(cog_scene scene, uint32_t layers);
 // where a component has a name of theirs already.
 void scene_register_components(void);
 
-// Whether scene gave entity of world its component, a mesh or a material, for the sprite or the text it shows, by the
-// last update, rather than the game (scene.c): what ecs_api->component_is_derived asks. A text's mesh is told only
-// while world has its scene, which the glyph meshes go with.
+// Whether scene gave entity of world its component, a mesh or a material, for the sprite or the text it shows or as the
+// first of its list, by the last update, rather than the game (scene.c): what ecs_api->component_is_derived asks. A
+// text's mesh is told only while world has its scene, which the glyph meshes go with.
 bool scene_is_component_derived(void *payload, cog_world world, cog_entity entity, cog_component component);
 
 // Scene's components' ids (architecture.md, ECS, Components), in the order they are registered in, its public ones,
 // which cog.h's id functions give, then entity and atlas, its own.
 typedef struct scene_component_ids {
     cog_component transform, node, visibility, draw_order, mesh, material, camera, light, sprite, text, sound_emitter,
-        animation_state, world_transform, bounds, sprite_data, text_data, clip, tint, local_bounds;
+        animation_state, world_transform, bounds, sprite_data, text_data, clip, tint, local_bounds, mesh_lods,
+        material_lods, smallest_size;
     // Scene's own, which cog.h leaves out: on each entity carrying cog_transform and cog_mesh, or cog_local_bounds in
     // its place, so cog_world_transform once derived, its scene_gpu_entity, which scene_update derives after packing
     // its animations; and on each entity drawing a sprite or a text, its scene_atlas, which scene_update derives with
@@ -193,6 +208,10 @@ scene_tree *scene_get_tree(cog_scene scene, const char *call);
 
 // Destroys a query a part of a scene made, unless its world is gone, which destroyed it.
 void scene_query_destroy(cog_world world, cog_query query);
+
+// The object of type that id names, while it is READY: NULL otherwise, silently for 0 and one still loading, and
+// failing call, where given, for a stale handle or one of another type.
+COG_THREADSAFE void *scene_find_ready(uint64_t id, const cog_resource_type *type, const char *call);
 
 // The update's step after its sprites and texts are derived and before its tree is settled, so the rows it moves are
 // seen as changed by this update alone: scene_entities_strip, then scene_derived_give, through scene's own buffer.
@@ -309,7 +328,7 @@ typedef struct scene_flag_names {
 bool scene_flag_is_tested(const cog_wgsl_reflection *reflection, const char *flag);
 
 // Drawings (drawing.c): what a view's subscribers gave by scene_api->drawing_add, kept until the next view's, and what
-// they gave an entity with one, kept until the next prepare, since a view may be drawn in several passes.
+// they gave a row with one, kept until the next prepare, since a view may be drawn in several passes.
 typedef struct scene_given {
     const cog_gfx_bind *bindings; // group 3's, by @binding, their data copied
     uint32_t binding_count;
@@ -317,9 +336,9 @@ typedef struct scene_given {
 } scene_given;
 
 typedef struct scene_drawing {
-    cog_mesh mesh;                 // 0 for the entity's own
+    cog_mesh mesh;                 // 0 for its row's own
     uint32_t count, first_number;  // its numbers, among the view's
-    uint32_t node;                 // its entity, by its place among the prepared nodes in tree order
+    uint32_t seen;                 // what it is for, by its place among the render's seen nodes
     const scene_given *given;      // NULL for nothing
 } scene_drawing;
 
@@ -328,18 +347,18 @@ typedef struct scene_drawing_list {
     uint32_t count, capacity;
     uint32_t *numbers;
     uint32_t number_count, number_capacity;
-    uint32_t *by_slot; // by an entity's slot in the mirror: its drawing counted from 1, 0 for none; valid if count
-    uint32_t slot_count, slot_capacity;
+    uint32_t *by_row; // by a row of render.c's: its drawing counted from 1, 0 for none; valid if count
+    uint32_t row_count, row_capacity;
     cog_arena *given; // the frame's scene_givens and all they point at, NULL until one is given
 } scene_drawing_list;
 
 // Drops what was given with the last frame's drawings. Each prepare's.
 void scene_drawing_list_drop_given(scene_drawing_list *drawings);
 
-// Empties drawings for a view of the mirror's first slot_count slots.
-void scene_drawing_list_begin(scene_drawing_list *drawings, uint32_t slot_count);
+// Empties drawings for a view of row_count rows.
+void scene_drawing_list_begin(scene_drawing_list *drawings, uint32_t row_count);
 
-// What drawing gives its entity of its own, copied: NULL for nothing. Of its flags, those that the shader reflected
+// What drawing gives its row of its own, copied: NULL for nothing. Of its flags, those that the shader reflected
 // tests, since the others change nothing, or all of them for NULL.
 const scene_given *scene_drawing_list_keep_given(scene_drawing_list *drawings, const cog_scene_drawing *drawing,
                                                  const cog_wgsl_reflection *reflection);
@@ -355,13 +374,13 @@ int scene_given_compare(const scene_given *a, const scene_given *b);
 // items, of size bytes each, with room for count: moved, and *capacity at least doubled, where that is less.
 void *scene_make_room(void *items, uint32_t *capacity, uint32_t count, size_t size);
 
-// Has the entity at slot drawn as drawing says, all but its first_number, in place of what it was given before: room
-// for its numbers, until the next add, NULL for none.
-uint32_t *scene_drawing_list_add(scene_drawing_list *drawings, uint32_t slot, scene_drawing drawing);
+// Has row drawn as drawing says, all but its first_number, in place of what it was given before: room for its numbers,
+// until the next add, NULL for none.
+uint32_t *scene_drawing_list_add(scene_drawing_list *drawings, uint32_t row, scene_drawing drawing);
 
-// The drawing of the entity at slot, which was given one.
-static inline const scene_drawing *scene_drawing_list_get(const scene_drawing_list *drawings, uint32_t slot) {
-    return &drawings->items[drawings->by_slot[slot] - 1];
+// The drawing for row, which was given one.
+static inline const scene_drawing *scene_drawing_list_get(const scene_drawing_list *drawings, uint32_t row) {
+    return &drawings->items[drawings->by_row[row] - 1];
 }
 
 void scene_drawing_list_free(scene_drawing_list *drawings);
@@ -370,21 +389,27 @@ void scene_drawing_list_free(scene_drawing_list *drawings);
 // joints' matrices and moved vertices, in one buffer.
 
 // Where an entity's joints' matrices begin in the buffer, counted in matrices, 0 for none, and its moved vertices,
-// counted in vertices: what the number of an instance with moved vertices leads cog:wgsl/moved to.
-typedef struct scene_moved_pair {
-    uint32_t first_joint, first_vertex;
-} scene_moved_pair;
+// counted in vertices, and the first vertex of its mesh in the mesh's own buffer: what the number of an instance with
+// moved vertices leads cog:wgsl/moved to.
+typedef struct scene_moved_places {
+    uint32_t first_joint, first_vertex, first_of_mesh;
+} scene_moved_places;
 
 // Steps of the buffer from place on that hold what the CPU wrote from first on, up to the next run's.
 typedef struct scene_moved_run {
     uint32_t place, first;
 } scene_moved_run;
 
+// What an entity was given: joints' matrices, for the frame, and moved vertices, for the view: its row's, and, where it
+// fades and so has two, those of the second too.
+typedef struct scene_moved_entity {
+    uint32_t first_joint, first_vertices[2];
+} scene_moved_entity;
+
 typedef struct scene_moved {
-    scene_moved_pair *given;   // each entity's in the frame, by its slot in the mirror; NULL where the hook has no
-                               // subscribers
+    scene_moved_entity *given; // each entity's, by its slot in the mirror; NULL where the hook has no subscribers
     uint32_t step_count;       // given a place in the frame, the first, nobody's, among them
-    cog_joint_matrix *written; // what the CPU writes in the frame, matrices and pairs, a step each
+    cog_joint_matrix *written; // what the CPU writes in the frame, matrices and places, a step each
     uint32_t written_count, written_capacity;
     scene_moved_run *runs;
     uint32_t run_count, run_capacity, uploaded_run; // those before uploaded_run have gone up
@@ -400,9 +425,9 @@ void scene_moved_begin_frame(scene_moved *moved);
 
 void scene_moved_free(scene_moved *moved);
 
-// The number of an instance given pair, vertices among it, which leads cog:wgsl/moved to a copy of pair in the buffer,
-// so before the upload. That of one given no vertices is its first_joint alone.
-uint32_t scene_moved_add_pair(scene_moved *moved, scene_moved_pair pair);
+// The number of an instance given places, moved vertices' among them, which leads cog:wgsl/moved to a copy of them in
+// the buffer, so before the upload. That of one given no vertices is its first_joint alone.
+uint32_t scene_moved_add_places(scene_moved *moved, scene_moved_places places);
 
 // Uploads what was written since the last upload and has the vertices asked for since written, scene's: once for each
 // view, its numbers added and its first pass not begun.
@@ -412,7 +437,7 @@ void scene_moved_upload(cog_scene scene, scene_moved *moved);
 // it, and for a count of 0.
 scene_moved *scene_get_moved_for_count(cog_scene scene, uint32_t count, const char *call);
 
-// How many joints' matrices and pairs have gone to the GPU so far, across every scene: for tests, which see those a
+// How many joints' matrices and places have gone to the GPU so far, across every scene: for tests, which see those a
 // frame's views share go once.
 uint64_t scene_uploaded_joint_matrices_get(void);
 
@@ -428,6 +453,10 @@ scene_render *scene_get_render(cog_scene scene, const char *call);
 // do each once.
 uint64_t scene_frames_prepared(void);
 uint64_t scene_group_0_uploads(void);
+
+// How many looks scene's last prepared frame drew with, a mesh, a material, an atlas and mirroring each: for tests,
+// which see that those of many kinds are each found once.
+uint32_t scene_get_look_count(cog_scene scene);
 
 // The inspection hook (spec-v0.1.0.md, Testing Decisions): what each scene_draw of the last frame that drew
 // anything gave gfx. Kept only while scene_inspect is on, so it costs nothing unread. For tests; the main thread's,
@@ -450,7 +479,7 @@ typedef struct scene_inspected_pass {
     uint32_t binding_count;
     const scene_inspected_draw *draws; // in the order drawn; a material skipped in the pass has none
     uint32_t draw_count;
-    const cog_entity *culled; // in its layers, but with world bounds outside its frustum
+    const cog_entity *culled; // in its layers, but with world bounds outside its frustum, or under its smallest size
     uint32_t culled_count;
 } scene_inspected_pass;
 
@@ -533,7 +562,7 @@ scene_cameras *scene_get_camera_list(cog_scene scene, const char *call);
 
 // Detail (detail.c; architecture.md, Scene, Detail).
 
-// The measure of detail of the view of these matrices, at position, in a picture height pixels high.
+// The measure of detail of the view of these matrices, at position, in a picture height pixels high, of no camera.
 cog_scene_detail scene_detail_measure(const cog_mat4 *view, const cog_mat4 *projection, cog_vec3 position,
                                       float height);
 
@@ -589,7 +618,8 @@ scene_lights *scene_get_lights(cog_scene scene, const char *call);
 // "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call
 // that may need them: a scene's create, a mesh's get, or a material's create or get, which first embeds
 // "cog:wgsl/scene", "cog:wgsl/lighting", "cog:wgsl/material", "cog:wgsl/moved", "cog:wgsl/packed_normal",
-// "cog:wgsl/morph", "cog:wgsl/skin", "cog:wgsl/sprite" and "cog:wgsl/text" through gfx_api->embed_wgsl.
+// "cog:wgsl/morph", "cog:wgsl/skin", "cog:wgsl/face_camera", "cog:wgsl/fade", "cog:wgsl/sprite" and "cog:wgsl/text"
+// through gfx_api->embed_wgsl.
 COG_THREADSAFE void scene_embed(void);
 
 // A texture of group 1 that a built-in shader's material takes while it sets none of that name: an embedded one's id.
@@ -617,8 +647,11 @@ typedef struct scene_variant_traits {
     uint32_t feature_count;
     scene_flag_names given;        // by scene_api->drawing_add
     const char *mesh_flag;         // by who made the mesh, NULL for none
+    bool is_fading;                // IS_FADING
 } scene_variant_traits;
 
+// The flag of the variant for the two levels of what fades, by which cog:wgsl/fade drops pixels.
+constexpr char scene_fading_flag[] = "IS_FADING";
 
 // shader's variant for what is drawn of traits, made the first time it is asked for, PENDING until it has compiled,
 // and shared by all that have the same of the flags shader tests: shader itself where they have none of them, and while
@@ -653,7 +686,7 @@ typedef struct scene_mesh {
     uint32_t stride;
     uint32_t slots; // the vertex buffer slots a pipeline reading every location takes: 2 past 8 locations, else 1
     uint32_t vertex_count, index_count; // index_count 0: not indexed
-    uint32_t first_index; // of a part of buffers shared with others, 0 of its own
+    uint32_t first_vertex, first_index; // of a part of buffers shared with others, 0 of its own
     cog_gfx_buffer vertices, indices;   // indices 0: not indexed
     cog_gfx_index_format index_format;  // U16 where every index fits, else U32
 } scene_mesh;
@@ -665,6 +698,10 @@ bool scene_layout_has_attribute(const cog_mesh_layout *layout, uint32_t location
 // A ready mesh, NULL while it is not ready and for 0, silently, and for a stale handle, failing call. The main
 // thread's: it stays valid until the frame ends.
 const scene_mesh *scene_mesh_ready(cog_mesh mesh, const char *call);
+
+// Whether mesh went with the device, and no create has put another in its place: false for 0 and a stale handle,
+// silently. The main thread's.
+bool scene_mesh_is_lost(cog_mesh mesh);
 
 // What a mesh placed in buffers it does not own draws: 32-bit indices of indices from first_index, over vertices.
 typedef struct scene_mesh_part {
@@ -705,18 +742,27 @@ typedef struct scene_mesh_pipeline {
 
 constexpr uint32_t scene_no_zeros = UINT32_MAX, scene_zeros_size = 16;
 
+// Whether what is drawn with a material can fade: one answer for all its variants, whatever pass and mesh each is for,
+// so READY once the first of them is and NONE once one failed. One not ready beside it is stood in for as it is drawn.
+typedef enum scene_fade_state : uint8_t {
+    SCENE_FADE_AWAITED, // once the variant for it, made as something first fades, is ready
+    SCENE_FADE_READY,
+    SCENE_FADE_NONE, // its shader does not test IS_FADING, or a variant for it failed: it goes and comes at once
+} scene_fade_state;
+
 // The pipeline that draws mesh with material, its render state, in the pass named pass into targets of those formats
 // and samples, made the first time it is asked for and kept with the material: one for each pass, mesh layout, mirrored
-// or not, targets, count of the textures the material sets and flags given with the entity's drawing, from its shader's
-// variant for mesh, it and them. mirrored is for entities whose world transforms mirror mesh, turning its triangles'
-// winding around: their front faces are clockwise. Its fragment entry point is fs_<pass>, or none where the shader has
-// no fs_<pass>, drawing depth only and leaving any colour targets as they are. 0 while the material or that variant is
-// not ready, for 0 silently and a stale handle failing call, and where the material is skipped in the pass: the variant
-// failed, or has no vs_<pass>, silently, or it reads a location mesh does not have, but for 5 and 6, logged once. The
-// render callback's.
+// or not, fading or not, targets, count of the textures the material sets and flags given with the entity's drawing,
+// from its shader's variant for mesh, it and them. is_fading is for a level of what fades: until the one for it is
+// ready, and for good where that failed, the one that does not fade is given in its place. mirrored is for entities
+// whose world transforms mirror mesh, turning its triangles' winding around: their front faces are clockwise. Its
+// fragment entry point is fs_<pass>, or none where the shader has no fs_<pass>, drawing depth only and leaving any
+// colour targets as they are. 0 while the material or that variant is not ready, for 0 silently and a stale handle
+// failing call, and where the material is skipped in the pass: the variant failed, or has no vs_<pass>, silently, or it
+// reads a location mesh does not have, but for 5 and 6, logged once. The render callback's.
 scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
-                                            bool mirrored, scene_flag_names given, const cog_gfx_targets *targets,
-                                            const char *call);
+                                            bool mirrored, bool is_fading, scene_flag_names given,
+                                            const cog_gfx_targets *targets, const char *call);
 
 // Whether material's shader declares anything in group 3, for what is given with entity's drawing: where it does not, a
 // warning naming both, once for the material. True while the shader is not ready. The render callback's.
@@ -729,9 +775,15 @@ const char *scene_find_bind_problem(const cog_gfx_bind *bind);
 // frames reuse them.
 uint64_t scene_pipelines_made(void);
 
-// Whether material is ready, with the instance component its desc named in *instance_component: false for 0
-// silently, and for a stale handle, failing call. The render callback's.
-bool scene_material_ready(cog_material material, cog_component *instance_component, const char *call);
+// Whether material is ready, with the instance component its desc named in *instance_component and whether it can fade
+// in *fade: false for 0 silently, and for a stale handle, failing call. The render callback's.
+bool scene_material_ready(cog_material material, cog_component *instance_component, scene_fade_state *fade,
+                          const char *call);
+
+// Whether all that material binds can be drawn with: each texture and buffer ready, or a texture failed where the
+// slot's default is drawn in its place. Each is asked about only until all are, and again once one is set or the
+// device was lost. A stale handle fails call. The render callback's, or a gather's, one thread at a time.
+bool scene_material_has_ready_bindings(cog_material material, const char *call);
 
 // The instance components every material made so far names, each once, in the order first named: up to capacity of
 // them into components, giving how many there are. From any thread.
@@ -881,6 +933,9 @@ typedef enum scene_mirror_term {
     SCENE_MIRROR_DRAW_ORDER,   // cog_draw_order, optional
     SCENE_MIRROR_ATLAS,        // scene_atlas, optional
     SCENE_MIRROR_LOCAL_BOUNDS, // cog_local_bounds, optional
+    SCENE_MIRROR_MESH_LODS,    // cog_mesh_lods, optional
+    SCENE_MIRROR_MATERIAL_LODS, // cog_material_lods, optional
+    SCENE_MIRROR_SMALLEST_SIZE, // cog_smallest_size, optional
 } scene_mirror_term;
 
 // What a sync uploaded to one column: the chunks copied, their entities and bytes, and the buffer updates that took.
@@ -964,6 +1019,10 @@ static inline uint32_t scene_flipbook_frame_at(const scene_flipbook_frame *frame
 const scene_flipbook_frame *scene_flipbook_of(const cog_animation_state *playing, uint32_t *count,
                                               const char *call);
 
+// Has fn called with the address of object, a pointer to what a resource holds, on the main thread: at once inside the
+// render callback, else at step 2 of the next frame, as gfx makes what is created there and elsewhere.
+COG_THREADSAFE void scene_run_on_main(void (*fn)(void *data), void *object);
+
 // Entities waiting for what they show to be ready, each listed once (scene.c): the sprites' and the texts'.
 typedef struct scene_waiting {
     cog_entity *entities;
@@ -990,7 +1049,8 @@ static inline void scene_list_gained_components(cog_component gained[SCENE_GAIN_
     gained[2] = scene_components.bounds;
 }
 
-// What scene gives an entity to draw its sprite or its text (given.c), in the order of the values given.
+// What scene gives an entity to draw its sprite or its text, or as the first of its lists of levels, which are its mesh
+// and its material alone (given.c), in the order of the values given.
 typedef enum scene_given_part {
     SCENE_GIVEN_DATA, // its cog_sprite_data or cog_text_data
     SCENE_GIVEN_MESH,
@@ -1010,28 +1070,35 @@ enum {
 // Those, then what an entity with a mesh gains.
 constexpr uint32_t SCENE_GIVING_COUNT = SCENE_GIVEN_COUNT + SCENE_GAIN_COUNT;
 
-// The giving of them, the sprites' and the texts' each its own: the entities gathered for the next command, those that
-// lack the same components.
+// All it gains, and the last of that alone, its cog_bounds, which it is given only where the mesh is ready.
+constexpr uint32_t SCENE_BOUNDS_GAIN = 1u << (SCENE_GIVING_COUNT - 1);
+constexpr uint32_t SCENE_GAINS = (1u << SCENE_GIVING_COUNT) - (1u << SCENE_GIVEN_COUNT);
+
+// The giving of them, the sprites', the texts' and the lists' each its own: the entities gathered for the next command,
+// those that lack the same components.
 typedef struct scene_giving {
     cog_world world;
     cog_component components[SCENE_GIVING_COUNT];
     const cog_table *table; // the last entity's, NULL for none since the last finish
-    uint32_t lacked;        // what the entities of table lack, and so those gathered, a bit for each of components
+    uint32_t table_lacked;  // what the entities of table lack, a bit for each of components
+    uint32_t lacked;        // what those gathered lack and are given
     cog_entity *entities;
     void *values[SCENE_GIVEN_COUNT]; // of the entities gathered, of what they lack
     uint32_t count, capacity;
     bool recorded; // since the last finish
 } scene_giving;
 
-// The giving of data_component, cog_sprite_data or cog_text_data, and the rest, to world's entities.
+// The giving of data_component, cog_sprite_data or cog_text_data, 0 where changes never names it, and the rest, to
+// world's entities.
 scene_giving scene_giving_make(cog_world world, cog_component data_component);
 void scene_giving_free(scene_giving *giving);
 
-// Gives entity, alive in world, those of values that changes names, every one it lacks among them:
-// what it has written in place, stamping that column of its chunk alone, and what it lacks added by a command, with all
-// the update adds to an entity with a mesh, so its row moves once. The command is in buffer by the next finish.
+// Gives entity, alive in world, those of values that changes names: what it has written in place, stamping that column
+// of its chunk alone, and what it lacks added by a command, and with that, where it then has a mesh, all the update
+// adds to one with a mesh, is_mesh_ready telling whether that is, so its row moves once. The command is in buffer by
+// the next finish.
 void scene_give(scene_giving *giving, cog_command_buffer buffer, const cog_world_head *world, cog_entity entity,
-                const void *const values[SCENE_GIVEN_COUNT], uint32_t changes);
+                const void *const values[SCENE_GIVEN_COUNT], uint32_t changes, bool is_mesh_ready);
 
 // Records what is gathered into buffer, for the caller to apply: whether any was recorded since the last finish.
 bool scene_giving_finish(scene_giving *giving, cog_command_buffer buffer);
@@ -1088,6 +1155,169 @@ static inline cog_box scene_get_own_box(const cog_local_bounds *local, const cog
 // A flag of CogSprite, cog_sprite_data's bit 31: its size is its sprite's design size, given as {0, 0}, so each frame
 // of a flipbook it plays keeps its own.
 constexpr uint32_t scene_sprite_design_size = 1u << 31;
+
+// Lists of levels of detail (lods.c; api.md, scene; architecture.md, Scene, Levels of detail): a cog_mesh_lods' object.
+typedef struct scene_mesh_lods {
+    uint32_t count;
+    cog_mesh_lod items[COG_MESH_MAX_LODS]; // the full mesh first
+    void (*let_go)(void *data); // queued by its destroy, of the list's address: frees it, with the meshes it owns
+} scene_mesh_lods;
+
+// lods' levels, all read at once, valid until the frame ends: NULL for 0 and one not READY, silently, and for a stale
+// one, failing call.
+COG_THREADSAFE const scene_mesh_lods *scene_find_mesh_lods(cog_mesh_lods lods, const char *call);
+
+// A cog_material_lods' object, and the same for it.
+typedef struct scene_material_lods {
+    uint32_t count;                        // those given
+    cog_material items[COG_MESH_MAX_LODS]; // each level's, 0 for the default, the last given for every one after it
+} scene_material_lods;
+
+COG_THREADSAFE const scene_material_lods *scene_find_material_lods(cog_material_lods lods, const char *call);
+
+// The queries, the meshes and the materials given that a scene keeps to derive what its world's cog_mesh_lods and
+// cog_material_lods components need, made with the scene and freed with it.
+typedef struct scene_lods scene_lods;
+
+scene_lods *scene_lods_make(cog_world world);
+void scene_lods_free(scene_lods *lods);
+
+// The update's lists, after its sprites and texts, whose mesh a list takes the place of, and before its derivation,
+// through buffer, applied at once: each entity whose cog_mesh_lods or cog_mesh changed since the last update, or every
+// one with a list where a list did, given its list's first mesh, and no mesh while the list is not READY. A mesh of the
+// game's that is replaced is warned of, once an entity. One that lost its cog_mesh_lods keeps the mesh it has. The same
+// for its cog_material_lods and its cog_material.
+void scene_lods_update(scene_lods *lods, cog_command_buffer buffer);
+
+// Whether component, the cog_mesh or the cog_material of entity of world, is the first of the list it has of them.
+bool scene_lods_is_given(cog_world world, cog_entity entity, cog_component component);
+
+// The lists step of scene's update (scene.c), with scene's own buffer.
+void scene_lods_derive(cog_scene scene, const char *call);
+
+// The levels of the entities of one look that share a list, as a frame's views choose among them, found once a
+// frame, with the looks (render.c).
+typedef struct scene_level {
+    float pixels_squared; // of the size it is drawn under; not read of the first's
+    float kept_squared;   // of the size under which it is drawn after one before it: a margin below where it switches
+    float end_squared;    // of the size under which it is drawn alone: its own where it does not fade in,
+                          // infinite for the first
+    uint32_t look;        // what it is drawn with, by its place among the frame's looks: that of the level before it
+                          // while it is not ready, scene_no_look for one that draws nothing
+    uint32_t look_before; // that of the level it fades in from, which is drawn right above its size
+    scene_fade_state fade; // its look's, READY for none
+    bool is_whole;         // both are drawn whole while it fades, as the variant for it of either is not ready
+} scene_level;
+
+constexpr uint32_t scene_no_look = UINT32_MAX;
+
+// The lists an entity has, each 0 for none.
+typedef struct scene_entity_lods {
+    cog_mesh_lods meshes;
+    cog_material_lods materials;
+} scene_entity_lods;
+
+typedef struct scene_levels {
+    scene_entity_lods lods;
+    uint32_t next;          // the next of its look's, as its look's first_levels
+    uint32_t count;
+    uint32_t simplest;      // the last that has a mesh
+    bool is_switching;      // one of them comes at once
+    scene_level items[COG_MESH_MAX_LODS];
+} scene_levels;
+
+// The size, in pixels, under which a level given the size given, 0 for none, is drawn: pixels_before is that of the
+// level before it, INFINITY for the full mesh, and triangles_before how many that one's mesh has, or the last's before
+// that has one.
+float scene_find_level_pixels(float given, float pixels_before, uint32_t triangles_before);
+
+// What scene_set_detail_fade gave, and before.
+float scene_get_detail_fade(void);
+
+// Fills the rest of levels, once their sizes, looks and fades are found, for a fade over part of each one's size. One
+// comes at once where it or the one before it cannot fade.
+void scene_find_level_fades(scene_levels *levels, float part);
+
+// What scene_set_smallest_size gave, and before.
+float scene_get_smallest_size(void);
+
+constexpr float scene_default_smallest_size = 1;
+
+// The level each entity was drawn by in a camera's picture in one frame, kept for the next, in which one that switches
+// at once keeps its own by a margin.
+typedef struct scene_kept_levels {
+    struct scene_kept_levels *next;
+    cog_entity camera;
+    uint64_t frame;
+    float pixels;               // the most that a metre covered in a picture of the camera's
+    uint32_t index_count;       // of levels
+    uint32_t newest_generation; // of the entities that switch at once
+    uint8_t levels[];           // by entity index: its level plus 1, 0 for one not in view, too small or never kept
+} scene_kept_levels;
+
+// What camera kept in frame, in first's list, NULL for nothing.
+scene_kept_levels *scene_find_kept_levels(scene_kept_levels *first, cog_entity camera, uint64_t frame);
+
+// Where a picture of camera's in frame, in which a metre covers pixels, keeps its levels, all 0, in *first's list: room
+// for index_count entity indices, none of a generation after newest_generation. NULL where a larger picture of the
+// camera's has kept its own, which stand whichever is drawn first.
+uint8_t *scene_keep_levels(scene_kept_levels **first, cog_entity camera, uint64_t frame, float pixels,
+                           uint32_t index_count, uint32_t newest_generation);
+
+// Frees all in *first's list but those of frame, 0 for all.
+void scene_free_kept_levels(scene_kept_levels **first, uint64_t frame);
+
+// What kept has for entity, as its levels. An entity made since is of a later generation than all in it, so it is not
+// taken for the destroyed one whose index it has.
+static inline uint32_t scene_get_kept_level(const scene_kept_levels *kept, cog_entity entity) {
+    return entity.index < kept->index_count && entity.generation <= kept->newest_generation
+               ? kept->levels[entity.index]
+               : 0;
+}
+
+// What an entity's distance squared counts as where it goes simpler, or too small, from the level it was drawn by: it
+// does so a tenth below the size at which it comes back.
+constexpr float scene_margin_squared = 0.9f * 0.9f;
+
+// What divides the square of detail's pixels at the point of box nearest to the view, as cog_scene_detail_get_pixels has
+// it: the distance there, squared, or 1 where the view is orthographic. Every view asks for every entity, so sizes are
+// compared squared, with no root, and with this on the other side, with no division.
+static inline float scene_get_distance_squared(const cog_scene_detail *detail, cog_box box) {
+    const cog_vec3 away = cog_vec3_sub(scene_find_nearest_point(box, detail->position), detail->position);
+    const float far = detail->is_orthographic ? 1 : cog_vec3_dot(away, away);
+    return far > 1e-12f ? far : 1e-12f;
+}
+
+// The level that an entity is drawn by in a view: the last whose size it stands under, or else the first, those after
+// the one it had, kept_level, as scene_get_kept_level has it, by their kept_squared. size_squared is that of its size in
+// pixels. Nothing branches by what it finds.
+static inline uint32_t scene_choose_level(const scene_levels *levels, float size_squared, uint32_t kept_level) {
+    const uint32_t last_kept = kept_level - 1; // past every level for none
+    uint32_t chosen = 0;
+    for (uint32_t i = 1; i < levels->count; i++) {
+        const scene_level *level = &levels->items[i];
+        const float squared = i <= last_kept ? level->pixels_squared : level->kept_squared;
+        chosen = size_squared < squared ? i : chosen;
+    }
+    return chosen;
+}
+
+// An instance's slot in the mirror, as a view's indices have it, leaves its top 8 bits for the share of a level that
+// fades, 0 for any other, which cog:wgsl/fade reads and cog_slot takes off: the mirror's world transforms, 64 bytes
+// each in a binding of at most 128 MiB, have no slot past 2 097 152. Of them the top one is set for the level that
+// goes, and the others say how far the simpler one has come, 1 to 127 of 128, the same for both. Where both are drawn
+// whole the one that goes has 0 there, so that it drops no pixel, and the other the largest, by which it drops 1 in 128
+// at most. What fades alone, into nothing or out of it, is always the one that goes.
+constexpr uint32_t scene_share_shift = 24, scene_slot_mask = (1u << scene_share_shift) - 1;
+constexpr uint8_t scene_share_going = 1u << 7, scene_largest_share = scene_share_going - 1;
+
+// The share of a fade: how far down an entity has come from the size where it begins to the one where it ends, all
+// squared.
+static inline uint8_t scene_get_share(float begin_squared, float end_squared, float size_squared) {
+    const float begin = sqrtf(begin_squared), end = sqrtf(end_squared);
+    const float come = (begin - sqrtf(size_squared)) / (begin - end);
+    return (uint8_t)cog_clamp(1 + come * scene_largest_share, 1, scene_largest_share);
+}
 
 // Runs of slots in buffers of many owners' rows (runs.c): the free ones, sorted by start, none touching another, and
 // the first slot never given.

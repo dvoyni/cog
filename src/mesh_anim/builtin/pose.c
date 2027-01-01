@@ -12,6 +12,13 @@ typedef mesh_anim_vector vector;
 // Lanes picked out of two vectors: 0 to 3 are a's, 4 to 7 b's.
 #define PICK(a, b, ...) __builtin_shufflevector(a, b, __VA_ARGS__)
 
+mesh_anim_matrix mesh_anim_make_matrix(const cog_mat4 *matrix) {
+    mesh_anim_matrix made;
+    for (int row = 0; row < 3; row++)
+        for (int column = 0; column < 4; column++) made.rows[row][column] = matrix->m[column * 4 + row];
+    return made;
+}
+
 // a after b: what b gives moved on by a.
 mesh_anim_matrix mesh_anim_multiply(const mesh_anim_matrix *a, const mesh_anim_matrix *b) {
     static const vector last_row = {0, 0, 0, 1};

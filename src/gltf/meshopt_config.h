@@ -1,5 +1,5 @@
-// How cog compiles meshoptimizer, the files that unpack views and make tangents alone, from vendor/meshoptimizer/ as it
-// is (architecture.md, Libraries): build.zig's vendor_libraries includes this ahead of each of its files, and
+// How cog compiles meshoptimizer, the files alone that unpack views, make tangents, simplify, and order triangles and
+// vertices, from vendor/meshoptimizer/ as it is (architecture.md, Libraries): build.zig's vendor_libraries includes this ahead of each of its files, and
 // meshopt.c, the one file that calls it, before its header.
 //
 // It is C++, and needs no C++ library: its two operators, all that it takes from one, are meshopt.c's here. Each of its
@@ -40,10 +40,37 @@
 #define meshopt_encodeVertexBufferBound cog_meshopt_encodeVertexBufferBound
 #define meshopt_encodeVertexBufferLevel cog_meshopt_encodeVertexBufferLevel
 #define meshopt_encodeVertexVersion cog_meshopt_encodeVertexVersion
+#define meshopt_filterIndexBuffer cog_meshopt_filterIndexBuffer
+#define meshopt_filterIndexBufferMulti cog_meshopt_filterIndexBufferMulti
+#define meshopt_generateAdjacencyIndexBuffer cog_meshopt_generateAdjacencyIndexBuffer
 #define meshopt_generateNormals cog_meshopt_generateNormals
+#define meshopt_generatePositionRemap cog_meshopt_generatePositionRemap
+#define meshopt_generateProvokingIndexBuffer cog_meshopt_generateProvokingIndexBuffer
+#define meshopt_generateShadowIndexBuffer cog_meshopt_generateShadowIndexBuffer
+#define meshopt_generateShadowIndexBufferMulti cog_meshopt_generateShadowIndexBufferMulti
 #define meshopt_generateTangents cog_meshopt_generateTangents
+#define meshopt_generateTessellationIndexBuffer cog_meshopt_generateTessellationIndexBuffer
+#define meshopt_generateVertexRemap cog_meshopt_generateVertexRemap
+#define meshopt_generateVertexRemapCustom cog_meshopt_generateVertexRemapCustom
+#define meshopt_generateVertexRemapMulti cog_meshopt_generateVertexRemapMulti
+#define meshopt_optimizeVertexCache cog_meshopt_optimizeVertexCache
+#define meshopt_optimizeVertexCacheFifo cog_meshopt_optimizeVertexCacheFifo
+#define meshopt_optimizeVertexCacheStrip cog_meshopt_optimizeVertexCacheStrip
+#define meshopt_optimizeVertexCacheTable cog_meshopt_optimizeVertexCacheTable
+#define meshopt_optimizeVertexFetch cog_meshopt_optimizeVertexFetch
+#define meshopt_optimizeVertexFetchRemap cog_meshopt_optimizeVertexFetchRemap
 #define meshopt_quantizeSnorm cog_meshopt_quantizeSnorm
 #define meshopt_quantizeUnorm cog_meshopt_quantizeUnorm
+#define meshopt_remapIndexBuffer cog_meshopt_remapIndexBuffer
+#define meshopt_remapVertexBuffer cog_meshopt_remapVertexBuffer
+#define meshopt_simplify cog_meshopt_simplify
+#define meshopt_simplifyEdge cog_meshopt_simplifyEdge
+#define meshopt_simplifyPoints cog_meshopt_simplifyPoints
+#define meshopt_simplifyPrune cog_meshopt_simplifyPrune
+#define meshopt_simplifyScale cog_meshopt_simplifyScale
+#define meshopt_simplifySloppy cog_meshopt_simplifySloppy
+#define meshopt_simplifyWithAttributes cog_meshopt_simplifyWithAttributes
+#define meshopt_simplifyWithUpdate cog_meshopt_simplifyWithUpdate
 
 // meshopt.c's: meshoptimizer allocates through cog's allocator (architecture.md, Errors).
 #ifdef __cplusplus

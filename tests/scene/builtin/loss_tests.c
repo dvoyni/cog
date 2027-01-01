@@ -246,8 +246,9 @@ static uint32_t text_glyphs(cog_gfx_text_glyph glyphs[8]) {
 // Whether material is still pending: not ready, unless its shader failed, which fails it too.
 static bool is_material_pending(cog_material material) {
     cog_component instance;
+    scene_fade_state fade;
     cog_material_desc desc;
-    if (scene_material_ready(material, &instance, "test")) return false;
+    if (scene_material_ready(material, &instance, &fade, "test")) return false;
     // An id still loading holds no material yet.
     if (!scene_material_desc(material, &desc, "test")) return true;
     return gfx_api->shader_get_state(desc.shader) != COG_RESOURCE_FAILED;

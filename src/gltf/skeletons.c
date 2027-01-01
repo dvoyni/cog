@@ -1,5 +1,7 @@
 // Which of a file's nodes are joints, of which skeleton, and which node is its character (gltf.h; architecture.md,
-// Models, Skeletons, skins and clips), over the file's structure alone: it reads no data and calls no api.
+// Models, Skeletons, skins and clips), over the file's structure alone: it reads no data and calls no api. Before that,
+// the skins of a mesh's levels of detail are joined to the full one's (Levels in a file, and those cog makes), for
+// which their matrices are read.
 //
 // It works on the tree the model is made of, by places in its order: each node after those above it, and all below it
 // right after it, so that a stretch of places is all below one of them. Where the loader adds a root, that is place 0.
@@ -12,6 +14,10 @@
 
 #include "gltf/gltf.h"
 
+#include <inttypes.h>
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 // A place in the tree. The first is its own parent.
@@ -187,9 +193,8 @@ static uint32_t find_skin(const finding *with, uint32_t place) {
     const uint32_t index = with->places[place].node;
     if (index == GLTF_NONE) return GLTF_NONE;
     const gltf_node *node = &with->file->nodes[index];
-    if (node->skin == GLTF_NONE || node->mesh == GLTF_NONE || !with->file->meshes[node->mesh].has_joints)
-        return GLTF_NONE;
-    return with->groups[node->skin].is_left_out ? GLTF_NONE : node->skin;
+    const uint32_t skin = gltf_get_mesh_skin(with->file, node);
+    return skin == GLTF_NONE || with->groups[skin].is_left_out ? GLTF_NONE : skin;
 }
 
 // Whether one is the first of a group, which a skeleton is made of.
@@ -417,4 +422,246 @@ gltf_skeletons gltf_find_skeletons(const gltf_file *file, const bool *channel_mo
         skeletons.joints[skeleton->first_joint + skeleton->joint_count++] = node;
     }
     return skeletons;
+}
+
+// ---- skins joined
+
+// A joint of the full skin's.
+typedef struct skin_joint {
+    uint32_t node;
+    uint32_t next; // the number of another of the same node, whose matrix is another; GLTF_NONE for none
+    cog_mat4 bind;
+} skin_joint;
+
+typedef struct named_joint {
+    cog_json_string name;
+    uint32_t number;
+} named_joint;
+
+// The pairs of one full skin being joined, one after another.
+typedef struct skin_joining {
+    gltf_file *file;
+    const cog_mat4 *matrices;
+    uint32_t *first_numbers;  // by a node, the first of the full skin's joints that it is; GLTF_NONE for none
+    skin_joint *joints;       // the full skin's, those added last
+    uint32_t joint_count, own_count;
+    uint32_t joint_capacity;  // of joints, which each full skin has after the other
+    named_joint *names;       // of its own, by their names; NULL until they are looked for
+    uint32_t index_capacity;  // of the file's node_indices
+    uint32_t work_left;       // joints that may still be joined or looked at
+} skin_joining;
+
+constexpr uint32_t most_skin_joints = 1u << 16; // that a vertex's 16 bits tell apart
+constexpr uint32_t most_joining_work = 1u << 20; // far more than real files', and a fraction of a second's
+
+bool gltf_read_binds(const gltf_file *file, const gltf_skin *skin, cog_mat4 *binds, char *problem) {
+    const uint32_t count = skin->joints.count;
+    if (skin->binds) {
+        memcpy(binds, skin->binds, count * sizeof *binds);
+        return true;
+    }
+    gltf_element_array elements = {};
+    if (skin->inverse_binds != GLTF_NONE && !gltf_read_elements(file, skin->inverse_binds, &elements, problem))
+        return false;
+    for (uint32_t i = 0; i < count; i++) {
+        if (elements.at) memcpy(binds[i].m, elements.at + i * elements.stride, sizeof binds[i].m);
+        else binds[i] = cog_mat4_identity();
+    }
+    return true;
+}
+
+// The inverse bind matrices of a skin's joints, kept with it; any at all where no data is to be read. NULL where their
+// data is wrong.
+static const cog_mat4 *read_binds(const skin_joining *with, gltf_skin *skin, char *problem) {
+    if (skin->binds) return skin->binds;
+    cog_mat4 *binds = allocate_items(with->file, skin->joints.count, sizeof *binds);
+    if (with->matrices && skin->inverse_binds != GLTF_NONE &&
+        !gltf_unpack_accessor(with->file, skin->inverse_binds, problem))
+        return nullptr;
+    if (with->matrices && !gltf_read_binds(with->file, skin, binds, problem)) return nullptr;
+    return skin->binds = binds;
+}
+
+static void add_skin_joint(skin_joining *with, uint32_t node, const cog_mat4 *bind) {
+    const uint32_t number = with->joint_count++, first = with->first_numbers[node];
+    with->joints[number] = (skin_joint){node, GLTF_NONE, *bind};
+    if (first == GLTF_NONE) {
+        with->first_numbers[node] = number;
+        return;
+    }
+    with->joints[number].next = with->joints[first].next;
+    with->joints[first].next = number;
+}
+
+static bool is_same_matrix(const cog_mat4 *a, const cog_mat4 *b) {
+    for (uint32_t i = 0; i < 16; i++)
+        if (a->m[i] != b->m[i]) return false;
+    return true;
+}
+
+// The number of the full skin's joint at node with bind, added where there is none yet.
+static uint32_t find_skin_joint(skin_joining *with, uint32_t node, const cog_mat4 *bind) {
+    for (uint32_t i = with->first_numbers[node]; i != GLTF_NONE; i = with->joints[i].next) {
+        if (is_same_matrix(&with->joints[i].bind, bind)) return i;
+        if (with->work_left) with->work_left--;
+        else break;
+    }
+    add_skin_joint(with, node, bind);
+    return with->joint_count - 1;
+}
+
+static int compare_joint_names(const void *a, const void *b) {
+    return gltf_compare_strings(((const named_joint *)a)->name, ((const named_joint *)b)->name);
+}
+
+// The number of the full skin's own joint with the name of node; GLTF_NONE for none.
+static uint32_t find_joint_named_as(skin_joining *with, uint32_t node) {
+    const gltf_node *nodes = with->file->nodes;
+    if (!with->names) {
+        with->names = allocate_items(with->file, with->own_count, sizeof *with->names);
+        for (uint32_t i = 0; i < with->own_count; i++)
+            with->names[i] = (named_joint){nodes[with->joints[i].node].name, i};
+        qsort(with->names, with->own_count, sizeof *with->names, compare_joint_names);
+    }
+    const named_joint wanted = {.name = nodes[node].name};
+    if (!wanted.name.size) return GLTF_NONE;
+    const named_joint *found =
+        bsearch(&wanted, with->names, with->own_count, sizeof *with->names, compare_joint_names);
+    return found ? found->number : GLTF_NONE;
+}
+
+// a's inverse times b. False where a has none, as what is shrunk to nothing.
+static bool divide_matrices(const cog_mat4 *a, const cog_mat4 *b, cog_mat4 *result) {
+    const cog_mat4 inverse = cog_mat4_invert(*a);
+    *result = cog_mat4_mul(inverse, *b);
+    for (uint32_t i = 0; i < 16; i++)
+        if (!isfinite(result->m[i])) return false;
+    return inverse.m[15] != 0;
+}
+
+// What binds a joint at node as bind does, once it follows the joint at match instead, which may rest elsewhere.
+static cog_mat4 move_bind(const skin_joining *with, uint32_t node, uint32_t match, cog_mat4 bind) {
+    cog_mat4 between;
+    if (!with->matrices || is_same_matrix(&with->matrices[match], &with->matrices[node]) ||
+        !divide_matrices(&with->matrices[match], &with->matrices[node], &between))
+        return bind;
+    return cog_mat4_mul(between, bind);
+}
+
+// Joins a pair's skin to the full one, unless they ask for too many joints. False where its data is wrong.
+static bool join_skin(skin_joining *with, gltf_joined_skin *pair, char *problem) {
+    gltf_skin *skin = &with->file->skins[pair->skin];
+    const uint32_t count = skin->joints.count, *nodes = &with->file->node_indices[skin->joints.first];
+    if (count > with->work_left || count > most_skin_joints - with->joint_count) return true;
+    with->work_left -= count;
+    const cog_mat4 *binds = read_binds(with, skin, problem);
+    if (!binds) return false;
+    bool is_apart = true, has_way = false, is_renumbered = false;
+    for (uint32_t i = 0; i < count; i++) is_apart &= with->first_numbers[nodes[i]] >= with->own_count;
+    uint32_t *numbers = allocate_items(with->file, count, sizeof *numbers);
+    pair->most_number = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        uint32_t match = with->first_numbers[nodes[i]];
+        cog_mat4 bind = binds[i], way;
+        if (match == GLTF_NONE && is_apart) {
+            match = find_joint_named_as(with, nodes[i]);
+            if (match != GLTF_NONE) bind = move_bind(with, nodes[i], with->joints[match].node, bind);
+        }
+        numbers[i] = find_skin_joint(with, match == GLTF_NONE ? nodes[i] : with->joints[match].node, &bind);
+        is_renumbered |= numbers[i] != i;
+        if (pair->most_number < numbers[i]) pair->most_number = numbers[i];
+        if (has_way || match >= with->own_count) continue;
+        has_way = divide_matrices(&with->joints[match].bind, &bind, &way);
+        if (has_way) pair->to_full = way;
+    }
+    if (is_renumbered) pair->numbers = numbers;
+    return true;
+}
+
+// Gives the full skin the joints that it has now, in a list of its own after the file's others.
+static void write_joints(skin_joining *with, gltf_skin *skin) {
+    gltf_file *file = with->file;
+    const uint32_t count = with->joint_count, needed = file->node_index_count + count;
+    if (needed > with->index_capacity) {
+        with->index_capacity = 2 * needed;
+        uint32_t *larger = allocate_items(file, with->index_capacity, sizeof *larger);
+        memcpy(larger, file->node_indices, file->node_index_count * sizeof *larger);
+        file->node_indices = larger;
+    }
+    cog_mat4 *binds = allocate_items(file, count, sizeof *binds);
+    for (uint32_t i = 0; i < count; i++) {
+        file->node_indices[file->node_index_count + i] = with->joints[i].node;
+        binds[i] = with->joints[i].bind;
+    }
+    skin->joints = (gltf_node_list){file->node_index_count, count};
+    skin->binds = binds;
+    file->node_index_count = needed;
+}
+
+// Joins the skins of count pairs to their one full skin. False where the data of one is wrong.
+static bool join_to_full_skin(skin_joining *with, gltf_joined_skin *pairs, uint32_t count, char *problem) {
+    gltf_file *file = with->file;
+    gltf_skin *full = &file->skins[pairs->full_skin];
+    size_t most_joints = full->joints.count;
+    with->own_count = full->joints.count;
+    with->joint_count = 0;
+    with->names = nullptr;
+    bool has_others = false;
+    for (uint32_t i = 0; i < count; i++) {
+        const bool is_own = pairs[i].skin == pairs[i].full_skin;
+        pairs[i].joint_count = file->skins[pairs[i].skin].joints.count;
+        pairs[i].most_number = is_own ? pairs[i].joint_count - 1 : GLTF_NONE;
+        pairs[i].to_full = cog_mat4_identity();
+        if (!is_own) most_joints += pairs[i].joint_count;
+        has_others |= !is_own;
+    }
+    if (!has_others || with->own_count > most_skin_joints || with->own_count > with->work_left) return true;
+    with->work_left -= with->own_count;
+    const cog_mat4 *binds = read_binds(with, full, problem);
+    if (!binds) return false;
+    if (most_joints > most_skin_joints) most_joints = most_skin_joints;
+    if (most_joints > with->joint_capacity) {
+        with->joint_capacity = 2 * (uint32_t)most_joints;
+        with->joints = allocate_items(file, with->joint_capacity, sizeof *with->joints);
+    }
+    for (uint32_t i = 0; i < with->own_count; i++)
+        add_skin_joint(with, file->node_indices[full->joints.first + i], &binds[i]);
+    for (uint32_t i = 0; i < count; i++)
+        if (pairs[i].skin != pairs[i].full_skin && !join_skin(with, &pairs[i], problem)) return false;
+    for (uint32_t i = 0; i < with->joint_count; i++) with->first_numbers[with->joints[i].node] = GLTF_NONE;
+    if (with->joint_count > with->own_count) write_joints(with, full);
+    return true;
+}
+
+static int compare_pairs(const void *a, const void *b) {
+    const gltf_joined_skin *left = a, *right = b;
+    const int order = (left->full_skin > right->full_skin) - (left->full_skin < right->full_skin);
+    return order ? order : (left->skin > right->skin) - (left->skin < right->skin);
+}
+
+bool gltf_join_skins(gltf_file *file, const cog_mat4 *matrices, gltf_joined_skin *pairs, uint32_t *count,
+                     char *problem) {
+    if (!*count) return true;
+    qsort(pairs, *count, sizeof *pairs, compare_pairs);
+    uint32_t pair_count = 1;
+    for (uint32_t i = 1; i < *count; i++)
+        if (compare_pairs(&pairs[pair_count - 1], &pairs[i]) != 0) pairs[pair_count++] = pairs[i];
+    *count = pair_count;
+    skin_joining with = {.file = file,
+                         .matrices = matrices,
+                         .first_numbers = allocate_indices(file, file->node_count),
+                         .index_capacity = file->node_index_count,
+                         .work_left = most_joining_work};
+    for (uint32_t first = 0, end; first < pair_count; first = end) {
+        end = first + 1;
+        while (end < pair_count && pairs[end].full_skin == pairs[first].full_skin) end++;
+        if (!join_to_full_skin(&with, &pairs[first], end - first, problem)) return false;
+    }
+    return true;
+}
+
+const gltf_joined_skin *gltf_find_joined_skin(const gltf_joined_skin *pairs, uint32_t count, uint32_t full_skin,
+                                              uint32_t skin) {
+    const gltf_joined_skin wanted = {.full_skin = full_skin, .skin = skin};
+    return count ? bsearch(&wanted, pairs, count, sizeof *pairs, compare_pairs) : nullptr;
 }

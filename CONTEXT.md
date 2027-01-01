@@ -136,6 +136,26 @@ _Avoid_: point, unit, logical pixel
 How finely a game has everything drawn: at half, each thing counts as half as large on the screen, and so is drawn simpler sooner. One number for the whole game.
 _Avoid_: quality, LOD bias, level, which is one of the forms a thing is drawn in
 
+**Level of detail**:
+One of the forms an entity is drawn in, the first the fullest and each next one simpler, chosen in each view by how large the entity stands there, for each part of a model by itself. An artist gives them, and then all parts change at one distance, or cog makes them from the first. A level, where no level of a game could be meant.
+_Avoid_: LOD, which is for names in code alone, proxy, detail, which is the game's one number, mip, which is a texture's
+
+**Full mesh**:
+The first of a thing's levels of detail, which stays its entity's own: what is in view, what a click hits and how large the thing counts go by it at every distance.
+_Avoid_: base mesh, LOD0, which is for an artist's names alone, original
+
+**Share**:
+How far a thing that fades from one level of detail into the next has come, and so which of its pixels each of the two draws, or which a thing that gets too small to be drawn still has.
+_Avoid_: blend factor, alpha, opacity, since neither level is see-through
+
+**Smallest size**:
+How many pixels large an entity with a mesh has to stand in a view to be drawn there at all, one number for the game, which an entity may have its own in place of.
+_Avoid_: cull size, draw distance, which would be in metres, detail, which scales it
+
+**Card**:
+A flat mesh with a picture of a thing on it, which stands for the thing far away. It stands as the artist placed it, or turns to face the camera.
+_Avoid_: billboard, impostor, sprite, which is an entity's own picture
+
 **Material**:
 How a surface looks: a shader with the images, vars and features given to it, and how it blends with what is behind. Many entities share one, and what changes in it changes on all of them.
 _Avoid_: look, skin, which is a mesh's bond to joints, shader, which is only the code
