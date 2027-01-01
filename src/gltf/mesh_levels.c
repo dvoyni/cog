@@ -20,9 +20,12 @@ constexpr double most_triangles_kept = 0.6; // of the last level kept; one with 
 constexpr double least_area = 0.8;          // of the mesh's; one with less has lost leaves, hair or ropes
 
 // Where the attributes that a level is judged by lie.
-enum { POSITION_LOCATION = 0, NORMAL_LOCATION = 1, UV_LOCATION = 2, COLOR_LOCATION = 4 };
+enum {
+    POSITION_LOCATION = 0, NORMAL_LOCATION = 1, UV_LOCATION = 2, COLOR_LOCATION = 4, JOINTS_LOCATION = 5,
+    WEIGHTS_LOCATION = 6
+};
 
-enum { ATTRIBUTE_COUNT = 6 }; // the normal's three, then the colour's
+enum { FIRST_JOINT_ATTRIBUTE = 6, ATTRIBUTE_COUNT = 9 }; // the normal's three, the colour's, then its joints' middle
 
 // A mesh as it is simplified. Its arrays are its own but for vertices.
 typedef struct source_mesh {
@@ -31,9 +34,11 @@ typedef struct source_mesh {
     scene_vertex_layout laid;
     uint32_t *indices; // one for each vertex where the mesh is not indexed
     cog_vec3 *positions;
+    cog_box box; // of them
     float (*attributes)[ATTRIBUTE_COUNT];
     float weights[ATTRIBUTE_COUNT];
     uint8_t *locks;
+    bool is_bent; // by joints
 } source_mesh;
 
 // Copies the indices of a mesh, or, where it has none, makes those that name its vertices in turn.
@@ -72,6 +77,7 @@ static float read_positions(source_mesh *mesh, const cog_mesh_layout *layout) {
         if (!isfinite(p.x) || !isfinite(p.y) || !isfinite(p.z)) return INFINITY;
         gltf_add_to_box(&box, p);
     }
+    mesh->box = box;
     return cog_vec3_length(cog_vec3_sub(box.max, box.min));
 }
 
@@ -107,6 +113,77 @@ static void read_attributes(source_mesh *mesh, const cog_mesh_layout *layout) {
         const float alpha = color->count == 4 ? scene_read_component(color, p, 3) : 1;
         for (uint32_t c = 0; c < 3; c++) attributes[3 + c] = make_finite(scene_read_component(color, p, c) * alpha);
     }
+}
+
+// The joints that a vertex follows, and how much it does each: 0 for none.
+typedef struct followed_joints {
+    uint32_t indices[4];
+    float weights[4];
+} followed_joints;
+
+static followed_joints read_followed_joints(const source_mesh *mesh, const cog_mesh_layout *layout, uint32_t vertex) {
+    constexpr float joint_limit = 1 << 16; // past any skin's last
+    const unsigned char *at = mesh->vertices + (size_t)vertex * mesh->laid.stride;
+    const scene_vertex_format *joint = scene_get_vertex_format(layout->formats[JOINTS_LOCATION]);
+    const scene_vertex_format *weight = scene_get_vertex_format(layout->formats[WEIGHTS_LOCATION]);
+    followed_joints followed = {};
+    for (uint32_t i = 0; i < 4; i++) {
+        const float index = scene_read_component(joint, at + mesh->laid.offsets[JOINTS_LOCATION], i);
+        const float share = make_finite(scene_read_component(weight, at + mesh->laid.offsets[WEIGHTS_LOCATION], i));
+        if (!(share > 0) || !(index >= 0 && index < joint_limit)) continue;
+        followed.indices[i] = (uint32_t)index;
+        followed.weights[i] = share;
+    }
+    return followed;
+}
+
+// Reads the middle of each vertex's joints, each by its weight. It is weighed as the shape is, so that an arm straight
+// at rest keeps the rings that its elbow bends by. A mesh comes with no skin to say where a joint is, so that is the
+// middle of the vertices that follow it, which bends as well.
+static void read_joints(source_mesh *mesh, const cog_mesh_layout *layout) {
+    const scene_vertex_format *joint = scene_get_vertex_format(layout->formats[JOINTS_LOCATION]);
+    if (!joint || scene_is_read_as_floats(joint) || !find_format(layout, WEIGHTS_LOCATION)) return;
+    mesh->is_bent = true;
+    for (int c = 0; c < 3; c++) mesh->weights[FIRST_JOINT_ATTRIBUTE + c] = 1;
+
+    uint32_t joint_count = 1;
+    for (uint32_t i = 0; i < mesh->vertex_count; i++) {
+        const followed_joints followed = read_followed_joints(mesh, layout, i);
+        for (int k = 0; k < 4; k++)
+            if (followed.indices[k] >= joint_count) joint_count = followed.indices[k] + 1;
+    }
+    // Of each, the sum of its vertices, and of their weights.
+    cog_vec4 *joints = core_api->alloc_zero(joint_count * sizeof *joints);
+    // From the box's corner and against its largest side, the unit that attributes are weighed in.
+    const cog_vec3 corner = mesh->box.min, size = cog_vec3_sub(mesh->box.max, corner);
+    const float scale = 1 / fmaxf(size.x, fmaxf(size.y, size.z));
+    for (uint32_t i = 0; i < mesh->vertex_count; i++) {
+        const followed_joints followed = read_followed_joints(mesh, layout, i);
+        const cog_vec3 place = cog_vec3_scale(cog_vec3_sub(mesh->positions[i], corner), scale);
+        for (int k = 0; k < 4; k++) {
+            cog_vec4 *sum = &joints[followed.indices[k]];
+            const float weight = followed.weights[k];
+            *sum = (cog_vec4){sum->x + weight * place.x, sum->y + weight * place.y, sum->z + weight * place.z,
+                              sum->w + weight};
+        }
+    }
+    for (uint32_t i = 0; i < mesh->vertex_count; i++) {
+        const followed_joints followed = read_followed_joints(mesh, layout, i);
+        cog_vec3 middle = {};
+        float total = 0;
+        for (int k = 0; k < 4; k++) {
+            if (!(followed.weights[k] > 0)) continue;
+            const cog_vec4 sum = joints[followed.indices[k]];
+            middle = cog_vec3_add(middle, cog_vec3_scale((cog_vec3){sum.x, sum.y, sum.z}, followed.weights[k] / sum.w));
+            total += followed.weights[k];
+        }
+        if (!(total > 0)) continue;
+        float *attributes = &mesh->attributes[i][FIRST_JOINT_ATTRIBUTE];
+        attributes[0] = make_finite(middle.x / total);
+        attributes[1] = make_finite(middle.y / total);
+        attributes[2] = make_finite(middle.z / total);
+    }
+    core_api->free(joints);
 }
 
 // Locks the seams between UVs, whose sides would take each other's part of the image.
@@ -155,6 +232,7 @@ static kept_indices simplify(const source_mesh *mesh, float diagonal, bool has_v
                                         .weights = mesh->weights,
                                         .locks = mesh->locks,
                                         .attribute_count = ATTRIBUTE_COUNT,
+                                        .keeps_even = mesh->is_bent,
                                         .vertex_count = mesh->vertex_count};
     uint32_t count = mesh->index_count;
     for (size_t i = 0; i < sizeof errors / sizeof *errors; i++) {
@@ -222,6 +300,7 @@ bool gltf_mesh_levels_make(cog_mesh_layout layout, cog_bytes vertices, cog_bytes
         if (diagonal > 0 && isfinite(diagonal) &&
             gltf_is_quick_to_simplify(mesh.indices, mesh.index_count, mesh.positions, mesh.vertex_count)) {
             read_attributes(&mesh, &layout);
+            read_joints(&mesh, &layout);
             lock_seams(&mesh, &layout);
             gltf_join_equal_vertices(mesh.indices, mesh.index_count, mesh.vertices, mesh.vertex_count,
                                      mesh.laid.stride);

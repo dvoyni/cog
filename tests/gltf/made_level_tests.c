@@ -1,7 +1,7 @@
 // The simpler levels of detail that cog makes of a model's meshes as it loads (architecture.md, Models, Levels in a
 // file, and those cog makes): which get them, where they are turned on and off, what the prefab and a save hold, a lost
-// device, a blended mesh's order, and the line in the log for a mesh that cannot be made simpler. How a mesh's levels
-// are made is in mesh_lods_tests.c. Each body is a child's, on headless.
+// device, a blended mesh's order, the sizes of what a skin draws larger, and the line in the log for a mesh that cannot
+// be made simpler. How a mesh's levels are made is in mesh_lods_tests.c. Each body is a child's, on headless.
 
 #include "gltf/good_files.h"
 #include "run.h"
@@ -23,8 +23,9 @@ static struct {
     float positions[2 * BALL_VERTICES][3];
     uint16_t indices[RINGS][2][SEGMENTS][6];
     float leaves[LEAVES][3][3];
+    uint8_t weights[2 * BALL_VERTICES][4]; // of the one joint
 } data;
-static_assert(sizeof data == 5304 + 4608 + 36000);
+static_assert(sizeof data == 5304 + 4608 + 36000 + 1768);
 
 static void make_data(void) {
     constexpr float pi = 3.14159265f;
@@ -34,6 +35,7 @@ static void make_data(void) {
         const float down = (float)(of_ball / (SEGMENTS + 1)) * (pi / RINGS);
         const float position[3] = {sinf(down) * cosf(turn) + 3 * (float)ball, cosf(down), sinf(down) * sinf(turn)};
         memcpy(data.positions[i], position, sizeof position);
+        data.weights[i][0] = 255;
     }
     for (uint32_t ring = 0; ring < RINGS; ring++)
         for (uint32_t ball = 0; ball < 2; ball++)
@@ -59,12 +61,14 @@ static void make_data(void) {
     ACCESSOR("\"bufferView\": 0, ", "5126", "442", "VEC3") ", "                                                        \
     ACCESSOR("\"bufferView\": 1, ", "5123", "2304", "SCALAR") ", "                                                     \
     ACCESSOR("\"bufferView\": 1, ", "5123", "297", "SCALAR") ", " /* 99 triangles */                                   \
-    ACCESSOR("", "5121", "442", "VEC4") ", " ACCESSOR("", "5126", "442", "VEC4") ", "                                  \
+    ACCESSOR("", "5121", "442", "VEC4") ", "                                                                           \
+    ACCESSOR("\"bufferView\": 3, \"normalized\": true, ", "5121", "442", "VEC4") ", "                                 \
     ACCESSOR("", "5126", "442", "VEC3") ", " ACCESSOR("\"bufferView\": 2, ", "5126", "3000", "VEC3") "], "             \
     "\"bufferViews\": [{\"buffer\": 0, \"byteLength\": 5304}, "                                                        \
     "{\"buffer\": 0, \"byteOffset\": 5304, \"byteLength\": 4608}, "                                                    \
-    "{\"buffer\": 0, \"byteOffset\": 9912, \"byteLength\": 36000}], "                                                  \
-    "\"buffers\": [{\"byteLength\": 45912, \"uri\": \"data.bin\"}]}"
+    "{\"buffer\": 0, \"byteOffset\": 9912, \"byteLength\": 36000}, "                                                   \
+    "{\"buffer\": 0, \"byteOffset\": 45912, \"byteLength\": 1768}], "                                                  \
+    "\"buffers\": [{\"byteLength\": 47680, \"uri\": \"data.bin\"}]}"
 #define MESH(parts) "{\"primitives\": [" parts "]}"
 #define BALLS(material) "{\"attributes\": {\"POSITION\": 0}, \"indices\": 1, \"material\": " material "}"
 #define FEW "{\"attributes\": {\"POSITION\": 0}, \"indices\": 2}"
@@ -122,6 +126,22 @@ static cog_gfx_buffer create_buffer_part(cog_resource res, uint32_t usage, cog_b
     return wrapped_gfx->buffer_create_part(res, usage, bytes);
 }
 
+static const cog_scene_api *wrapped_scene;
+static float listed_pixels[COG_MESH_MAX_LODS]; // of the last list made
+
+static cog_mesh_lods create_mesh_lods(cog_resource res, const cog_mesh_lod *lods, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) listed_pixels[i] = lods[i].pixels;
+    return wrapped_scene->mesh_lods_create(res, lods, count);
+}
+
+static void *wrap_scene(void *, const void *current, uint32_t *) {
+    static cog_scene_api api;
+    wrapped_scene = current;
+    api = *wrapped_scene;
+    api.mesh_lods_create = create_mesh_lods;
+    return &api;
+}
+
 static void *wrap_gfx(void *, const void *current, uint32_t *) {
     static cog_gfx_api api;
     wrapped_gfx = current;
@@ -166,6 +186,7 @@ static void run(void (*checks)(void)) {
     test_register_headless();
     cog_plugin_register_builtins_3d();
     cog_api_register(COG_GFX_API, wrap_gfx, nullptr);
+    cog_api_register(COG_SCENE_API, wrap_scene, nullptr);
     test_get_apis();
     core_api->set_log_level(COG_LOG_WARN); // without cog's start line
     CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.no_audio = true}, run_body, (void *)checks));
@@ -188,9 +209,10 @@ static void check_choice(void) {
     CHECK_EQ_STR("mesh_lods/0/0", get_shown(hero, "Stone"));
     CHECK(count_levels("hero.gltf#mesh_lods/1/0") >= 3);
     CHECK_EQ_STR("", logged);
-    // One of 99 triangles, one that a skin would bend and one with morph targets have their mesh alone.
-    static const char *const plain[] = {"0/1", "0/2", "2/0"};
-    for (uint32_t i = 0; i < 3; i++) {
+    CHECK(count_levels("hero.gltf#mesh_lods/0/2") >= 3); // joints or not
+    // One of 99 triangles and one with morph targets have their mesh alone.
+    static const char *const plain[] = {"0/1", "2/0"};
+    for (uint32_t i = 0; i < 2; i++) {
         char id[32];
         snprintf(id, sizeof id, "hero.gltf#mesh_lods/%s", plain[i]);
         CHECK_EQ_UINT(0, count_levels(id));
@@ -290,6 +312,39 @@ TEST_CHILD(keeps_an_order) {
 
 TEST(a_blended_meshs_levels_keep_the_order_of_its_triangles) {
     CHECK_CHILD_PASSED(keeps_an_order);
+}
+
+// ---- what a skin draws larger than it is stored
+
+// Loads the balls bent by a bone below an armature of that scale, and keeps the sizes of their levels.
+static void list_bent_sizes(const char *id, const char *scale, float *pixels) {
+    char text[2000];
+    snprintf(text, sizeof text,
+             FILE_OF(MESH(BENT), "{\"name\": \"Hero\", \"children\": [2, 3]}, "
+                                 "{\"name\": \"Armature\", \"scale\": [%s, %s, %s], \"children\": [0]}, "
+                                 "{\"name\": \"Body\", \"mesh\": 0, \"skin\": 0}"),
+             scale, scale, scale);
+    CHECK_EQ_STR("mesh_lods/0/0", get_shown(load(id, text, nullptr), "Body"));
+    memcpy(pixels, listed_pixels, sizeof listed_pixels);
+}
+
+static void check_bent_sizes(void) {
+    float plain[COG_MESH_MAX_LODS], larger[COG_MESH_MAX_LODS];
+    list_bent_sizes("plain.gltf", "1", plain);
+    list_bent_sizes("larger.gltf", "100", larger);
+    const uint32_t count = count_levels("plain.gltf#mesh_lods/0/0");
+    CHECK(count >= 3);
+    CHECK_EQ_UINT(count, count_levels("larger.gltf#mesh_lods/0/0"));
+    for (uint32_t i = 1; i < count; i++) CHECK(fabsf(larger[i] * 100 / plain[i] - 1) < 1e-4f);
+    CHECK(plain[1] > 99 && plain[1] < 201);
+}
+
+TEST_CHILD(corrects_sizes) {
+    run(check_bent_sizes);
+}
+
+TEST(a_mesh_stored_a_hundred_times_too_small_changes_level_where_its_skins_size_says) {
+    CHECK_CHILD_PASSED(corrects_sizes);
 }
 
 // ---- what cannot be made simpler

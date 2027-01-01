@@ -1,8 +1,8 @@
 // The simpler levels that cog makes of a mesh (gltf/mesh_levels.h; architecture.md, Models, Levels in a file, and those
 // cog makes): which a round, textured mesh gets, how far off they are, its buffers and their order; its seams; what
-// gets none, and quickly; and what is weighed beside the shape. Then, in a child on headless, the list that
-// cog_mesh_lods_make gives of them, by what a view draws at each size, one of the mesh alone, one refused, and its
-// meshes gone with it.
+// gets none, and quickly; what is weighed beside the shape; and a straight arm's, bent by its joints. Then, in a child
+// on headless, the list that cog_mesh_lods_make gives of them, by what a view draws at each size, one of the mesh
+// alone, one refused, and its meshes gone with it.
 
 #include "gltf/mesh_levels.h"
 #include "cog.h"
@@ -258,6 +258,87 @@ TEST(a_mesh_with_no_indices_is_joined_first_and_one_with_a_position_that_is_no_n
     gltf_mesh_levels_free(&levels);
     corners[7].position.x = NAN;
     CHECK(!gltf_mesh_levels_make(full_layout, COG_BYTES(corners), (cog_bytes){}, false, &levels));
+}
+
+// ---- what joints bend
+
+typedef struct arm_vertex {
+    cog_vec3 position;
+    uint8_t joints[4], weights[4];
+} arm_vertex;
+
+static const cog_mesh_layout arm_layout = {{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_NONE, COG_GFX_VERTEX_NONE,
+                                            COG_GFX_VERTEX_NONE, COG_GFX_VERTEX_NONE, COG_GFX_VERTEX_UINT8X4,
+                                            COG_GFX_VERTEX_UNORM8X4}};
+
+// Where a vertex stands once the arm's joint 3, at the origin, is turned.
+static cog_vec3 bend(const arm_vertex *v, cog_quat turn) {
+    cog_vec3 bent = {};
+    for (int i = 0; i < 4; i++) {
+        const cog_vec3 place = v->joints[i] == 3 ? cog_quat_rotate(turn, v->position) : v->position;
+        bent = cog_vec3_add(bent, cog_vec3_scale(place, (float)v->weights[i] / 255));
+    }
+    return bent;
+}
+
+static float measure_to_segment(cog_vec3 p, cog_vec3 a, cog_vec3 b) {
+    const cog_vec3 along = cog_vec3_sub(b, a), from = cog_vec3_sub(p, a);
+    const float length = cog_vec3_dot(along, along);
+    const float at = length > 0 ? cog_clamp(cog_vec3_dot(from, along) / length, 0, 1) : 0;
+    return cog_vec3_length(cog_vec3_sub(from, cog_vec3_scale(along, at)));
+}
+
+static float measure_to_triangle(cog_vec3 p, const cog_vec3 corners[3]) {
+    const cog_vec3 normal = cog_vec3_cross(cog_vec3_sub(corners[1], corners[0]), cog_vec3_sub(corners[2], corners[0]));
+    const float area = cog_vec3_length(normal);
+    float nearest = INFINITY;
+    bool is_over = area > 0;
+    for (int i = 0; i < 3; i++) {
+        const cog_vec3 a = corners[i], b = corners[(i + 1) % 3];
+        nearest = fminf(nearest, measure_to_segment(p, a, b));
+        is_over = is_over && cog_vec3_dot(cog_vec3_cross(cog_vec3_sub(b, a), cog_vec3_sub(p, a)), normal) >= 0;
+    }
+    return is_over ? fabsf(cog_vec3_dot(cog_vec3_sub(p, corners[0]), normal)) / area : nearest;
+}
+
+TEST(a_straight_arms_levels_bend_at_its_elbow_as_far_off_as_their_sizes_say) {
+    // A tube along x from -6 to 6, its rings needless while it is straight. It follows joint 1 on the left, 3 on the
+    // right and both around the middle.
+    enum { AROUND = 16, ALONG = 48 };
+    make_grid(AROUND, ALONG);
+    static arm_vertex arm[(AROUND + 1) * (ALONG + 1)];
+    for (uint32_t i = 0; i < vertex_count; i++) {
+        const float turn = (float)(i % (AROUND + 1) % AROUND) * (2 * pi / AROUND);
+        const float x = (float)(i / (AROUND + 1)) / ALONG * 12 - 6;
+        const float over = cog_clamp(x / 4 + 0.5f, 0, 1);
+        const uint8_t right = (uint8_t)(255 * over * over * (3 - 2 * over));
+        arm[i] = (arm_vertex){{x, cosf(turn), sinf(turn)}, {1, 3}, {(uint8_t)(255 - right), right}};
+    }
+    gltf_mesh_levels levels;
+    CHECK(gltf_mesh_levels_make(arm_layout, (cog_bytes){arm, sizeof arm},
+                                (cog_bytes){indices, index_count * sizeof *indices}, false, &levels));
+    CHECK(levels.count >= 3);
+    const cog_quat bent = cog_quat_from_axis_angle((cog_vec3){0, 0, 1}, 0.5f); // radians
+    static cog_vec3 shared[2 * sizeof arm / sizeof *arm]; // the full mesh's vertices, then its levels', bent
+    const uint32_t shared_count = (uint32_t)(levels.vertices.size / sizeof *arm);
+    CHECK(shared_count <= sizeof shared / sizeof *shared);
+    for (uint32_t i = 0; i < shared_count; i++) shared[i] = bend(&((const arm_vertex *)levels.vertices.ptr)[i], bent);
+    const float diagonal = sqrtf(12 * 12 + 2 * 2 + 2 * 2);
+    for (uint32_t level = 1; level < levels.count; level++) {
+        const uint32_t *triangles = (const uint32_t *)levels.indices.ptr + levels.parts[level].first_index;
+        float farthest = 0;
+        for (uint32_t i = 0; i < vertex_count; i++) {
+            const cog_vec3 place = bend(&arm[i], bent);
+            float nearest = INFINITY;
+            for (uint32_t k = 0; k < levels.parts[level].index_count; k += 3) {
+                const cog_vec3 corners[3] = {shared[triangles[k]], shared[triangles[k + 1]], shared[triangles[k + 2]]};
+                nearest = fminf(nearest, measure_to_triangle(place, corners));
+            }
+            farthest = fmaxf(farthest, nearest);
+        }
+        CHECK(farthest * levels.pixels[level] / diagonal < 2); // pixels, at its size
+    }
+    gltf_mesh_levels_free(&levels);
 }
 
 // ---- the list, through scene's api
