@@ -1291,8 +1291,13 @@ static void write_instance_numbers(scene_render *r, const layout *l, uint32_t *n
         const uint32_t end = b->first + b->count;
         if (!r->looks[b->look].numbered) {
             for (uint32_t i = b->first; i < end; i++) {
-                const scene_moved_pair moved = r->moved.given[l->order[i] & scene_slot_mask];
-                numbers[i] = moved.first_vertex ? scene_moved_add_pair(&r->moved, moved) : moved.first_joint;
+                const scene_moved_entity *given = &r->moved.given[l->order[i] & scene_slot_mask];
+                // The second of two rows is the one that comes.
+                const uint32_t share = l->order[i] >> scene_share_shift;
+                const uint32_t first_vertex = given->first_vertices[share && share < scene_share_going];
+                numbers[i] = first_vertex
+                                 ? scene_moved_add_pair(&r->moved, (scene_moved_pair){given->first_joint, first_vertex})
+                                 : given->first_joint;
             }
             continue;
         }
@@ -1454,8 +1459,8 @@ static void apply_drawings(scene_render *r, layout *l, cog_arena *arena) {
     for (uint32_t i = 0; i < r->drawings.count; i++) {
         const scene_drawing *drawing = &r->drawings.items[i];
         const uint32_t slot = r->ordered[drawing->node];
-        const scene_moved_pair moved = r->moved.given[slot];
-        if (moved.first_joint | moved.first_vertex) {
+        const scene_moved_entity *moved = &r->moved.given[slot];
+        if (moved->first_joint | moved->first_vertices[0] | moved->first_vertices[1]) {
             core_api->fail_at_call(call, "entity %u was given joints or vertices after its drawing, which is dropped",
                                    r->nodes[slot].entity.index);
             continue;
@@ -1512,12 +1517,12 @@ static void add_told(scene_render *r, uint32_t index, const seen_node *seen) {
     told->materials[row] = drawn->material;
     told->nodes[row] = index;
     told->first_joints[row] = r->moved.given[slot].first_joint;
-    told->first_vertices[row] = r->moved.given[slot].first_vertex;
+    told->first_vertices[row] = 0;
 }
 
 // Calls COG_SCENE_DRAW_HOOK's subscribers, where there are any, with the entities l's view, culled, shows and where
-// each's joints' matrices and moved vertices begin, as the frame's views before it left them, and keeps what they wrote
-// and how they have each drawn.
+// each's joints' matrices begin, as the frame's views before it left them, and keeps what they wrote and how they have
+// each drawn.
 static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, cog_arena *arena) {
     l->has_moved = l->has_numbers = false;
     l->repeated_count = 0;
@@ -1539,16 +1544,16 @@ static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, c
                                             l->v.detail});
     r->calling_draw_subscribers = false;
     for (uint32_t i = 0; i < told->count; i++) {
-        scene_moved_pair *given = &r->moved.given[r->ordered[told->nodes[i]]];
-        scene_moved_pair written = {told->first_joints[i], told->first_vertices[i]};
+        scene_moved_entity *given = &r->moved.given[r->ordered[told->nodes[i]]];
+        scene_moved_entity written = {told->first_joints[i], {told->first_vertices[i]}};
         if (r->seen_nodes[told->nodes[i]].share) {
-            // What was written for either of its two rows is the entity's.
+            // The joints written for either of its two rows are the entity's.
             i++;
             if (written.first_joint == given->first_joint) written.first_joint = told->first_joints[i];
-            if (written.first_vertex == given->first_vertex) written.first_vertex = told->first_vertices[i];
+            written.first_vertices[1] = told->first_vertices[i];
         }
         *given = written;
-        l->has_moved |= (written.first_joint | written.first_vertex) != 0;
+        l->has_moved |= (written.first_joint | written.first_vertices[0] | written.first_vertices[1]) != 0;
     }
     if (r->drawings.count) apply_drawings(r, l, arena);
 }

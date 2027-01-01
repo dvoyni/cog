@@ -399,9 +399,14 @@ typedef struct scene_moved_run {
     uint32_t place, first;
 } scene_moved_run;
 
+// What an entity was given: joints' matrices, for the frame, and moved vertices, for the view: its row's, and, where it
+// fades and so has two, those of the second too.
+typedef struct scene_moved_entity {
+    uint32_t first_joint, first_vertices[2];
+} scene_moved_entity;
+
 typedef struct scene_moved {
-    scene_moved_pair *given;   // each entity's in the frame, by its slot in the mirror; NULL where the hook has no
-                               // subscribers
+    scene_moved_entity *given; // each entity's, by its slot in the mirror; NULL where the hook has no subscribers
     uint32_t step_count;       // given a place in the frame, the first, nobody's, among them
     cog_joint_matrix *written; // what the CPU writes in the frame, matrices and pairs, a step each
     uint32_t written_count, written_capacity;
