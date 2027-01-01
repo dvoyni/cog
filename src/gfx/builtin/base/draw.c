@@ -515,10 +515,25 @@ static cog_gfx_draw_plan plan_draw(const cog_gfx_pipeline_object *p, bool indexe
     };
 }
 
-// Has the implementation encode plan, counting it as a draw where profiling is on, unless the device refused it.
+// The triangles plan draws, each times its instances: none for lines and points, nor for an indirect draw, whose counts
+// only the GPU reads. A strip counts as one piece, since only the GPU reads the indices that may cut it.
+static uint64_t count_triangles(const cog_gfx_draw_plan *plan) {
+    uint64_t triangles = 0;
+    if (plan->pipeline->desc.primitive == COG_GFX_TRIANGLES)
+        triangles = plan->count / 3;
+    else if (plan->pipeline->desc.primitive == COG_GFX_TRIANGLE_STRIP && plan->count > 2)
+        triangles = plan->count - 2;
+    return triangles * plan->instance_count;
+}
+
+// Has the implementation encode plan, counting it as a draw, and its triangles, where profiling is on, unless the
+// device refused it.
 static void encode_draw(const cog_gfx_draw_plan *plan, const char *call) {
     static cog_kept_metric draws = {"cog.gfx.draws", COG_METRIC_COUNT, false};
-    if (cog_gfx_hooks.encode_draw(plan, call)) metric_count(&draws, 1);
+    static cog_kept_metric triangles = {"cog.gfx.triangles", COG_METRIC_COUNT, false};
+    if (!cog_gfx_hooks.encode_draw(plan, call) || !is_metric_on(&draws)) return;
+    metric_count(&draws, 1);
+    metric_count(&triangles, (double)count_triangles(plan));
 }
 
 void gfx_draw(uint32_t first_vertex, uint32_t vertex_count, uint32_t first_instance, uint32_t instance_count) {
