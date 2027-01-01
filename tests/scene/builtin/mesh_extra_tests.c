@@ -49,7 +49,7 @@ static void find_pipelines(const char *wgsl, cog_mesh plain, cog_mesh flagged, u
     // The first time asks for the variants.
     for (int time = 0; time < 2; time++) {
         for (int i = 0; i < 2; i++)
-            pipelines[i] = scene_material_pipeline(material, "color", scene_mesh_ready(meshes[i], "test"), false,
+            pipelines[i] = scene_material_pipeline(material, "color", scene_mesh_ready(meshes[i], "test"), false, false,
                                                    (scene_flag_names){}, &targets, "test")
                                .pipeline.id;
         CHECK(step_until_variants_ready());

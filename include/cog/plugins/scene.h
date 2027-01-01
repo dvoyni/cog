@@ -166,6 +166,10 @@ typedef struct cog_material_desc {
 //   taking derivatives. The built-in sprite and text shaders clip, and cog:wgsl/sprite's cog_sprite_sample does.
 //   #include cog:wgsl/face_camera gives cog_face_camera(world, normal), which turns an entity's world transform so that
 //   its card faces the camera, as lit and unlit do under FACE_CAMERA.
+//   #include cog:wgsl/fade gives cog_fade(instance, position), by which a shader fades from a level of detail into the
+//   next, as lit and unlit do: it discards a fragment, whose @builtin(position) is position, that is the other level's,
+//   called in the fragment stage after anything taking derivatives, under the flag IS_FADING, which scene sets for what
+//   fades.
 
 // Cameras: entities carrying cog_camera. The camera entity's world transform places it; it looks down its -Z axis, +Y up.
 // A zero-filled cog_camera is a perspective camera that clears to black. Aspect comes from the viewport's pixel size.
@@ -481,13 +485,16 @@ typedef struct cog_moved_vertex {
 
 typedef struct cog_scene_draw_data {
     cog_scene         scene;
-    const cog_entity *entities;       // those the view shows after culling, each once, in no particular order
-    uint32_t          entity_count;
-    const cog_mesh     *meshes;       // what each of entities draws in this view, its level's; 0 for one with no mesh
+    const cog_entity *entities;       // a row for each the view shows after culling, and two, one right after the
+                                      // other, the fuller first, for one that fades from a level into the next; in no
+                                      // particular order otherwise
+    uint32_t          entity_count;   // the rows
+    const cog_mesh     *meshes;       // what each row draws, its level's; 0 for an entity with no mesh
     const cog_material *materials;    // and the material it draws with
-    uint32_t         *first_joints;   // for each of entities, where its joints' matrices begin, by
-                                      // scene_api->joint_matrices_add: 0 = none, the mesh drawn as it is. A
-                                      // subscriber writes it, and what it wrote stands for the frame's later views too
+    uint32_t         *first_joints;   // for each row, where its joints' matrices begin, by
+                                      // scene_api->joint_matrices_add: 0 = none, the mesh drawn as it is. A subscriber
+                                      // writes it for one of an entity's two rows or both, which have the same, and
+                                      // what it wrote stands for the entity in the frame's later views too
     uint32_t         *first_vertices;    // the same for where its moved vertices begin, by
                                          // scene_api->moved_vertices_add: 0 = none, the mesh drawn in its own shape. For
                                          // an entity whose mesh has the flag HAS_MORPH_TARGETS, one for each vertex of
@@ -790,6 +797,11 @@ typedef struct cog_scene_api {
     // where it has one. Sprites, texts, and a mesh whose box has no size, are always drawn. One below 0, or not finite,
     // is refused, setting the last error.
     COG_THREADSAFE void (*set_smallest_size)(float pixels);
+
+    // How long one level takes to fade into the next, as a part of the size where it begins, from the next frame drawn:
+    // 0.2 by default, so what begins at 200 pixels has ended at 160. It ends at the next level's size at the latest. 0 =
+    // levels switch at once. One below 0, 1 or more, or not finite, is refused, setting the last error.
+    COG_THREADSAFE void (*set_detail_fade)(float part);
 } cog_scene_api;
 
 #define COG_SCENE_API         "cog.scene"

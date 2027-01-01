@@ -102,6 +102,7 @@ static const cog_scene_api api = {
     .material_lods_destroy = scene_material_lods_destroy,
     .smallest_size_component = scene_smallest_size_component,
     .set_smallest_size = scene_set_smallest_size,
+    .set_detail_fade = scene_set_detail_fade,
 };
 
 // cog's scene, in the place of whatever is there.

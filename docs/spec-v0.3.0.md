@@ -2655,8 +2655,10 @@ fn cog_slot(instance: u32) -> u32 {
 ```wgsl
 #include cog:wgsl/scene
 
+//#if IS_FADING
 // Blue noise of 32 x 32, a number from 0 to 127 for each pixel, four to one of these, each number 8 times.
 const cog_fade_noise = array<u32, 256>(...);
+//#endif
 
 // Drops the fragment where the draw's instance, one of two levels of detail that fade into each other, leaves the pixel
 // to the other, and where a thing too small to be drawn goes. position is the fragment's @builtin(position). Called in the

@@ -1,6 +1,7 @@
-// The size under which each level of a list is drawn (architecture.md, Scene, Levels of detail), which render.c asks for
-// once a frame, the smallest size, under which an entity is not drawn at all, and what each camera chose in the last
-// frame. The choice by all three, which its culling makes for each entity and view, is by scene.h's inline functions.
+// The size under which each level of a list is drawn and how far below it it has come (architecture.md, Scene, Levels of
+// detail), which render.c asks for once a frame, the smallest size, under which an entity is not drawn at all, and what
+// each camera chose in the last frame. The choice by all of them, which its culling makes for each entity and view, is
+// by scene.h's inline functions.
 //
 // Two frames' choices are held while a frame is drawn: each of its views reads the last one's, and the camera's own
 // writes this one's, so whichever is drawn first, all choose by the same.
@@ -33,6 +34,41 @@ float scene_get_smallest_size(void) {
     float pixels;
     __atomic_load(&smallest_size, &pixels, __ATOMIC_RELAXED);
     return pixels;
+}
+
+// The game's, read and written atomically, from any thread.
+static float detail_fade = 0.2f;
+
+void scene_set_detail_fade(float part) {
+    if (!isfinite(part) || part < 0 || part >= 1) {
+        core_api->fail_at_call("scene_api->set_detail_fade", "part is %g, not a number from 0 to below 1", (double)part);
+        return;
+    }
+    __atomic_store(&detail_fade, &part, __ATOMIC_RELAXED);
+}
+
+float scene_get_detail_fade(void) {
+    float part;
+    __atomic_load(&detail_fade, &part, __ATOMIC_RELAXED);
+    return part;
+}
+
+void scene_find_level_fades(scene_levels *levels, float part) {
+    levels->items[0].end_squared = INFINITY;
+    float next_squared = 0; // the largest size of the levels after this one, where the next begins
+    for (uint32_t i = levels->count; i-- > 1;) {
+        scene_level *level = &levels->items[i];
+        // One that takes over at no larger a size than this is never drawn above it.
+        uint32_t before = i - 1;
+        while (before && levels->items[before].pixels_squared <= level->pixels_squared) before--;
+        level->look_before = levels->items[before].look;
+        // One stood in for by the level before, or with no mesh beside it, is drawn alone from the start.
+        const bool is_alone = level->look == level->look_before || level->look == scene_no_look ||
+                              level->look_before == scene_no_look;
+        const float kept = is_alone ? 1 : 1 - part;
+        level->end_squared = fmaxf(level->pixels_squared * kept * kept, next_squared);
+        next_squared = fmaxf(next_squared, level->pixels_squared);
+    }
 }
 
 uint8_t *scene_keep_levels(scene_kept_levels **first, cog_entity camera, uint64_t frame, float pixels,
