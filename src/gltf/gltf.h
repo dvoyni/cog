@@ -179,6 +179,8 @@ typedef struct gltf_node_list {
 typedef struct gltf_skin {
     gltf_node_list joints;  // in the order the vertices count them
     uint32_t inverse_binds; // an accessor of a matrix for each, or more; GLTF_NONE where they move nothing
+    const cog_mat4 *binds;  // a matrix for each, in the accessor's place, once gltf_join_skins read them; else NULL
+    bool is_left_out;       // only levels of detail had it, whose objects are gone; it then has no joint
 } gltf_skin;
 
 // How what a channel moves gets from one key to the next: at once, in a line, or along the curve that the tangents at
@@ -437,6 +439,22 @@ bool gltf_read_elements(const gltf_file *file, uint32_t index, gltf_element_arra
 // has room for all their components. False as gltf_read_elements, and threads may call it as that.
 bool gltf_read_floats(const gltf_file *file, uint32_t index, float *floats, char *problem);
 
+// Reads the inverse bind matrices of a skin's joints, those that move nothing where it has none, into binds, which has
+// room for them. False as gltf_read_elements, and threads may call it as that.
+bool gltf_read_binds(const gltf_file *file, const gltf_skin *skin, cog_mat4 *binds, char *problem);
+
+// Orders texts by their bytes, as qsort asks.
+static inline int gltf_compare_strings(cog_json_string a, cog_json_string b) {
+    const size_t shorter = a.size < b.size ? a.size : b.size;
+    const int order = shorter ? memcmp(a.ptr, b.ptr, shorter) : 0;
+    return order ? order : (a.size > b.size) - (a.size < b.size);
+}
+
+// The skin that a node has its mesh bent by; GLTF_NONE for none.
+static inline uint32_t gltf_get_mesh_skin(const gltf_file *file, const gltf_node *node) {
+    return node->mesh != GLTF_NONE && file->meshes[node->mesh].has_joints ? node->skin : GLTF_NONE;
+}
+
 // How many numbers a key of the channel has, a curve's without its tangents; 0 for weights of no targets.
 static inline uint32_t gltf_count_key_numbers(const gltf_file *file, const gltf_channel *channel) {
     switch (channel->kind) {
@@ -516,11 +534,40 @@ typedef struct gltf_skeletons {
 // of a mesh that is below none of the skeletons found with every such channel told not to, and that mesh gets one.
 gltf_skeletons gltf_find_skeletons(const gltf_file *file, const bool *channel_moves);
 
-// ---- meshopt.c, for the loader and mesh_levels.c alone
+// The skin that bends a mesh's simpler level, joined to the one that bends the full mesh, which then has the joints of
+// both.
+typedef struct gltf_joined_skin {
+    uint32_t full_skin, skin;
+    // By a joint of skin, as the level's vertices count them, its number among full_skin's; NULL where each has its
+    // own.
+    const uint32_t *numbers;
+    uint32_t joint_count; // of skin
+    uint32_t most_number; // the largest of them; GLTF_NONE for skins not joined, of more joints than any real file's
+    cog_mat4 to_full;     // from the space that the level is stored in to the full mesh's, by one of its joints
+} gltf_joined_skin;
+
+// Joins the skins of each of count pairs, told by their full_skin and skin, whose joints are all in the file's tree,
+// sorts them, and gives in *count how many are left with each pair once. A joint of skin is the full one's by its node,
+// or, where the two have no node in common, as on two armatures, by its name, and then stands at rest where its own
+// node does. Any other is added after the full one's own, as is one that binds the mesh elsewhere, so that what counts
+// the full one's finds them as before. matrices are those of the nodes at rest, in one space; NULL has the joints alone
+// joined, and no data read. False where the data is wrong, with what is in problem.
+bool gltf_join_skins(gltf_file *file, const cog_mat4 *matrices, gltf_joined_skin *pairs, uint32_t *count,
+                     char *problem);
+
+// The pair of these two among those that gltf_join_skins left; NULL for none.
+const gltf_joined_skin *gltf_find_joined_skin(const gltf_joined_skin *pairs, uint32_t count, uint32_t full_skin,
+                                              uint32_t skin);
+
+// ---- meshopt.c, for the loader, skeletons.c, clips.c and mesh_levels.c alone
 
 // Unpacks the packed view at index, its buffer having its bytes, into its size bytes at unpacked, aligned to 4. False
 // where its data is damaged. It keeps and changes nothing else, so threads may each unpack a view of one file.
 bool gltf_unpack_view(const gltf_file *file, uint32_t index, uint8_t *unpacked);
+
+// Unpacks the views of the accessor at index that are packed and not unpacked yet, in file's memory. False where the
+// data of one is damaged, with that in problem, which has room for GLTF_PROBLEM_SIZE bytes.
+bool gltf_unpack_accessor(gltf_file *file, uint32_t index, char *problem);
 
 // What of a vertex its tangent is made from, all as glTF has it.
 typedef struct gltf_surface_point {

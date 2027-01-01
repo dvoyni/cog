@@ -396,17 +396,10 @@ bool gltf_unpack_model_view(cog_resource res, gltf_file *file, uint32_t index) {
 
 // Unpacks the views of an accessor that are packed. False where one's data is damaged, which fails the model.
 static bool unpack_accessor(const gltf_clips *clips, uint32_t index) {
-    const gltf_accessor *accessor = &clips->file->accessors[index];
-    const uint32_t views[] = {accessor->view, accessor->sparse.count ? accessor->sparse.index_view : GLTF_NONE,
-                              accessor->sparse.count ? accessor->sparse.value_view : GLTF_NONE};
-    for (uint32_t i = 0; i < sizeof views / sizeof *views; i++) {
-        if (views[i] == GLTF_NONE) continue;
-        const gltf_view *view = &clips->file->views[views[i]];
-        if (view->packing != GLTF_NOT_PACKED && !view->unpacked &&
-            !gltf_unpack_model_view(clips->res, clips->file, views[i]))
-            return false;
-    }
-    return true;
+    char problem[GLTF_PROBLEM_SIZE];
+    if (gltf_unpack_accessor(clips->file, index, problem)) return true;
+    core_api->resource_fail(clips->res, "%s", problem);
+    return false;
 }
 
 // Whether some key, of width numbers each, takes the target at index from its default.

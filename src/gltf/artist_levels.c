@@ -8,6 +8,10 @@
 // the same number, which it stands beside. What is found belongs to the full object's mesh, and so to each of its
 // copies.
 //
+// Where a skin bends both, the level's is joined to the full one's (gltf_join_skins). The level's own armature, where
+// it has one, is then of no use, and its joints go with the level, but for those the full mesh's skin took over and
+// what an artist hung on them. An empty is no level while what is not below it is bent by joints that are.
+//
 // Names are compared as the file writes them, and sorted first, so that no number of copies makes it slow.
 
 #include "gltf/artist_levels.h"
@@ -36,18 +40,36 @@ typedef struct named_object {
 typedef struct found_level {
     uint32_t node, full_node; // the latter GLTF_NONE for an object that is no level
     uint32_t mesh, full_mesh;
+    uint32_t skin, full_skin; // those that bend the two; GLTF_NONE for none
     uint32_t rank;
     uint32_t place;     // the node's in the tree
     bool is_other_copy; // of the full object than the one it goes by
 } found_level;
 
-// What is known of a file's nodes, each array by a node but for tree_ends.
+// The places in the tree of the first and the last object that need a joint; for none the last is before the first.
+typedef struct joint_users {
+    uint32_t first, last;
+} joint_users;
+
+static const joint_users no_users = {GLTF_NONE, 0};
+
+// What is known of a skin of the file's.
+typedef struct skin_use {
+    joint_users users; // objects that it bends and that are no levels
+    bool is_whole;     // it has joints, all of them in the tree
+    bool has_object;   // it bends one, a level or not
+} skin_use;
+
+// What is known of a file's nodes, each array by a node but for those that say otherwise.
 typedef struct level_search {
     gltf_file *file;
     const char *id;
     bool has_motions_alone;    // so nothing is warned of
     cog_resource res;
-    bool *is_skinned;          // a skin's mesh or joint is there or below
+    skin_use *skins;           // by a skin
+    joint_users *joint_users;  // of the joints that it is or has below it
+    gltf_joined_skin *joined;  // the skins of levels and their full meshes'
+    uint32_t joined_count;
     found_level *found_levels; // what it is a level of
     uint32_t *tree_places;
     uint32_t *tree_ends;       // by a place in the tree, the first after it that is not below it
@@ -117,19 +139,13 @@ static bool take_level_number(cog_json_string *name, uint32_t *number) {
     return true;
 }
 
-static int compare_strings(cog_json_string a, cog_json_string b) {
-    const size_t shorter = a.size < b.size ? a.size : b.size;
-    const int order = shorter ? memcmp(a.ptr, b.ptr, shorter) : 0;
-    return order ? order : (a.size > b.size) - (a.size < b.size);
-}
-
 static int compare_numbers(uint32_t a, uint32_t b) {
     return (a > b) - (a < b);
 }
 
 // By what the objects that a level is looked for among have in common: their name, and their parent.
 static int compare_groups(const named_object *a, const named_object *b) {
-    const int order = compare_strings(a->base, b->base);
+    const int order = gltf_compare_strings(a->base, b->base);
     return order ? order : compare_numbers(a->parent, b->parent);
 }
 
@@ -137,7 +153,7 @@ static int compare_objects(const void *a, const void *b) {
     const named_object *left = a, *right = b;
     int order = compare_groups(left, right);
     if (!order) order = compare_numbers(left->rank, right->rank);
-    if (!order) order = compare_strings(left->copy, right->copy);
+    if (!order) order = gltf_compare_strings(left->copy, right->copy);
     return order ? order : compare_numbers(left->place, right->place);
 }
 
@@ -149,6 +165,13 @@ static void add_object(level_search *search, named_object object) {
     search->objects[search->object_count++] = object;
 }
 
+// Whether a joint that something elsewhere is bent by is at a node or below it, so that it has to stay.
+static bool has_joints_of_others(const level_search *search, uint32_t index) {
+    const joint_users users = search->joint_users[index];
+    const uint32_t place = search->tree_places[index];
+    return users.first < place || users.last >= search->tree_ends[place];
+}
+
 // Lists the nodes that may be levels or have them, with a mesh alone or without one too. "Tree.001" may be a copy of
 // "Tree", or have a "Tree.001_LOD1".
 static void list_objects(level_search *search, bool has_meshes_alone) {
@@ -158,8 +181,8 @@ static void list_objects(level_search *search, bool has_meshes_alone) {
         const gltf_node *node = get_node(search, index);
         const bool has_mesh = node->mesh != GLTF_NONE;
         const bool is_empty = !has_mesh && node->light == GLTF_NONE && node->camera == GLTF_NONE;
-        const bool is_listed = has_mesh || (is_empty && !has_meshes_alone);
-        if (!is_listed || !node->name.size || search->is_skinned[index]) continue;
+        const bool is_listed = has_mesh || (is_empty && !has_meshes_alone && !has_joints_of_others(search, index));
+        if (!is_listed || !node->name.size) continue;
         named_object object = {.base = node->name, .place = place, .parent = node->parent};
         object.copy = take_copy_number(&object.base);
         uint32_t number;
@@ -200,10 +223,10 @@ static const named_object *find_same_copy(const named_object *full, uint32_t cou
     uint32_t first = 0, end = count;
     while (first < end) {
         const uint32_t middle = first + (end - first) / 2;
-        if (compare_strings(full[middle].copy, copy) < 0) first = middle + 1;
+        if (gltf_compare_strings(full[middle].copy, copy) < 0) first = middle + 1;
         else end = middle;
     }
-    return first < count && compare_strings(full[first].copy, copy) == 0 ? &full[first] : full;
+    return first < count && gltf_compare_strings(full[first].copy, copy) == 0 ? &full[first] : full;
 }
 
 // Notes whose level an object is, unless it is a level already. One with a mesh is none of one without. One without
@@ -222,7 +245,7 @@ static void note_level(level_search *search, const named_object *object, const n
                                                 .mesh = mesh,
                                                 .rank = object->rank,
                                                 .place = object->place,
-                                                .is_other_copy = compare_strings(object->copy, full->copy) != 0};
+                                                .is_other_copy = gltf_compare_strings(object->copy, full->copy) != 0};
 }
 
 // Finds the levels among the objects of one group each, a lowest number's being full ones. "Tree_LOD0" is never a
@@ -260,20 +283,119 @@ static void find_levels(level_search *search, bool has_meshes_alone) {
 
 static void measure_tree(level_search *search) {
     const gltf_file *file = search->file;
-    for (uint32_t i = 0; i < file->skin_count; i++)
-        for (uint32_t at = 0; at < file->skins[i].joints.count; at++)
-            search->is_skinned[file->node_indices[file->skins[i].joints.first + at]] = true;
     for (uint32_t place = 0; place < file->tree_count; place++) {
         search->tree_places[file->tree[place]] = place;
         search->tree_ends[place] = place + 1;
     }
     for (uint32_t place = file->tree_count; place > 0; place--) {
-        const uint32_t index = file->tree[place - 1], parent = file->nodes[index].parent;
-        search->is_skinned[index] |= file->nodes[index].skin != GLTF_NONE;
+        const uint32_t parent = file->nodes[file->tree[place - 1]].parent;
         if (parent == GLTF_NONE) continue;
-        search->is_skinned[parent] |= search->is_skinned[index];
         uint32_t *end = &search->tree_ends[search->tree_places[parent]];
         if (*end < search->tree_ends[place - 1]) *end = search->tree_ends[place - 1];
+    }
+}
+
+// ---- skins
+
+static bool is_in_tree(const level_search *search, uint32_t index) {
+    const uint32_t place = search->tree_places[index];
+    return place < search->file->tree_count && search->file->tree[place] == index;
+}
+
+// The skin that bends the mesh of a node, whose joints are all in the tree; GLTF_NONE for none.
+static uint32_t get_bending_skin(const level_search *search, uint32_t index) {
+    const uint32_t skin = gltf_get_mesh_skin(search->file, get_node(search, index));
+    return skin != GLTF_NONE && search->skins[skin].is_whole ? skin : GLTF_NONE;
+}
+
+static void add_users(joint_users *users, joint_users more) {
+    if (users->first > more.first) users->first = more.first;
+    if (users->last < more.last) users->last = more.last;
+}
+
+// Finds which skins are whole, and which objects each bends, once it is known which are levels.
+static void find_skin_users(level_search *search) {
+    const gltf_file *file = search->file;
+    for (uint32_t i = 0; i < file->skin_count; i++) {
+        const gltf_node_list joints = file->skins[i].joints;
+        bool is_whole = joints.count;
+        for (uint32_t at = 0; at < joints.count && is_whole; at++)
+            is_whole = is_in_tree(search, file->node_indices[joints.first + at]);
+        search->skins[i] = (skin_use){.users = no_users, .is_whole = is_whole};
+    }
+    for (uint32_t place = 0; place < file->tree_count; place++) {
+        const uint32_t index = file->tree[place], skin = get_bending_skin(search, index);
+        if (skin == GLTF_NONE) continue;
+        search->skins[skin].has_object = true;
+        if (!is_level(search, index)) add_users(&search->skins[skin].users, (joint_users){place, place});
+    }
+}
+
+// Joins the skins of the levels to those of their full meshes. False where the data is wrong, which fails the model.
+static bool join_skins(level_search *search, const found_level *found, uint32_t found_count,
+                       const cog_mat4 *matrices) {
+    search->joined = allocate(search, found_count, sizeof *search->joined);
+    for (uint32_t i = 0; i < found_count; i++)
+        if (found[i].skin != GLTF_NONE && found[i].full_skin != GLTF_NONE)
+            search->joined[search->joined_count++] =
+                (gltf_joined_skin){.full_skin = found[i].full_skin, .skin = found[i].skin};
+    char problem[GLTF_PROBLEM_SIZE];
+    if (gltf_join_skins(search->file, search->has_motions_alone ? nullptr : matrices, search->joined,
+                        &search->joined_count, problem))
+        return true;
+    core_api->resource_fail(search->res, "%s", problem);
+    return false;
+}
+
+// Finds what needs the joints at each node or below it: whatever their skins bend that is no level, and everything for
+// a skin that bends nothing, which a game's own mesh may have.
+static void find_joint_users(level_search *search) {
+    const gltf_file *file = search->file;
+    for (uint32_t i = 0; i < file->node_count; i++) search->joint_users[i] = no_users;
+    for (uint32_t i = 0; i < file->skin_count; i++) {
+        const gltf_node_list joints = file->skins[i].joints;
+        const joint_users users = search->skins[i].has_object ? search->skins[i].users : (joint_users){0, GLTF_NONE};
+        for (uint32_t at = 0; at < joints.count; at++)
+            add_users(&search->joint_users[file->node_indices[joints.first + at]], users);
+    }
+    for (uint32_t i = file->tree_count; i > 0; i--) {
+        const uint32_t index = file->tree[i - 1], parent = file->nodes[index].parent;
+        if (parent != GLTF_NONE) add_users(&search->joint_users[parent], search->joint_users[index]);
+    }
+}
+
+// Finds the joints that only levels need, and that hold nothing of the artist's: they go with the levels.
+static bool *find_idle_joints(const level_search *search) {
+    const gltf_file *file = search->file;
+    bool *is_idle = allocate(search, file->node_count, sizeof *is_idle);
+    bool *holds_content = allocate(search, file->node_count, sizeof *holds_content);
+    for (uint32_t i = 0; i < file->skin_count; i++) {
+        const gltf_node_list joints = file->skins[i].joints;
+        for (uint32_t at = 0; at < joints.count; at++) is_idle[file->node_indices[joints.first + at]] = true;
+    }
+    for (uint32_t i = file->tree_count; i > 0; i--) {
+        const uint32_t index = file->tree[i - 1];
+        const gltf_node *node = &file->nodes[index];
+        holds_content[index] |= (node->mesh != GLTF_NONE && !is_level(search, index)) || node->light != GLTF_NONE ||
+                                node->camera != GLTF_NONE;
+        if (node->parent != GLTF_NONE) holds_content[node->parent] |= holds_content[index];
+        is_idle[index] &= !holds_content[index] && search->joint_users[index].first > search->joint_users[index].last;
+    }
+    return is_idle;
+}
+
+// Leaves out the skins that bend nothing any more, now that the tree is shorter.
+static void leave_out_skins(const level_search *search) {
+    gltf_file *file = search->file;
+    bool *is_used = allocate(search, file->skin_count, sizeof *is_used);
+    for (uint32_t i = 0; i < file->tree_count; i++) {
+        const uint32_t skin = get_bending_skin(search, file->tree[i]);
+        if (skin != GLTF_NONE) is_used[skin] = true;
+    }
+    for (uint32_t i = 0; i < file->skin_count; i++) {
+        if (!search->skins[i].has_object || is_used[i]) continue;
+        file->skins[i].is_left_out = true;
+        file->skins[i].joints.count = 0;
     }
 }
 
@@ -298,10 +420,11 @@ static bool has_content(const gltf_node *node) {
     return node->mesh != GLTF_NONE || node->light != GLTF_NONE || node->camera != GLTF_NONE || node->extras.ptr;
 }
 
-// Marks the levels, and all below them, as left out. One that has its own full object below it stays for that to stand
-// on, without its mesh.
+// Marks the levels, all below them, and the joints that they alone need, as left out. A level that has its own full
+// object below it, or joints of others', stays for those to stand on, without its mesh.
 static void leave_out_levels(level_search *search) {
     gltf_file *file = search->file;
+    const bool *is_idle = find_idle_joints(search);
     lost_objects *lost = allocate(search, file->node_count, sizeof *lost);
     uint32_t *levels_above = allocate(search, file->node_count, sizeof *levels_above); // of those left out below one
     for (uint32_t i = 0; i < file->tree_count; i++) {
@@ -309,10 +432,15 @@ static void leave_out_levels(level_search *search) {
         if (parent != GLTF_NONE && search->is_left_out[parent]) {
             search->is_left_out[index] = true;
             levels_above[index] = is_level(search, parent) ? parent : levels_above[parent];
+            if (levels_above[index] == GLTF_NONE) continue; // below such a joint, which holds nothing
             lost_objects *of = &lost[levels_above[index]];
             if (!is_level(search, index) && has_content(&file->nodes[index]) && !of->count++) of->first = index;
         } else if (is_level(search, index)) {
-            search->is_left_out[index] = !is_below(search, search->found_levels[index].full_node, index);
+            search->is_left_out[index] = !is_below(search, search->found_levels[index].full_node, index) &&
+                                         !has_joints_of_others(search, index);
+        } else if (is_idle[index]) {
+            search->is_left_out[index] = true;
+            levels_above[index] = GLTF_NONE;
         }
     }
     warn_of_lost_objects(search, lost);
@@ -356,9 +484,7 @@ static cog_mat4 *find_matrices(const level_search *search) {
     return matrices;
 }
 
-// The way from a level's own space to its full mesh's; NULL where they are one, or where one of the two has no size, as
-// what is to grow from nothing.
-static const gltf_placing *make_placing(const level_search *search, const cog_mat4 *full, const cog_mat4 *level) {
+const gltf_placing *gltf_make_placing(cog_resource res, const cog_mat4 *full, const cog_mat4 *level) {
     if (memcmp(full, level, sizeof *full) == 0) return nullptr;
     const cog_mat4 between = cog_mat4_mul(cog_mat4_invert(*full), *level);
     const float determinant = gltf_measure_determinant(&between);
@@ -366,7 +492,7 @@ static const gltf_placing *make_placing(const level_search *search, const cog_ma
         if (!isfinite(between.m[i])) return nullptr;
     const cog_mat4 inverse = cog_mat4_invert(between);
     if (!isfinite(determinant) || determinant == 0 || inverse.m[15] == 0) return nullptr;
-    gltf_placing *placing = allocate(search, 1, sizeof *placing);
+    gltf_placing *placing = core_api->resource_alloc(res, sizeof *placing);
     *placing = (gltf_placing){.positions = between, .normals = cog_mat4_identity(), .is_mirrored = determinant < 0};
     // The inverse, turned over its diagonal, by which normals stay upright on what is stretched.
     const float length = cbrtf(fabsf(determinant));
@@ -469,7 +595,8 @@ static int compare_found_levels(const void *a, const void *b) {
     return order ? order : compare_numbers(left->place, right->place);
 }
 
-// Lists the levels with a mesh, by their full meshes and their numbers. Gives how many they are.
+// Lists the levels with a mesh, by their full meshes and their numbers, before any is left out. Gives how many they
+// are.
 static uint32_t list_found_levels(const level_search *search, found_level *listed) {
     const gltf_file *file = search->file;
     uint32_t count = 0;
@@ -477,15 +604,70 @@ static uint32_t list_found_levels(const level_search *search, found_level *liste
         found_level level = search->found_levels[file->tree[i]];
         if (level.full_node == GLTF_NONE || level.mesh == GLTF_NONE) continue;
         level.full_mesh = file->nodes[level.full_node].mesh;
+        level.skin = get_bending_skin(search, level.node);
+        level.full_skin = get_bending_skin(search, level.full_node);
         listed[count++] = level;
     }
     if (count) qsort(listed, count, sizeof *listed, compare_found_levels);
     return count;
 }
 
+// The size that an artist gives a level by its object's custom property; 0 for none. Warns of one that is no size.
+static float read_given_pixels(const level_search *search, uint32_t node) {
+    cog_json in = cog_json_open(get_node(search, node)->extras);
+    if (!get_node(search, node)->extras.ptr || cog_json_get_type(&in) != COG_JSON_OBJECT) return 0;
+    float pixels = 0;
+    bool is_wrong = false;
+    cog_json_string name;
+    cog_json_begin_object(&in);
+    while (cog_json_take_field(&in, &name)) {
+        if (!cog_json_is_equal(name, "lod_pixels")) {
+            cog_json_skip(&in);
+            continue;
+        }
+        const bool is_number = cog_json_get_type(&in) == COG_JSON_NUMBER;
+        pixels = is_number ? cog_json_read_float(&in) : 0;
+        if (!is_number) cog_json_skip(&in);
+        is_wrong = !(pixels > 0) || !isfinite(pixels);
+    }
+    if (is_wrong) warn_of_level(search, node, "has a lod_pixels that is no number above 0, which is left out");
+    return is_wrong ? 0 : pixels;
+}
+
+// Finds the skin that a level is bent by, joined to its full mesh's, NULL for none. False where its vertices could not
+// be bent by the skin of each object with the full mesh: too many joints, or several skins, which fewest_joints are the
+// fewest of, and a joint that one of them has not.
+static bool find_level_skin(const level_search *search, const found_level *level, const uint32_t *fewest_joints,
+                            const gltf_joined_skin **joined) {
+    *joined = nullptr;
+    if (level->skin == GLTF_NONE || level->full_skin == GLTF_NONE) return true;
+    *joined = gltf_find_joined_skin(search->joined, search->joined_count, level->full_skin, level->skin);
+    return *joined && (*joined)->most_number < fewest_joints[level->full_mesh];
+}
+
+// Finds how many joints each mesh has that several skins bend, by the skin with the fewest, before they are joined.
+// GLTF_NONE for the others.
+static uint32_t *count_fewest_joints(const level_search *search) {
+    const gltf_file *file = search->file;
+    uint32_t *fewest = allocate(search, file->mesh_count, sizeof *fewest);
+    uint32_t *first_skins = allocate(search, file->mesh_count, sizeof *first_skins);
+    for (uint32_t i = 0; i < file->mesh_count; i++) fewest[i] = first_skins[i] = GLTF_NONE;
+    for (uint32_t i = 0; i < file->tree_count; i++) {
+        const uint32_t index = file->tree[i], mesh = file->nodes[index].mesh, skin = get_bending_skin(search, index);
+        if (skin == GLTF_NONE || is_level(search, index)) continue;
+        if (first_skins[mesh] == GLTF_NONE) first_skins[mesh] = skin;
+        if (first_skins[mesh] == skin) continue;
+        const uint32_t counts[] = {file->skins[first_skins[mesh]].joints.count, file->skins[skin].joints.count};
+        for (uint32_t k = 0; k < 2; k++)
+            if (fewest[mesh] > counts[k]) fewest[mesh] = counts[k];
+    }
+    return fewest;
+}
+
 // Makes the levels of one mesh, those found of it, count long, one for each number.
-static void make_levels(const level_search *search, const found_level *found, uint32_t count, const cog_mat4 *matrices,
-                        const part_matching *matching, gltf_artist_levels *levels, uint32_t *item_count) {
+static void make_levels(const level_search *search, const found_level *found, uint32_t count,
+                        const uint32_t *fewest_joints, const part_matching *matching, gltf_artist_levels *levels,
+                        uint32_t *item_count) {
     const gltf_file *file = search->file;
     gltf_run *run = &levels->meshes[found->full_mesh];
     run->first = *item_count;
@@ -506,7 +688,15 @@ static void make_levels(const level_search *search, const found_level *found, ui
                                                "which is the most", level->full_node, COG_MESH_MAX_LODS);
             continue;
         }
-        pixels = scene_work_out_level_pixels(pixels, triangle_count);
+        const gltf_joined_skin *skin;
+        if (!find_level_skin(search, level, fewest_joints, &skin)) {
+            warn_of_level(search, level->node, "is left out: its skin has joints that those of nodes[%" PRIu32 "] and "
+                                               "its copies, whose level of detail it is, cannot take over",
+                          level->full_node);
+            continue;
+        }
+        const float given = read_given_pixels(search, level->node);
+        pixels = given > 0 ? given : scene_work_out_level_pixels(pixels, triangle_count);
         const uint32_t own_count = count_mesh_triangles(file, level->mesh);
         if (own_count > triangle_count)
             warn_of_level(search, level->node, "has %" PRIu32 " triangles, more than the %" PRIu32 " of the level of "
@@ -516,7 +706,7 @@ static void make_levels(const level_search *search, const found_level *found, ui
             .mesh = level->mesh,
             .node = level->node,
             .full_node = level->full_node,
-            .placing = make_placing(search, &matrices[level->full_node], &matrices[level->node]),
+            .skin = skin,
             .parts = match_parts(search, level, matching),
             .pixels = pixels};
         run->count++;
@@ -534,12 +724,14 @@ static void note_left_out_meshes(const level_search *search, const found_level *
         if (file->nodes[file->tree[i]].mesh != GLTF_NONE) is_left_out[file->nodes[file->tree[i]].mesh] = false;
 }
 
-gltf_artist_levels gltf_find_artist_levels(gltf_file *file, cog_resource res, const char *id, bool has_motions_alone) {
-    gltf_artist_levels levels = {};
-    if (!has_numbered_object(file)) return levels;
+bool gltf_find_artist_levels(gltf_file *file, cog_resource res, const char *id, bool has_motions_alone,
+                             gltf_artist_levels *levels) {
+    *levels = (gltf_artist_levels){};
+    if (!has_numbered_object(file)) return true;
     level_search search = {.file = file, .id = id, .has_motions_alone = has_motions_alone, .res = res};
     const uint32_t count = file->node_count;
-    search.is_skinned = allocate(&search, count, sizeof *search.is_skinned);
+    search.skins = allocate(&search, file->skin_count, sizeof *search.skins);
+    search.joint_users = allocate(&search, count, sizeof *search.joint_users);
     search.found_levels = allocate(&search, count, sizeof *search.found_levels);
     search.tree_places = allocate(&search, count, sizeof *search.tree_places);
     search.tree_ends = allocate(&search, file->tree_count, sizeof *search.tree_ends);
@@ -548,26 +740,31 @@ gltf_artist_levels gltf_find_artist_levels(gltf_file *file, cog_resource res, co
     for (uint32_t i = 0; i < count; i++) search.found_levels[i].full_node = GLTF_NONE;
     measure_tree(&search);
     find_levels(&search, true);
-    find_levels(&search, false);
-
+    const cog_mat4 *matrices = find_matrices(&search);
+    find_skin_users(&search);
+    const uint32_t *fewest_joints = count_fewest_joints(&search);
     found_level *found = allocate(&search, file->tree_count, sizeof *found);
     const uint32_t found_count = list_found_levels(&search, found);
-    const cog_mat4 *matrices = find_matrices(&search);
+    if (!join_skins(&search, found, found_count, matrices)) return false;
+    find_joint_users(&search);
+    find_levels(&search, false); // further ones are empties alone
     leave_out_levels(&search);
     shorten_tree(&search);
-    if (has_motions_alone) return levels;
+    leave_out_skins(&search);
+    if (has_motions_alone) return true;
 
-    levels.meshes = allocate(&search, file->mesh_count, sizeof *levels.meshes);
-    levels.is_left_out = allocate(&search, file->mesh_count, sizeof *levels.is_left_out);
-    levels.items = allocate(&search, found_count, sizeof *levels.items);
-    note_left_out_meshes(&search, found, found_count, levels.is_left_out);
+    levels->meshes = allocate(&search, file->mesh_count, sizeof *levels->meshes);
+    levels->is_left_out = allocate(&search, file->mesh_count, sizeof *levels->is_left_out);
+    levels->matrices = matrices;
+    levels->items = allocate(&search, found_count, sizeof *levels->items);
+    note_left_out_meshes(&search, found, found_count, levels->is_left_out);
     const part_matching matching = make_part_matching(&search);
     uint32_t item_count = 0;
     for (uint32_t first = 0, end; first < found_count; first = end) {
         end = first + 1;
         while (end < found_count && found[end].full_mesh == found[first].full_mesh) end++;
-        if (!levels.is_left_out[found[first].full_mesh])
-            make_levels(&search, &found[first], end - first, matrices, &matching, &levels, &item_count);
+        if (!levels->is_left_out[found[first].full_mesh])
+            make_levels(&search, &found[first], end - first, fewest_joints, &matching, levels, &item_count);
     }
-    return levels;
+    return true;
 }
