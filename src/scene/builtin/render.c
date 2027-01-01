@@ -23,7 +23,7 @@
 // The first draw of a view in a frame lays it out, and later draws of that view, such as a second pipeline's, reuse it:
 // the entities in its layers whose world bounds reach its frustum and that do not stand under their smallest size in it,
 // the rest culled, many culled on several threads at once, each that has levels of detail by the one for how large it
-// stands in the view, ordered opaque first, front to
+// stands in the view, by a margin the one its camera chose in the last frame (levels.c), ordered opaque first, front to
 // back, then the others by cog_draw_order, then back to front, those at one order and depth in tree order. Each has a
 // number that says so, and they are ordered by its bytes, comparing none, neighbours of one number and look as one, or
 // left where tree order is already that, as in a 2D scene at one depth. They are batched into instanced draws of
@@ -137,17 +137,20 @@ typedef struct prepared {
     uint32_t layers;
     uint32_t look;
     int32_t draw_order; // its cog_draw_order's, 0 without one
-    uint32_t levels;    // those of its list of levels, by their place among the prepare's plus 1, 0 for none
+    uint32_t levels : 31; // those of its list of levels, by their place among the prepare's plus 1, 0 for none
+    uint32_t is_level_kept : 1; // for the next frame: it has a list, or a smallest size that was set
     float size_squared; // the diagonal of its full mesh's own box times its largest scale in the world, squared
     float over_smallest_squared; // find_over_smallest_squared's
     cog_box bounds;
 } prepared;
 
-// What a view draws from: its view and projection, the layers it draws, 0 read as 1, and its measure of detail.
+// What a view draws from: its view and projection, the layers it draws, 0 read as 1, its camera, {0} for matrices of a
+// pass's own, and its measure of detail.
 typedef struct view {
     cog_mat4 view, projection;
     cog_vec3 position;
     uint32_t layers;
+    cog_entity camera;
     cog_scene_detail detail;
 } view;
 
@@ -250,6 +253,8 @@ struct scene_render {
     uint32_t look_table_capacity; // a power of 2
     scene_levels *levels; // of the looks' entities that have a list
     uint32_t levels_count, levels_capacity;
+    uint32_t newest_switching; // the newest generation of the entities kept whose level is, 0 for none
+    scene_kept_levels *kept_levels; // of the cameras drawn in the frame it was last prepared in and the one before
     uint32_t *tree; // by entity index: its number in tree order, UINT32_MAX outside the tree
     uint32_t tree_capacity;
     uint32_t *places; // by number in tree order, those outside the tree after it by entity index: its slot
@@ -319,6 +324,7 @@ void scene_render_free(scene_render *r) {
     core->free(r->looks);
     core->free(r->look_table);
     core->free(r->levels);
+    scene_free_kept_levels(&r->kept_levels, 0);
     core->free(r->tree);
     core->free(r->places);
     core->free(r->told.entities);
@@ -614,6 +620,7 @@ typedef struct kept_from {
     const cog_material_lods *material_lods;
     const cog_smallest_size *smallest_sizes;
     const cog_entity *ids;
+    bool is_smallest_set; // the smallest size of those that have one, their own or the game's
 } kept_from;
 
 // The largest scale of m, the length of the longest of its axes, squared.
@@ -683,6 +690,7 @@ static inline bool keep(gathering *g, const kept_from *c, uint32_t row, prepared
         .layers = own->layers,
         .look = shown->place,
         .levels = shown->levels,
+        .is_level_kept = shown->levels || (c->is_smallest_set && smallest > 0),
         .size_squared = shown->diagonal_squared * scale_squared,
         .over_smallest_squared = find_over_smallest_squared(smallest, diagonal_squared, scale_squared),
         .draw_order = c->draw_orders ? c->draw_orders[row].order : 0,
@@ -713,6 +721,8 @@ static void keep_chunks(void *payload, uint32_t first, uint32_t end) {
             .material_lods = cog_chunk_column(chunk, SCENE_MIRROR_MATERIAL_LODS),
             .smallest_sizes = cog_chunk_column(chunk, SCENE_MIRROR_SMALLEST_SIZE),
             .ids = cog_chunk_ids(chunk),
+            .is_smallest_set = cog_chunk_column(chunk, SCENE_MIRROR_SMALLEST_SIZE) ||
+                               g->smallest_size != scene_default_smallest_size,
         };
         prepared *nodes = g->render->nodes + g->starts[i];
         // One of entities with no mesh, whose cog_local_bounds tell where they are, is for a subscriber to have drawn.
@@ -767,8 +777,11 @@ static void order_nodes(const gathering *g, uint32_t chunk_count, uint32_t tree_
     uint32_t kept = 0;
     for (uint32_t i = 0; i < chunk_count; i++)
         for (uint32_t slot = g->starts[i]; slot < g->starts[i] + g->chunks[i].count; slot++) {
-            uint32_t index = r->nodes[slot].entity.index;
+            const prepared *node = &r->nodes[slot];
+            uint32_t index = node->entity.index;
             if (!index) continue;
+            if (node->is_level_kept && node->entity.generation > r->newest_switching)
+                r->newest_switching = node->entity.generation;
             uint32_t number = r->tree[index];
             r->places[number != UINT32_MAX ? number : tree_count + index] = slot;
             kept++;
@@ -929,7 +942,8 @@ static void prepare(cog_scene scene, scene_render *r, const char *call) {
         r->layouts[i].buffer = (cog_gfx_buffer){};
     }
     r->layout_count = 0;
-    r->count = r->look_count = r->levels_count = 0;
+    r->count = r->look_count = r->levels_count = r->newest_switching = 0;
+    scene_free_kept_levels(&r->kept_levels, frame - 1);
     memset(r->look_table, 0, r->look_table_capacity * sizeof *r->look_table);
     scene_drawing_list_drop_given(&r->drawings);
     scene_moved_begin_frame(&r->moved);
@@ -1079,10 +1093,33 @@ typedef struct cull_work {
     const scene_render *render;
     const view *v;
     scene_frustum frustum;
+    const scene_kept_levels *last; // its camera's in the last frame, NULL for none
+    uint8_t *kept;                 // where its own are kept, NULL for not at all
 } cull_work;
 
 // The nodes a thread culls at a time.
 constexpr uint32_t nodes_an_item = 4096;
+
+// The look of p, whose level is kept, in work's view, in which a metre covers a pixel where pixels_squared and
+// distance_squared are the same: by the margin from the level its camera kept in the last frame, and kept for the next.
+// scene_no_look, and why in *visibility, where it is too small or its level has no mesh.
+static uint32_t choose_look(const cull_work *work, const prepared *p, float pixels_squared, float distance_squared,
+                            node_visibility *visibility) {
+    const uint32_t kept_level = work->last ? scene_get_kept_level(work->last, p->entity) : 0;
+    const float simpler_squared = kept_level ? distance_squared * scene_margin_squared : distance_squared;
+    *visibility = CULLED;
+    if (p->over_smallest_squared * pixels_squared < simpler_squared) return scene_no_look;
+    uint32_t look = p->look, level = 0;
+    if (p->levels) {
+        const scene_levels *levels = &work->render->levels[p->levels - 1];
+        level = scene_choose_level(levels, p->size_squared * pixels_squared, distance_squared, simpler_squared,
+                                   kept_level);
+        look = levels->items[level].look;
+    }
+    if (work->kept) work->kept[p->entity.index] = (uint8_t)(level + 1);
+    *visibility = UNSEEN;
+    return look;
+}
 
 // Finds how the view sees the nodes from first to end in tree order, each that has levels at the one it chooses.
 static void cull_nodes(void *payload, uint32_t first, uint32_t end) {
@@ -1101,17 +1138,14 @@ static void cull_nodes(void *payload, uint32_t first, uint32_t end) {
             continue;
         }
         const float distance_squared = scene_get_distance_squared(&work->v->detail, p->bounds);
-        if (p->over_smallest_squared * pixels_squared < distance_squared) {
+        uint32_t place = p->look;
+        // One that keeps none has its test here, which takes less than going through choose_look.
+        if (p->is_level_kept) {
+            place = choose_look(work, p, pixels_squared, distance_squared, &seen->visibility);
+            if (place == scene_no_look) continue;
+        } else if (p->over_smallest_squared * pixels_squared < distance_squared) {
             seen->visibility = CULLED;
             continue;
-        }
-        uint32_t place = p->look;
-        if (p->levels) {
-            place = scene_choose_level(&r->levels[p->levels - 1], p->size_squared * pixels_squared, distance_squared);
-            if (place == scene_no_look) {
-                seen->visibility = UNSEEN;
-                continue;
-            }
         }
         cog_vec3 c = cog_vec3_scale(cog_vec3_add(p->bounds.min, p->bounds.max), 0.5f);
         uint32_t depth = depth_key(-cog_mat4_transform_point(work->v->view, c).z);
@@ -1128,6 +1162,9 @@ static void cull_nodes(void *payload, uint32_t first, uint32_t end) {
 // Finds how v sees r's nodes: those in its layers, culled to its frustum.
 static void cull(scene_render *r, const view *v) {
     cull_work work = {r, v, scene_frustum_of(cog_mat4_mul(v->projection, v->view))};
+    if (r->newest_switching && v->camera.index)
+        work.kept = scene_keep_levels(&r->kept_levels, v->camera, r->frame, v->detail.pixels, r->tree_capacity,
+                                      r->newest_switching, &work.last);
     scene_split(r->count, nodes_an_item, cull_nodes, &work);
 }
 
@@ -1461,7 +1498,7 @@ static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *cal
     if (!pass->camera.index) {
         cog_mat4 world = cog_mat4_invert(pass->view);
         *v = (view){pass->view, pass->projection, {world.m[12], world.m[13], world.m[14]},
-                    pass->layers ? pass->layers : 1, {}};
+                    pass->layers ? pass->layers : 1, {}, {}};
         v->detail = choose_detail(pass, v, (float)targets_size(&pass->targets, call).h);
         return true;
     }
@@ -1474,6 +1511,7 @@ static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *cal
     if (!scene_camera_get_view(world, pass->camera, camera, *viewport, &v->view, &v->projection, &v->position))
         return false;
     v->layers = camera->layers ? camera->layers : 1;
+    v->camera = pass->camera;
     v->detail = choose_detail(pass, v, viewport->h);
     scene_camera_set_rendered(cameras, pass->camera, size);
     if (viewport->w == size.w && viewport->h == size.h) *viewport = (cog_rect){};

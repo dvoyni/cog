@@ -1,7 +1,8 @@
 // Which level of detail each view draws (api.md, scene; architecture.md, Scene, Levels of detail), read by a plugin of
 // the test's own from what a view tells its subscribers, in children on headless: by size, with each level's given or
 // worked out, by each of two cameras, at a box's nearest point, and while a level is not ready; with which material;
-// what stands under its smallest size, and is not drawn; and by pixels, a simpler level mirrored, clipped, tinted and
+// what stands under its smallest size, and is not drawn; which keeps what at a border, where levels switch at once, in
+// each camera's picture, whatever the order of its passes; and by pixels, a simpler level mirrored, clipped, tinted and
 // ordered as its entity is.
 
 #include "cog.h"
@@ -316,18 +317,23 @@ TEST(a_level_is_drawn_with_the_material_at_its_place_or_the_last_once_both_are_r
 
 // ---- what is too small
 
+// Draws the scene as the camera sees it, scale times as large, in a pass that names no camera, by detail, {} for its
+// own.
+static void draw_without_camera(cog_gfx_texture target, float scale, cog_scene_detail detail) {
+    const float x = target_width / scale / 2, y = target_height / scale / 2;
+    const cog_scene_pass pass = {.name = "color",
+                                 .view = cog_mat4_identity(),
+                                 .projection = cog_mat4_ortho(-x, x, -y, y, -1000, 1000),
+                                 .detail = detail,
+                                 .targets.color[0] = {.texture = target, .keep = true}};
+    scene_api->draw(scene, &pass);
+}
+
 // The camera's view, then a light's, in which everything is ten times as large, and which goes by the camera's detail.
 static void render_light_too(void *, cog_gfx_texture target) {
     render_views(nullptr, target);
-    const cog_scene_pass pass = {
-        .name = "color",
-        .view = cog_mat4_identity(),
-        .projection = cog_mat4_ortho(-target_width / 20.0f, target_width / 20.0f, -target_height / 20.0f,
-                                     target_height / 20.0f, -1000, 1000),
-        .detail = scene_api->camera_get_detail(scene, scene_camera, (cog_size){target_width, target_height}),
-        .targets.color[0] = {.texture = target, .keep = true},
-    };
-    scene_api->draw(scene, &pass);
+    draw_without_camera(target, 10,
+                        scene_api->camera_get_detail(scene, scene_camera, (cog_size){target_width, target_height}));
 }
 
 static void leaving_out_the_small(void) {
@@ -430,6 +436,185 @@ TEST(a_mesh_under_its_own_smallest_size_or_the_games_by_the_box_it_is_culled_by_
     CHECK_EQ_INT(0, child.exit_code);
     CHECK(strstr(child.output, "set_smallest_size: pixels is -1"));
     CHECK(!strstr(child.output, "level_tests.c"));
+}
+
+// ---- at a border
+
+// Draws a frame in which all counts as detail times as large.
+static bool step_at(float detail) {
+    scene_api->set_detail(detail);
+    return platform_api->test_step();
+}
+
+static void keeping_at_borders(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    const cog_mesh full = make_mesh(1, false), one = make_mesh(1, false), two = make_mesh(1, false),
+                   last = make_mesh(1, false), none = {};
+    const cog_mesh_lods list = make_list((cog_mesh_lod[]){{full}, {one, 50}, {two, 20}, {none, 10}, {last, 5}}, 5);
+    // At a detail of 1 the first two are 50 pixels large, and the others 1, the smallest size of all but the second.
+    const cog_entity listed = make_listed(list, (cog_vec3){}, (cog_vec3){5, 5, 5}),
+                     sized = make_with_materials((cog_mesh_lods){}, full, 5, (cog_material_lods){}, (cog_material){}),
+                     plain = make_with_materials((cog_mesh_lods){}, full, .1f, (cog_material_lods){}, (cog_material){}),
+                     tiny = make_listed(list, (cog_vec3){}, (cog_vec3){.1f, .1f, .1f});
+    put(scene_world, sized, scene_api->smallest_size_component(), &(cog_smallest_size){50});
+    CHECK(step_until_mesh_ready(last) && step_at(1.05f));
+    const struct {
+        float detail;
+        cog_mesh listed, sized, plain, tiny;
+    } steps[] = {
+        {1.05f, full, full, full, last}, {.95f, full, full, none, last}, {.91f, full, full, none, last},
+        {.89f, one, none, none, none},   {.99f, one, none, none, none},  {1.01f, full, full, full, last},
+        {.38f, one, none, none, none},   {.35f, two, none, none, none},  {.39f, two, none, none, none},
+        {.41f, one, none, none, none},   {.17f, none, none, none, none}, {.095f, none, none, none, none},
+        {.089f, last, none, none, none}, {.099f, last, none, none, none}, {.11f, none, none, none, none},
+        {1.01f, full, full, full, last},
+    };
+    for (uint32_t i = 0; i < sizeof steps / sizeof *steps; i++) {
+        CHECK(step_at(steps[i].detail));
+        check_drawn(0, listed, steps[i].listed);
+        check_drawn(0, sized, steps[i].sized);
+        check_drawn(0, plain, steps[i].plain);
+        check_drawn(0, tiny, steps[i].tiny);
+    }
+
+    // With the game's own set, what has no list keeps by the margin too.
+    scene_api->set_smallest_size(.5f);
+    CHECK(step_at(.55f));
+    check_drawn(0, plain, full);
+    CHECK(step_at(.48f));
+    check_drawn(0, plain, full);
+    CHECK(step_at(.44f));
+    check_drawn(0, plain, none);
+}
+
+BODY(keeping_at_borders)
+
+TEST_CHILD(keeps_at_borders) {
+    run_choosing(body_keeping_at_borders);
+}
+
+TEST(a_level_and_a_smallest_size_that_was_set_hold_to_a_tenth_below_and_come_back_at_the_size_itself) {
+    struct test_child child;
+    SPAWN(keeps_at_borders, &child);
+    check_child(&child);
+}
+
+static void render_without_camera_too(void *, cog_gfx_texture target) {
+    render_views(nullptr, target);
+    draw_without_camera(target, 1, (cog_scene_detail){});
+}
+
+static void render_without_camera(void *, cog_gfx_texture target) {
+    view_count = 0;
+    scene_api->update(scene);
+    draw_without_camera(target, 1, (cog_scene_detail){});
+}
+
+static void render_nothing(void *, cog_gfx_texture) {}
+
+static void forgetting(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    platform_api->on_render(render_without_camera_too, nullptr);
+    const cog_mesh full = make_mesh(1, false), one = make_mesh(1, false);
+    const cog_mesh_lods list = make_list((cog_mesh_lod[]){{full}, {one, 50}}, 2);
+    cog_entity listed = make_listed(list, (cog_vec3){}, (cog_vec3){5, 5, 5});
+    CHECK(step_until_mesh_ready(one) && step_at(1.05f) && step_at(.95f));
+    check_drawn(0, listed, full);
+    check_drawn(1, listed, one); // a view with no camera keeps nothing
+
+    // Another entity at its index.
+    const uint32_t index = listed.index;
+    destroy_entity(scene_world, listed);
+    listed = make_listed(list, (cog_vec3){}, (cog_vec3){5, 5, 5});
+    CHECK_EQ_UINT(index, listed.index);
+    CHECK(platform_api->test_step());
+    check_drawn(0, listed, one);
+
+    // One out of view for a frame.
+    CHECK(step_at(1.05f) && step_at(.95f));
+    check_drawn(0, listed, full);
+    write_transform(scene_world, listed, 10000, 0, (cog_vec3){5, 5, 5});
+    CHECK(platform_api->test_step());
+    check_drawn(0, listed, (cog_mesh){});
+    write_transform(scene_world, listed, 0, 0, (cog_vec3){5, 5, 5});
+    CHECK(platform_api->test_step());
+    check_drawn(0, listed, one);
+
+    // A camera not drawn for a frame, and a scene not drawn at all.
+    const cog_render_fn others[] = {render_without_camera, render_nothing};
+    for (int i = 0; i < 2; i++) {
+        CHECK(step_at(1.05f) && step_at(.95f));
+        check_drawn(0, listed, full);
+        platform_api->on_render(others[i], nullptr);
+        CHECK(platform_api->test_step());
+        platform_api->on_render(render_without_camera_too, nullptr);
+        CHECK(platform_api->test_step());
+        check_drawn(0, listed, one);
+    }
+}
+
+BODY(forgetting)
+
+TEST_CHILD(forgets) {
+    run_choosing(body_forgetting);
+}
+
+TEST(an_entity_new_out_of_view_or_of_a_camera_not_drawn_takes_its_level_at_once) {
+    struct test_child child;
+    SPAWN(forgets, &child);
+    check_child(&child);
+}
+
+// The camera's picture, and one half as large of the same camera's, drawn first or last.
+static cog_gfx_texture half_target;
+static bool is_half_first;
+
+static void render_half_too(void *, cog_gfx_texture target) {
+    view_count = 0;
+    scene_api->update(scene);
+    for (int i = 0; i < 2; i++)
+        scene_api->draw(scene, &(cog_scene_pass){
+                                   .name = "color",
+                                   .camera = scene_camera,
+                                   .targets.color[0] = {.texture = (i == 0) == is_half_first ? half_target : target},
+                               });
+}
+
+static void keeping_in_any_order(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    put(scene_world, scene_camera, scene_api->camera_component(),
+        &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .height = target_height});
+    half_target = gfx_api->texture_create(
+        core_api->new_resource_id(),
+        &(cog_gfx_texture_desc){
+            .format = COG_GFX_FORMAT_BGRA8_SRGB, .size = {target_width / 2, target_height / 2}, .render_target = true});
+    platform_api->on_render(render_half_too, nullptr);
+    const cog_mesh full = make_mesh(1, false), one = make_mesh(1, false);
+    const cog_mesh_lods list = make_list((cog_mesh_lod[]){{full}, {one, 50}}, 2);
+    const cog_entity listed = make_listed(list, (cog_vec3){}, (cog_vec3){5, 5, 5});
+    CHECK(step_until_mesh_ready(one));
+    for (int i = 0; i < 2; i++) {
+        is_half_first = i;
+        CHECK(step_at(1.05f));
+        for (int frame = 0; frame < 2; frame++) {
+            CHECK(step_at(.95f));
+            CHECK_EQ_UINT(2, view_count);
+            check_drawn(is_half_first, listed, full);
+            check_drawn(!is_half_first, listed, one);
+        }
+    }
+}
+
+BODY(keeping_in_any_order)
+
+TEST_CHILD(keeps_in_any_order) {
+    run_choosing(body_keeping_in_any_order);
+}
+
+TEST(a_cameras_larger_picture_keeps_its_levels_whether_a_smaller_one_is_drawn_before_it_or_after) {
+    struct test_child child;
+    SPAWN(keeps_in_any_order, &child);
+    check_child(&child);
 }
 
 // ---- by pixels
