@@ -78,7 +78,7 @@ static void check_turret(void) {
     CHECK(tint && tint->color.r == 255 && tint->color.a == 255); // white
     const cog_camera_shadows *shadows = ecs_api->entity_read(world, lamp, scene_api->camera_shadows_component());
     CHECK(shadows && shadows->cascades == 2 && shadows->cascade_ends[0] == 9 && shadows->distance == 500 &&
-          shadows->cascade_blend == .1f && shadows->suns == 1);
+          shadows->cascade_blend == .1f && shadows->suns == 1 && shadows->spot_lights);
     const cog_light *light = ecs_api->entity_read(world, lamp, scene_api->light_component());
     CHECK(light && light->type == COG_LIGHT_SPOT && light->color.y == 0.5f);
     scene_api->destroy(scene);

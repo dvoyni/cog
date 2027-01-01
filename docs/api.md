@@ -4180,6 +4180,7 @@ typedef struct cog_camera_shadows {
                                 // the default
     uint32_t suns;              // how many directional lights that ask cast, the brightest first, 0 to 4; 1 by default.
                                 // The others light without a shadow
+    bool     spot_lights;       // whether spot lights cast; true by default
 } cog_camera_shadows;
 
 // The whole game's shadows, for every scene and pipeline. What a new game has is beside each field. Every number means
@@ -4190,6 +4191,11 @@ typedef struct cog_shadow_settings {
     uint32_t           sun_size;        // texels a side of a cascade's map, 1 to 8192; 2048
     uint32_t           spot_size;       // and of a spot light's; 1024
     uint32_t           depth_bits;      // of a texel, 32 or 16; 32. 16 takes half the memory, and is no faster
+    uint32_t           most_spots;      // spot lights that cast at once, those largest on the screen, 0 to 64; 8. More do
+                                        // for spot_fade_time after it was lowered
+    float              spot_takeover;   // how many times larger another has to be to take a light's map, 1 or more; 1.25
+    float              spot_fade_time;  // seconds over which a spot light's shadow that is lost or gained fades, 0 or
+                                        // more: 0 = at once; 0.25. One that is gained waits for the one lost
     float              spot_near;       // the share of a spot light's range nearer than which nothing casts in it, above 0
                                         // and below 1; 0.01
     float              spot_widest_angle; // the widest half-angle a map covers, radians, above 0 and below a quarter
@@ -4205,7 +4211,7 @@ typedef struct cog_shadow_settings {
                                         // measure of cog_smallest_size, casts nothing, 0 or more; 0
 } cog_shadow_settings;
 
-COG_STATIC_ASSERT(sizeof(cog_shadow_edge) == 8 && sizeof(cog_camera_shadows) == 40 && sizeof(cog_shadow_settings) == 96,
+COG_STATIC_ASSERT(sizeof(cog_shadow_edge) == 8 && sizeof(cog_camera_shadows) == 44 && sizeof(cog_shadow_settings) == 112,
                   "the shadows' settings' layouts");
 
 // Picking: nearest first; tests the ray against cog_bounds as the last scene_api->update left them, on the entities it

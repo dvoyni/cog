@@ -16,6 +16,9 @@ static cog_shadow_settings settings = {
     .sun_size = 2048,
     .spot_size = 1024,
     .depth_bits = 32,
+    .most_spots = 8,
+    .spot_takeover = 1.25f,
+    .spot_fade_time = .25f,
     .spot_near = .01f,
     .spot_widest_angle = 1.3962634f, // 80 degrees
     .normal_bias = 1,
@@ -43,6 +46,7 @@ typedef struct count_range {
 #define FIELD(field) #field, offsetof(cog_shadow_settings, field)
 #define FROM_TO(least, most) least, most, " from " #least " to " #most
 #define FROM_0 0, FLT_MAX, " of 0 or more"
+#define FROM_1 1, FLT_MAX, " of 1 or more"
 #define ABOVE_0_BELOW(end) FLT_MIN, (float)(end * (1 - FLT_EPSILON / 2)), " above 0 and below " #end
 #define WITH_NO_LIMIT -FLT_MAX, FLT_MAX, ""
 
@@ -57,6 +61,8 @@ static const number_range number_ranges[] = {
     {FIELD(camera.caster_distance), FROM_0},
     {FIELD(sun_edge.spacing), FROM_TO(0, 16)},
     {FIELD(spot_edge.spacing), FROM_TO(0, 16)},
+    {FIELD(spot_takeover), FROM_1},
+    {FIELD(spot_fade_time), FROM_0},
     {FIELD(spot_near), ABOVE_0_BELOW(1)},
     {FIELD(spot_widest_angle), ABOVE_0_BELOW(1.5707963)}, // a quarter turn
     {FIELD(normal_bias), WITH_NO_LIMIT},
@@ -72,6 +78,7 @@ static const count_range count_ranges[] = {
     {FIELD(spot_edge.samples), 1, 9},
     {FIELD(sun_size), 1, 8192},
     {FIELD(spot_size), 1, 8192},
+    {FIELD(most_spots), 0, 64},
     {FIELD(level_choice), COG_SCENE_LEVEL_FADING, COG_SCENE_LEVEL_SIMPLEST},
 };
 

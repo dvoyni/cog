@@ -157,3 +157,12 @@ scene_spot_view scene_fit_spot_view(const scene_light *light, float near, float 
         .texel = texel,
     };
 }
+
+scene_cone_sphere scene_fit_cone_sphere(const scene_light *light) {
+    const float cosine = fmaxf(light->outer_cos, 0), range = light->range;
+    // Through the light and the cone's rim, or, where that is wider than it is long, round the rim alone.
+    const bool is_narrow = cosine * cosine > .5f;
+    const float along = is_narrow ? range / (2 * cosine) : range * cosine;
+    return (scene_cone_sphere){cog_vec3_add(light->position, cog_vec3_scale(light->direction, along)),
+                               is_narrow ? along : range * sqrtf(1 - cosine * cosine)};
+}

@@ -10,6 +10,7 @@
 #include "test.h"
 
 #include <math.h>
+#include <stddef.h>
 #include <string.h>
 
 TEST(a_cameras_own_number_out_of_its_range_counts_as_the_nearest_in_it) {
@@ -29,7 +30,11 @@ TEST(a_cameras_own_number_out_of_its_range_counts_as_the_nearest_in_it) {
 }
 
 static bool is_same(const cog_shadow_settings *a, const cog_shadow_settings *b) {
-    return !memcmp(a, b, sizeof *a); // none of its bytes is padding
+    // All of their bytes but the padding after the last of the camera's.
+    constexpr size_t last = offsetof(cog_shadow_settings, camera.spot_lights),
+                     next = offsetof(cog_shadow_settings, sun_edge);
+    return !memcmp(a, b, last) && a->camera.spot_lights == b->camera.spot_lights &&
+           !memcmp((const char *)a + next, (const char *)b + next, sizeof *a - next);
 }
 
 // Checks that given is refused, by an error that ends with error, and changes nothing.
@@ -67,17 +72,18 @@ TEST_CHILD(takes_and_refuses_settings) {
     // All at the least of their ranges, and then at the most.
     check_taken((cog_shadow_settings){.camera = {.cascades = 1, .cascade_split = 1e-6f}, .sun_edge = {.samples = 1},
                                       .spot_edge = {.samples = 1}, .sun_size = 1, .spot_size = 1, .depth_bits = 16,
-                                      .spot_near = 1e-6f, .spot_widest_angle = 1e-6f,
+                                      .spot_takeover = 1, .spot_near = 1e-6f, .spot_widest_angle = 1e-6f,
                                       .normal_bias = -3, .slope_bias = -2, .constant_bias = -1});
-    check_taken((cog_shadow_settings){.camera = {4, 1e9f, .999999f, {1, 2, 9e8f}, 1, 1, 1e9f, 4}, .sun_edge = {9, 16},
-                                      .spot_edge = {9, 16}, .sun_size = 8192, .spot_size = 8192, .depth_bits = 32,
+    check_taken((cog_shadow_settings){.camera = {4, 1e9f, .999999f, {1, 2, 9e8f}, 1, 1, 1e9f, 4, true},
+                                      .sun_edge = {9, 16}, .spot_edge = {9, 16}, .sun_size = 8192, .spot_size = 8192,
+                                      .depth_bits = 32, .most_spots = 64, .spot_takeover = 1e9f, .spot_fade_time = 1e9f,
                                       .spot_near = .999f, .spot_widest_angle = 1.57f, .normal_bias = 50, .slope_bias = 50,
                                       .constant_bias = 0x1p24f, .level_choice = COG_SCENE_LEVEL_SIMPLEST,
                                       .smallest_size = 1e9f});
     // No sun casts, so nothing else of it is looked at, nor the ends past those that are used.
     check_taken((cog_shadow_settings){.camera = {.distance = -1, .cascade_blend = NAN, .suns = 5}, .sun_edge = {3, 1},
                                       .spot_edge = {3, 1}, .sun_size = 1, .spot_size = 1, .depth_bits = 16,
-                                      .spot_near = .5f, .spot_widest_angle = 1});
+                                      .spot_takeover = 1, .spot_near = .5f, .spot_widest_angle = 1});
     cog_shadow_settings ends = defaults;
     ends.camera.cascades = 2;
     ends.camera.cascade_ends[0] = 30;
@@ -111,6 +117,9 @@ TEST_CHILD(takes_and_refuses_settings) {
     CHECK_FIELD_REFUSED(spot_edge.samples, 0, "0, not from 1 to 9");
     CHECK_FIELD_REFUSED(spot_edge.spacing, 17, "17, not a finite number from 0 to 16");
     CHECK_FIELD_REFUSED(spot_size, 8193, "8193, not from 1 to 8192");
+    CHECK_FIELD_REFUSED(most_spots, 65, "65, not from 0 to 64");
+    CHECK_FIELD_REFUSED(spot_takeover, .9f, "0.9, not a finite number of 1 or more");
+    CHECK_FIELD_REFUSED(spot_fade_time, -1, "-1, not a finite number of 0 or more");
     CHECK_FIELD_REFUSED(spot_near, 0, "0, not a finite number above 0 and below 1");
     CHECK_FIELD_REFUSED(spot_near, 1, "1, not a finite number above 0 and below 1");
     CHECK_FIELD_REFUSED(spot_widest_angle, 0, "0, not a finite number above 0 and below 1.5707963");
@@ -150,10 +159,10 @@ TEST(without_shadows_registered_the_settings_read_as_zeros_and_none_are_taken) {
 // ---- from another thread
 
 // Two settings with no number alike, for which every mix of them is neither.
-static const cog_shadow_settings low = {{3, 10, .1f, {1, 2}, .1f, .1f, 1, 1}, {1, 1}, {1, 1}, 1, 1, 16, .1f, .1f, 1, 1,
-                                         1, COG_SCENE_LEVEL_SWITCHING, 1},
-                                 high = {{4, 20, .2f, {2, 3, 4}, .2f, .2f, 2, 2}, {2, 2}, {2, 2}, 2, 2, 32, .2f, .2f,
-                                         2, 2, 2, COG_SCENE_LEVEL_SIMPLEST, 2};
+static const cog_shadow_settings low = {{3, 10, .1f, {1, 2}, .1f, .1f, 1, 1}, {1, 1}, {1, 1}, 1, 1, 16, 1, 1, 1,
+                                         .1f, .1f, 1, 1, 1, COG_SCENE_LEVEL_SWITCHING, 1},
+                                 high = {{4, 20, .2f, {2, 3, 4}, .2f, .2f, 2, 2, true}, {2, 2}, {2, 2}, 2, 2, 32, 2, 2, 2,
+                                         .2f, .2f, 2, 2, 2, COG_SCENE_LEVEL_SIMPLEST, 2};
 
 static uint32_t torn_count; // atomically
 

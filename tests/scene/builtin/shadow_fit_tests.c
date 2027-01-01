@@ -292,3 +292,19 @@ TEST(a_cascade_draws_all_that_can_darken_it_however_far_off_and_nothing_else) {
         }
     CHECK(darkening_count > 1000 && other_count > 1000);
 }
+
+TEST(the_sphere_round_a_spot_light_holds_all_that_it_lights_and_is_no_larger_than_it_has_to_be) {
+    static const float half_angles[] = {.1f, .6f, 1, 1.5f, 2.5f}; // the last a cone turned inside out
+    for (size_t i = 0; i < sizeof half_angles / sizeof *half_angles; i++) {
+        const cog_vec3 place = {7, 3, -20};
+        const scene_light light = {.position = place, .direction = {0, -1, 0}, .range = 20,
+                                   .outer_cos = cosf(half_angles[i])};
+        const scene_cone_sphere sphere = scene_fit_cone_sphere(&light);
+        float farthest = cog_vec3_length(cog_vec3_sub(place, sphere.middle));
+        for (float angle = -half_angles[i]; angle <= half_angles[i]; angle += half_angles[i] / 32) {
+            const cog_vec3 end = {place.x + 20 * sinf(angle), place.y - 20 * cosf(angle), place.z};
+            farthest = fmaxf(farthest, cog_vec3_length(cog_vec3_sub(end, sphere.middle)));
+        }
+        CHECK_EQ_FLOAT(sphere.radius, farthest, .01f);
+    }
+}

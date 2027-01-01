@@ -165,7 +165,7 @@ TEST(every_described_component_of_cogs_is_written_and_read_back_through_its_tabl
         VALUE(scene_api, tint, cog_tint, {5, 6, 7, 8}),
         VALUE(scene_api, local_bounds, cog_local_bounds, {{1, 2, 3}, {4, 5, 6}}),
         VALUE(scene_api, smallest_size, cog_smallest_size, 7),
-        VALUE(scene_api, camera_shadows, cog_camera_shadows, 1, 2, 3, {4, 5, 6}, 7, 8, 9),
+        VALUE(scene_api, camera_shadows, cog_camera_shadows, 1, 2, 3, {4, 5, 6}, 7, 8, 9, .spot_lights = true),
         VALUE(scene_api, world_transform, cog_world_transform,
               {{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}}, true),
         VALUE(scene_api, bounds, cog_bounds, {{1, 2, 3}, {4, 5, 6}}),

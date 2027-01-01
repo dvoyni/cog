@@ -228,6 +228,9 @@ static void make_stage(void) {
 
 static void drawing_own(void) {
     make_stage();
+    cog_shadow_settings settings = scene_api->get_shadow_settings();
+    settings.spot_fade_time = 0;
+    scene_api->set_shadow_settings(&settings);
     sun = add_sun(true);
     const cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), tinted_wgsl, nullptr, 0);
     add_quad((cog_vec3){0, 0, -100}, target_width, target_height,
