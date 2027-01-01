@@ -1284,16 +1284,15 @@ static inline float scene_get_distance_squared(const cog_scene_detail *detail, c
 }
 
 // The level that an entity is drawn by in a view: the last whose size it stands under, or else the first, those after
-// the one it had, kept_level, as scene_get_kept_level has it, by their kept_squared. Its size in pixels, squared, is
-// pixels_squared over distance_squared, scene_get_distance_squared's. Nothing branches by what it finds.
-static inline uint32_t scene_choose_level(const scene_levels *levels, float pixels_squared, float distance_squared,
-                                          uint32_t kept_level) {
+// the one it had, kept_level, as scene_get_kept_level has it, by their kept_squared. size_squared is that of its size in
+// pixels. Nothing branches by what it finds.
+static inline uint32_t scene_choose_level(const scene_levels *levels, float size_squared, uint32_t kept_level) {
     const uint32_t last_kept = kept_level - 1; // past every level for none
     uint32_t chosen = 0;
     for (uint32_t i = 1; i < levels->count; i++) {
         const scene_level *level = &levels->items[i];
         const float squared = i <= last_kept ? level->pixels_squared : level->kept_squared;
-        chosen = pixels_squared < squared * distance_squared ? i : chosen;
+        chosen = size_squared < squared ? i : chosen;
     }
     return chosen;
 }
@@ -1303,20 +1302,15 @@ static inline uint32_t scene_choose_level(const scene_levels *levels, float pixe
 // each in a binding of at most 128 MiB, have no slot past 2 097 152. Of them the top one is set for the level that
 // goes, and the others say how far the simpler one has come, 1 to 127 of 128, the same for both. Where both are drawn
 // whole the one that goes has 0 there, so that it drops no pixel, and the other the largest, by which it drops 1 in 128
-// at most.
+// at most. What fades alone, into nothing or out of it, is always the one that goes.
 constexpr uint32_t scene_share_shift = 24, scene_slot_mask = (1u << scene_share_shift) - 1;
 constexpr uint8_t scene_share_going = 1u << 7, scene_largest_share = scene_share_going - 1;
 
-// Whether the one before level, as scene_choose_level chose it at pixels_squared and distance_squared, is still drawn
-// beside it.
-static inline bool scene_is_fading(const scene_level *level, float pixels_squared, float distance_squared) {
-    return pixels_squared > level->end_squared * distance_squared;
-}
-
-// The share of such a level: how far down the entity has come from the size where it begins to where it ends.
-static inline uint8_t scene_get_share(const scene_level *level, float pixels_squared, float distance_squared) {
-    const float begin = sqrtf(level->pixels_squared), end = sqrtf(level->end_squared);
-    const float come = (begin - sqrtf(pixels_squared / distance_squared)) / (begin - end);
+// The share of a fade: how far down an entity has come from the size where it begins to the one where it ends, all
+// squared.
+static inline uint8_t scene_get_share(float begin_squared, float end_squared, float size_squared) {
+    const float begin = sqrtf(begin_squared), end = sqrtf(end_squared);
+    const float come = (begin - sqrtf(size_squared)) / (begin - end);
     return (uint8_t)cog_clamp(1 + come * scene_largest_share, 1, scene_largest_share);
 }
 

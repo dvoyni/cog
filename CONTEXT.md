@@ -145,7 +145,7 @@ The first of a thing's levels of detail, which stays its entity's own: what is i
 _Avoid_: base mesh, LOD0, which is for an artist's names alone, original
 
 **Share**:
-How far a thing that fades from one level of detail into the next has come, and so which of its pixels each of the two draws.
+How far a thing that fades from one level of detail into the next has come, and so which of its pixels each of the two draws, or which a thing that gets too small to be drawn still has.
 _Avoid_: blend factor, alpha, opacity, since neither level is see-through
 
 **Smallest size**:

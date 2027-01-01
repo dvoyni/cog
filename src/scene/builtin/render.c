@@ -23,10 +23,11 @@
 // The first draw of a view in a frame lays it out, and later draws of that view, such as a second pipeline's, reuse it:
 // the entities in its layers whose world bounds reach its frustum and that do not stand under their smallest size in it,
 // the rest culled, many culled on several threads at once, each that has levels of detail by the one for how large it
-// stands in the view, and where that one is still coming by the one before too, each with its share of the pixels, or
-// where it comes at once by a margin from the one its camera chose in the last frame (levels.c), a light's view by the
-// measure and the choice of the camera it serves, or by the simplest where its pass asks for it, ordered opaque first,
-// front to back, then the others by cog_draw_order, then back to front, those at one order and depth in tree order.
+// stands in the view, and where that one is still coming by the one before too, each with its share of the pixels, as
+// has what is vanishing under its smallest size, or where it comes at once by a margin from the one its camera chose in
+// the last frame (levels.c), a light's view by the measure and the choice of the camera it serves, or by the simplest
+// where its pass asks for it, ordered opaque first, front to back, then the others by cog_draw_order, then back to
+// front, those at one order and depth in tree order.
 // Each has a number that says so, and they are ordered by its bytes, comparing none, neighbours of one number and look
 // as one, or left where tree order is already that, as in a 2D scene at one depth. They are batched into instanced
 // draws of entities sharing a mesh, a material and the atlases they draw from, mirrored ones and the levels of those
@@ -195,7 +196,8 @@ constexpr cog_gfx_format depth_format = COG_GFX_FORMAT_DEPTH32F;
 typedef enum node_visibility : uint8_t { UNSEEN, CULLED, UNMESHED, OPAQUE, BLENDED } node_visibility;
 
 // A node as such a view sees it: the key it sorts by, as an entry's, and its look, both for one drawn alone. One that
-// fades from a level into the next has a share, and a second, its fuller level in the first.
+// fades has a share, and a second: from a level into the next its fuller level is in the first, and alone the second is
+// UNSEEN.
 typedef struct seen_node {
     uint64_t key;
     uint32_t look;
@@ -226,7 +228,8 @@ typedef struct layout {
     uint32_t *culled;
     batch *batches;
     uint32_t culled_count, batch_count, capacity;
-    uint32_t second_count;   // the entities drawn at two levels, as they fade from one into the other
+    uint32_t second_count;   // the entities drawn at two levels, as they fade from one into the other; until it is laid
+                             // out, all that fade
     uint32_t repeated_count; // of its order, by number, beyond one for each entity
     // Whether an entity it draws was given joints' matrices or moved vertices, and whether one is drawn by number:
     // where either, a number for each instance, leading to what it was given or its own, follows its order.
@@ -271,6 +274,7 @@ struct scene_render {
     // hash leads or at the first free one after. At most half of it is taken.
     uint32_t *look_table;
     uint32_t look_table_capacity; // a power of 2
+    float fade;           // the part of its size over which a level comes and what is too small goes, 0 for at once
     scene_levels *levels; // of the looks' entities that have a list
     uint32_t levels_count, levels_capacity;
     uint32_t newest_switching; // the newest generation of the entities kept whose level is, 0 for none
@@ -464,7 +468,6 @@ typedef struct gathering {
     const uint32_t *starts;
     cog_material unnamed; // what an entity with a mesh and no material draws
     float smallest_size;  // of an entity with none of its own
-    float fade;           // the part of a level's size that it takes to come, 0 where levels switch at once
     const char *call;
     cog_mutex looks; // guards render's looks
 } gathering;
@@ -492,7 +495,7 @@ static bool look_up(const gathering *g, found_looks *found, cog_mesh mesh, cog_m
         found->usable = scene_material_ready(material, &l->instance, &l->fade, call) &&
                         scene_material_desc(material, &desc, call);
         l->blended = found->usable && desc.blend != COG_GFX_BLEND_NONE;
-        if (!g->fade) l->fade = SCENE_FADE_NONE;
+        if (!g->render->fade) l->fade = SCENE_FADE_NONE;
     }
     return found->usable;
 }
@@ -607,7 +610,7 @@ static uint32_t find_levels(const gathering *g, found_looks *found, uint32_t pla
         }
         levels.simplest = i;
     }
-    scene_find_level_fades(&levels, g->fade);
+    scene_find_level_fades(&levels, r->fade);
     r->levels = scene_make_room(r->levels, &r->levels_capacity, r->levels_count + 1, sizeof *r->levels);
     r->levels[r->levels_count++] = levels;
     return r->looks[place].first_levels = r->levels_count;
@@ -833,7 +836,8 @@ static void gather(scene_render *r, scene_tree *tree, const char *call) {
     scene_tree_settle(tree, world);
     uint32_t tree_count = number_tree(r, world, tree);
     gathering g = {.render = r, .unnamed = default_material(), .smallest_size = scene_get_smallest_size(),
-                   .fade = scene_get_detail_fade(), .call = call};
+                   .call = call};
+    r->fade = scene_get_detail_fade();
     uint32_t count, slots = 0;
     g.chunks = scene_mirror_chunks(r->mirror, &g.starts, &count);
     for (uint32_t i = 0; i < count; i++)
@@ -1151,44 +1155,65 @@ typedef struct cull_work {
     scene_frustum frustum;
     const scene_kept_levels *last; // its detail's camera's in the last frame, NULL for none
     uint8_t *kept;                 // where that camera's are kept, NULL for not at all
-    uint32_t second_count;         // the nodes with a second, added to atomically
+    uint32_t second_count;         // the nodes that fade, added to atomically
 } cull_work;
 
 // The nodes a thread culls at a time.
 constexpr uint32_t nodes_an_item = 4096;
 
-// What a node is drawn with: one look, or, where it fades and has a share, that of the level it leaves, then that of
-// the one it comes to, each with its share.
+// What a node is drawn with: one look, and where it fades its share; and for one that fades into another level, whose
+// look is then the first, that one's, scene_no_look for none, with its own.
 typedef struct chosen_looks {
     uint32_t look, second;
     uint8_t share, second_share;
 } chosen_looks;
 
-// The looks of p, which has levels or whose level is kept, in work's view, in which a metre covers a pixel where
-// pixels_squared and distance_squared are the same: where its level is kept, by the margin from the one its camera kept
-// in the last frame, and kept for the next, whatever the view's pass asks for in its place. Its look scene_no_look, and
-// why in *visibility, where it is too small or its level has no mesh.
+// The looks of p, which has levels, whose level is kept or which stands under its smallest size, in work's view, in
+// which a metre covers a pixel where pixels_squared and distance_squared are the same: where its level is kept, by the
+// margin from the one its camera kept in the last frame, and kept for the next, whatever the view's pass asks for in its
+// place. Its look scene_no_look, and why in *visibility, where it is too small or its level has no mesh.
 static chosen_looks choose_looks(const cull_work *work, const prepared *p, float pixels_squared, float distance_squared,
                                  node_visibility *visibility) {
+    const scene_render *r = work->render;
     const uint32_t kept_level = work->last && p->is_level_kept ? scene_get_kept_level(work->last, p->entity) : 0;
-    *visibility = CULLED;
-    if (p->over_smallest_squared * pixels_squared < distance_squared * (kept_level ? scene_margin_squared : 1))
-        return (chosen_looks){scene_no_look};
-    chosen_looks chosen = {p->look};
+    const cog_scene_level_choice choice = work->v->level_choice;
+    // How many times its smallest size it is, squared.
+    const float over_smallest = p->over_smallest_squared * pixels_squared / distance_squared;
+    chosen_looks chosen = {p->look, scene_no_look};
     uint32_t level = 0;
     if (p->levels) {
-        const scene_levels *levels = &work->render->levels[p->levels - 1];
-        const float size_squared = p->size_squared * pixels_squared;
-        level = scene_choose_level(levels, size_squared, distance_squared, kept_level);
-        const cog_scene_level_choice choice = work->v->level_choice;
+        const scene_levels *levels = &r->levels[p->levels - 1];
+        const float size_squared = p->size_squared * pixels_squared / distance_squared,
+                    smallest_squared = p->size_squared / p->over_smallest_squared; // where it is at its smallest size
+        // Under its smallest size it goes by the one level it had come to there, so that it only loses pixels.
+        level = scene_choose_level(levels, fmaxf(size_squared, smallest_squared), kept_level);
         const scene_level *coming = &levels->items[choice == COG_SCENE_LEVEL_SIMPLEST ? levels->simplest : level];
         chosen.look = coming->look;
-        if (choice == COG_SCENE_LEVEL_FADING && scene_is_fading(coming, size_squared, distance_squared)) {
-            const uint8_t share = scene_get_share(coming, size_squared, distance_squared);
-            chosen = (chosen_looks){coming->look_before, coming->look,
-                                    scene_share_going | (coming->is_whole ? 0 : share),
-                                    coming->is_whole ? scene_largest_share : share};
+        // So one level has faded into the other by there. One with no mesh that began to come above it goes on, and is
+        // all there before the entity would have vanished by its smallest size.
+        const float end_squared =
+            coming->look == scene_no_look ? coming->end_squared : fmaxf(coming->end_squared, smallest_squared);
+        if (choice == COG_SCENE_LEVEL_FADING && size_squared > end_squared) {
+            const uint8_t share = scene_get_share(coming->pixels_squared, end_squared, size_squared);
+            if (coming->look_before == scene_no_look)
+                // Alone, by the share of what goes, which falls as it comes.
+                chosen.share = scene_share_going | (scene_largest_share - share);
+            else
+                chosen = (chosen_looks){coming->look_before, coming->look,
+                                        scene_share_going | (coming->is_whole ? 0 : share),
+                                        coming->is_whole ? scene_largest_share : share};
         }
+    }
+    if (over_smallest < 1 && !chosen.share) {
+        const bool is_fading = choice == COG_SCENE_LEVEL_FADING && chosen.look != scene_no_look &&
+                               r->looks[chosen.look].fade != SCENE_FADE_NONE;
+        const float end = 1 - r->fade, end_squared = is_fading ? end * end : kept_level ? scene_margin_squared : 1;
+        if (over_smallest < end_squared) {
+            *visibility = CULLED;
+            return (chosen_looks){scene_no_look};
+        }
+        // Drawn whole by its share too, until the variant that fades is ready.
+        if (is_fading) chosen.share = scene_share_going | scene_get_share(1, end_squared, over_smallest);
     }
     if (work->kept) work->kept[p->entity.index] = (uint8_t)(level + 1);
     *visibility = UNSEEN;
@@ -1207,7 +1232,7 @@ static inline seen_node see_node(const scene_render *r, uint32_t place, int32_t 
 }
 
 // Finds how the view sees the nodes from first to end in tree order, each that has levels at the one it chooses, or
-// the two it fades between.
+// the two it fades between, and one that gets too small with its share.
 static void cull_nodes(void *payload, uint32_t first, uint32_t end) {
     cull_work *work = payload;
     uint32_t second_count = 0;
@@ -1228,14 +1253,11 @@ static void cull_nodes(void *payload, uint32_t first, uint32_t end) {
         const float distance_squared = scene_get_distance_squared(&work->v->detail, p->bounds);
         uint32_t place = p->look;
         chosen_looks chosen = {};
-        // One with no levels that keeps none has its test here, which takes less than going through choose_looks.
-        if (p->levels | p->is_level_kept) {
+        // Any other is drawn whole, by its own look, which takes less to find here.
+        if (p->levels | p->is_level_kept || p->over_smallest_squared * pixels_squared < distance_squared) {
             chosen = choose_looks(work, p, pixels_squared, distance_squared, &seen->visibility);
             place = chosen.look;
             if (place == scene_no_look) continue;
-        } else if (p->over_smallest_squared * pixels_squared < distance_squared) {
-            seen->visibility = CULLED;
-            continue;
         }
         cog_vec3 c = cog_vec3_scale(cog_vec3_add(p->bounds.min, p->bounds.max), 0.5f);
         uint32_t depth = depth_key(-cog_mat4_transform_point(work->v->view, c).z);
@@ -1243,14 +1265,16 @@ static void cull_nodes(void *payload, uint32_t first, uint32_t end) {
         if (!chosen.share) continue;
         seen->share = chosen.share;
         seen_node *second = seen + r->count;
+        second->visibility = UNSEEN;
+        second_count++;
+        if (chosen.second == scene_no_look) continue;
         *second = see_node(r, chosen.second, p->draw_order, depth);
         second->share = chosen.second_share;
-        second_count++;
     }
     __atomic_fetch_add(&work->second_count, second_count, __ATOMIC_RELAXED);
 }
 
-// Finds how v sees r's nodes: those in its layers, culled to its frustum. Gives how many have a second.
+// Finds how v sees r's nodes: those in its layers, culled to its frustum. Gives how many fade.
 static uint32_t cull(scene_render *r, const view *v) {
     cull_work work = {r, v, scene_frustum_of(cog_mat4_mul(v->projection, v->view))};
     const cog_entity camera = v->detail.camera;

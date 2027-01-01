@@ -1,10 +1,11 @@
 // Which level of detail each view draws (api.md, scene; architecture.md, Scene, Levels of detail), read by a plugin of
 // the test's own from what a view tells its subscribers, in children on headless: by size, with each level's given or
 // worked out, by each of two cameras, at a box's nearest point, and while a level is not ready; with which material;
-// what stands under its smallest size, and is not drawn; which two while one fades into the next, in a row each; which
-// keeps what at a border, where levels switch at once, as in all the others here, or where a shader does not fade, in
-// each camera's picture, whatever the order of its passes; what a light's view takes of the camera's it serves; and by
-// pixels, such a view, and a simpler level mirrored, clipped, tinted and ordered as its entity is.
+// what stands under its smallest size, and is not drawn; which two while one fades into the next, in a row each, and
+// which one alone while a thing goes; which keeps what at a border, where levels switch at once, as in all the others
+// here, or where a shader does not fade, in each camera's picture, whatever the order of its passes; what a light's view
+// takes of the camera's it serves; and by pixels, such a view, and a simpler level mirrored, clipped, tinted and ordered
+// as its entity is.
 
 #include "cog.h"
 #include "metrics.h"
@@ -344,6 +345,7 @@ static void fading_between(void) {
         cog_mesh_lods list;
         float size;
         cog_mesh first, second;
+        float smallest; // its own smallest size, 0 for the game's
     } cases[] = {
         {list, 5, full, none},
         {list, 4.95f, full, one},
@@ -351,18 +353,37 @@ static void fading_between(void) {
         {list, 4.49f, one, two},
         {list, 3.61f, one, two},
         {list, 3.59f, two, none},
-        {list, .95f, last, none}, // with nothing beside it
+        {list, 1.9f, two, none}, // alone, into nothing and out of it
+        {list, 1.59f, none, none},
+        {list, .95f, last, none},
         {unsorted, 4.95f, full, two},
         {unsorted, 4.01f, full, two},
         {unsorted, 1.9f, two, none},
         {loading, 4.5f, full, none}, // full stands in for late
         {loading, 2.7f, full, two},
+        // What is too small goes alone, by the level it had there, and the levels have faded by then.
+        {list, 4.8f, full, one, 47},
+        {list, 4.65f, one, none, 47},
+        {list, 4.4f, one, none, 47},
+        {list, 3.7f, none, none, 47},
+        {unsorted, 4.95f, full, none, 51},
+        {unsorted, 4.05f, none, none, 51},
+        // Into nothing by the size that comes first.
+        {list, 1.75f, two, none, 18},
+        {list, 1.59f, none, none, 18},
+        {list, 1.75f, two, none, 21},
+        {list, 1.65f, none, none, 21},
     };
     constexpr uint32_t case_count = sizeof cases / sizeof *cases;
     cog_entity entities[case_count];
+    uint32_t drawn_count = 0;
     for (uint32_t i = 0; i < case_count; i++) {
         const float size = cases[i].size;
         entities[i] = make_listed(cases[i].list, (cog_vec3){}, (cog_vec3){size, size, size});
+        if (cases[i].smallest)
+            put(scene_world, entities[i], scene_api->smallest_size_component(),
+                &(cog_smallest_size){cases[i].smallest});
+        drawn_count += cases[i].first.id != 0;
     }
     const cog_material bark = make_unlit_into(core_api->new_resource_id()),
                        picture = make_unlit_into(core_api->new_resource_id());
@@ -377,7 +398,7 @@ static void fading_between(void) {
         for (uint32_t n = 0; n < case_count; n++) check_fading(0, entities[n], cases[n].first, cases[n].second);
         check_drawn_with(0, entities[1], full, bark);
         CHECK_EQ_UINT(picture.id, find_row(0, entities[1])[1].material.id);
-        CHECK_EQ_FLOAT(case_count, find_metric("cog.scene.drawn").value, 0);
+        CHECK_EQ_FLOAT(drawn_count, find_metric("cog.scene.drawn").value, 0);
         scene_api->set_detail(.5f);
         CHECK(platform_api->test_step());
         scene_api->set_detail(1);
@@ -389,8 +410,10 @@ static void fading_between(void) {
     scene_api->set_detail_fade(.1f);
     CHECK(platform_api->test_step());
     check_fading(0, entities[4], two, none);
-    check_fading(0, entities[7], full, two);
-    check_fading(0, entities[8], two, none);
+    check_fading(0, entities[9], full, two);
+    check_fading(0, entities[10], two, none);
+    check_fading(0, entities[6], two, none);
+    check_fading(0, entities[22], none, none);
 }
 
 BODY(fading_between)
@@ -647,8 +670,8 @@ static void switching_by_shader(void) {
         float detail;
         cog_mesh switching, mixed, second, plain, fading;
     } steps[] = {
-        {1.05f, full, full, none, full, full}, {.95f, full, full, none, full, none},
-        {.89f, one, one, none, none, none},    {.99f, one, one, none, none, none},
+        {1.05f, full, full, none, full, full}, {.95f, full, full, none, full, full},
+        {.89f, one, one, none, none, full},    {.99f, one, one, none, none, full},
         {1.01f, full, full, none, full, full}, {.38f, one, one, two, none, none},
         {.35f, two, one, two, none, none},     {.39f, two, one, two, none, none},
         {.41f, one, one, none, none, none},
@@ -833,10 +856,12 @@ static void choosing_for_lights(void) {
     platform_api->on_render(render_lights, nullptr);
     const cog_mesh full = make_mesh(1, false), one = make_mesh(1, false), two = make_mesh(1, false), none = {};
     const cog_mesh_lods list = make_list((cog_mesh_lod[]){{full}, {one, 50}, {two, 20}, {none, 10}}, 4);
-    // Two that are 50 pixels large, the second past the camera's picture, and one under a pixel.
+    // Two that are 50 pixels large, the second past the camera's picture, and two under a pixel.
     const cog_entity seen = make_listed(list, (cog_vec3){}, (cog_vec3){5, 5, 5}),
                      unseen = make_listed(list, (cog_vec3){target_width * .75f, 0, 0}, (cog_vec3){5, 5, 5}),
-                     tiny = make_listed(list, (cog_vec3){}, (cog_vec3){.09f, .09f, .09f});
+                     tiny = make_listed(list, (cog_vec3){}, (cog_vec3){.09f, .09f, .09f}),
+                     plain = make_with_materials((cog_mesh_lods){}, full, .09f, (cog_material_lods){},
+                                                 (cog_material){});
     CHECK(step_until_mesh_ready(two));
     for (int i = 0; i < 2; i++) {
         is_reversed = i;
@@ -855,7 +880,10 @@ static void choosing_for_lights(void) {
             check_drawn(LIGHT_SIMPLEST, unseen, two);
             check_drawn(LIGHT_ALONE, seen, one);
             check_drawn(CAMERA_SIMPLEST, seen, two);
-            for (uint32_t view = 0; view < LIGHT_VIEW_COUNT; view++) check_drawn(view, tiny, none);
+            for (uint32_t view = 0; view < LIGHT_VIEW_COUNT; view++) {
+                check_drawn(view, tiny, none);
+                check_drawn(view, plain, none);
+            }
         }
     }
 
@@ -866,6 +894,15 @@ static void choosing_for_lights(void) {
     check_fading(LIGHT_FADING, unseen, full, one);
     check_fading(LIGHT_SWITCHING, seen, one, none);
     check_fading(LIGHT_SIMPLEST, seen, two, none);
+    // What goes alone, by its smallest size and into a level with no mesh, goes at once where nothing fades.
+    CHECK(step_at(1));
+    check_fading(BY_CAMERA, plain, full, none);
+    check_fading(LIGHT_FADING, plain, full, none);
+    check_fading(LIGHT_SWITCHING, plain, none, none);
+    check_fading(LIGHT_SIMPLEST, plain, none, none);
+    CHECK(step_at(.18f));
+    check_fading(LIGHT_FADING, seen, two, none);
+    check_fading(LIGHT_SWITCHING, seen, none, none);
     // So small that the camera draws none of its levels, but for the simplest.
     CHECK(step_at(.15f));
     check_drawn(LIGHT_FADING, seen, none);
