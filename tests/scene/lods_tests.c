@@ -1,7 +1,8 @@
 // Lists of levels of detail (api.md, scene; architecture.md, Scene, Levels of detail), through the api: a list refused
 // and counted, in this process; then, each in a child with a headless device, the first mesh that an update gives an
 // entity with a list, by which its bounds and a ray go; a mesh of the game's beside a list, warned of once; a list taken
-// off; a list made late and destroyed; and a prefab's file and a world's save that name a list.
+// off; a list made late and destroyed; and a prefab's file and a world's save that name a list. The same of a list of
+// materials, where it is another.
 
 #include "test.h"
 #include "text_files.h"
@@ -59,6 +60,29 @@ TEST(a_list_of_one_to_8_levels_is_made_and_counted_and_any_other_is_0_and_sets_t
     EXPECT_ERROR("scene_api->mesh_lods_get_count: resource 0x");
     CHECK_EQ_UINT(0, scene_api->mesh_lods_get_count(one));
     scene_api->mesh_destroy(mesh);
+}
+
+static cog_material_lods make_materials(const cog_material *materials, uint32_t count) {
+    return scene_api->material_lods_create(core_api->new_resource_id(), materials, count);
+}
+
+TEST(a_list_of_one_to_8_materials_is_made_and_counted_and_any_other_is_0_and_sets_the_last_error) {
+    const cog_material materials[9] = {}; // each the default
+    cog_material_lods most = make_materials(materials, COG_MESH_MAX_LODS);
+    CHECK_EQ_UINT(8, scene_api->material_lods_get_count(most));
+    CHECK_EQ_UINT(0, scene_api->material_lods_get_count((cog_material_lods){}));
+    EXPECT_ERROR("scene_api->material_lods_create: count is 0, not 1 to 8 levels");
+    CHECK_EQ_UINT(0, make_materials(materials, 0).id);
+    EXPECT_ERROR("scene_api->material_lods_create: count is 9, not 1 to 8 levels");
+    CHECK_EQ_UINT(0, make_materials(materials, 9).id);
+    EXPECT_ERROR("scene_api->material_lods_create: materials is NULL");
+    CHECK_EQ_UINT(0, make_materials(nullptr, 2).id);
+    // A list of materials is none of meshes.
+    EXPECT_ERROR("scene_api->mesh_lods_get_count: resource 0x");
+    CHECK_EQ_UINT(0, scene_api->mesh_lods_get_count((cog_mesh_lods){most.id}));
+    scene_api->material_lods_destroy(most);
+    EXPECT_ERROR("scene_api->material_lods_get_count: resource 0x");
+    CHECK_EQ_UINT(0, scene_api->material_lods_get_count(most));
 }
 
 // ---- what an update gives
@@ -206,6 +230,61 @@ static void check_late_list(void) {
     destroy_scene();
 }
 
+// Checks that entity has material, derived or not.
+static void check_material(cog_entity entity, cog_material material, bool is_derived) {
+    CHECK_EQ_UINT(material.id, material_of(world, entity).id);
+    CHECK(is_material_derived(world, entity) == is_derived);
+}
+
+static void put_materials(cog_entity entity, const cog_material_lods *materials) {
+    put(world, entity, scene_api->material_lods_component(), materials);
+}
+
+static void check_materials(void) {
+    make_scene();
+    const cog_mesh full = make_triangle(4);
+    CHECK(platform_api->test_step());
+    const cog_material bark = make_unlit_into(core_api->new_resource_id()),
+                       picture = make_unlit_into(core_api->new_resource_id()), none = {};
+    const cog_material_lods barks = make_materials((cog_material[]){bark, picture}, 2),
+                            pictures = make_materials(&picture, 1), defaults = make_materials(&none, 1);
+
+    // Beside a list of meshes, beside a mesh, and on a sprite, in the place of what scene gave that.
+    cog_entity listed = make_listed(0, make_pair(full, full), (cog_mesh){});
+    cog_entity meshed = make_listed(10, (cog_mesh_lods){}, full);
+    cog_entity sprite = make_listed(20, (cog_mesh_lods){}, (cog_mesh){});
+    put(world, sprite, scene_api->sprite_component(),
+        &(cog_sprite){.sprite = gfx_api->sprite_get("cog:sprites/white")});
+    put_materials(listed, &barks);
+    put_materials(meshed, &barks);
+    scene_api->update(scene);
+    CHECK(material_of(world, sprite).id);
+    put_materials(sprite, &barks);
+    scene_api->update(scene);
+    check_given(listed, full, 4);
+    check_material(listed, bark, true);
+    check_material(meshed, bark, true);
+    check_material(sprite, bark, true);
+
+    // Another list, one whose first is the default, and one of the game's own beside a list, which is warned of.
+    put_materials(listed, &pictures);
+    put_materials(sprite, &defaults);
+    put(world, meshed, scene_api->material_component(), &picture);
+    scene_api->update(scene);
+    check_material(listed, picture, true);
+    check_material(sprite, none, true);
+    check_material(meshed, bark, true);
+
+    // The list taken off, the material stays as the entity's own; destroyed, its entity has none.
+    put_materials(meshed, nullptr);
+    scene_api->material_lods_destroy(pictures);
+    scene_api->update(scene); // logs
+    check_material(meshed, bark, false);
+    CHECK(!ecs_api->entity_read(world, listed, scene_api->material_component()));
+    check_given(listed, full, 4);
+    destroy_scene();
+}
+
 // ---- a list with an id
 
 static cog_mesh loaded_first; // of the list the loader makes
@@ -214,9 +293,14 @@ static void load_lods(void *, cog_resource res, const char *, cog_bytes, cog_byt
     scene_api->mesh_lods_create(res, &(cog_mesh_lod){loaded_first}, 1);
 }
 
+static void load_materials(void *, cog_resource res, const char *, cog_bytes, cog_bytes, bool) {
+    scene_api->material_lods_create(res, &(cog_material){}, 1);
+}
+
 static const char *get_text(const char *path) {
     return strcmp(path, "tree.prefab.json") == 0
-               ? "[{\"entity\": 1, \"cog_node\": {}, \"cog_transform\": {}, \"cog_mesh_lods\": {\"id\": \"tree.lods\"}}]"
+               ? "[{\"entity\": 1, \"cog_node\": {}, \"cog_transform\": {}, \"cog_mesh_lods\": {\"id\": \"tree.lods\"}, "
+                 "\"cog_material_lods\": {\"id\": \"tree.barks\"}}]"
                : nullptr;
 }
 
@@ -227,12 +311,14 @@ static void step_until_loaded(const char *id) {
 
 static void check_named(void) {
     core_api->loader_register("*.lods", 0, load_lods, nullptr);
+    core_api->loader_register("*.barks", 0, load_materials, nullptr);
     make_scene();
     const cog_mesh full = make_triangle(4);
     loaded_first = full;
     cog_prefab prefab = ecs_api->prefab_get("tree.prefab.json");
     step_until_loaded("tree.prefab.json");
     step_until_loaded("tree.lods");
+    step_until_loaded("tree.barks");
     cog_entity tree;
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     CHECK(ecs_api->command_buffer_instantiate_prefab(buffer, &(cog_prefab_copies){
@@ -240,10 +326,12 @@ static void check_named(void) {
     drain(world, buffer);
     scene_api->update(scene);
     check_given(tree, full, 4);
+    check_material(tree, (cog_material){}, true);
 
     cog_json_writer out = {};
     cog_world_write_json(&out, nullptr, world, &(cog_world_writing){.entities = &tree, .entity_count = 1});
     CHECK(out.ptr && strstr(out.ptr, "\"cog_mesh_lods\":{\"id\":\"tree.lods\"}") && !strstr(out.ptr, "\"cog_mesh\""));
+    CHECK(strstr(out.ptr, "\"cog_material_lods\":{\"id\":\"tree.barks\"}") && !strstr(out.ptr, "\"cog_material\""));
     core_api->free(out.ptr);
     destroy_scene();
 }
@@ -303,6 +391,19 @@ TEST_CHILD(makes_a_list_late) {
 TEST(an_entity_has_no_mesh_until_its_list_is_made_and_none_once_it_is_destroyed) {
     struct test_child child;
     SPAWN(makes_a_list_late, &child);
+    CHECK(strstr(child.output, "scene_api->update: resource 0x") && strstr(child.output, "is stale"));
+    CHECK_EQ_INT(0, child.exit_code);
+}
+
+TEST_CHILD(gives_the_first_material) {
+    run(check_materials);
+}
+
+TEST(an_entity_with_a_list_of_materials_has_its_first_in_the_place_of_any_other) {
+    struct test_child child;
+    SPAWN(gives_the_first_material, &child);
+    const char *warning = strstr(child.output, "has a cog_material of its own beside its cog_material_lods");
+    CHECK(warning && !strstr(warning + 1, "WARN"));
     CHECK(strstr(child.output, "scene_api->update: resource 0x") && strstr(child.output, "is stale"));
     CHECK_EQ_INT(0, child.exit_code);
 }

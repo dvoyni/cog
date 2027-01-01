@@ -174,6 +174,12 @@ void scene_query_destroy(cog_world world, cog_query query) {
     if (ecs_api->world_head(world, nullptr)) ecs_api->query_destroy(query);
 }
 
+void *scene_find_ready(uint64_t id, const cog_resource_type *type, const char *call) {
+    cog_resource_state state;
+    void *object = core_api->resource_object(id, type, call, &state, nullptr);
+    return state == COG_RESOURCE_READY ? object : nullptr;
+}
+
 void scene_sprites_derive(cog_scene id, const char *call) {
     scene *s = find_scene(id, call);
     if (s) scene_sprites_update(s->sprites, s->buffer);
@@ -218,7 +224,7 @@ void scene_sounds_follow(cog_scene id, const char *call) {
 
 bool scene_is_component_derived(void *, cog_world world, cog_entity entity, cog_component component) {
     if (component != scene_components.mesh && component != scene_components.material) return false;
-    if (component == scene_components.mesh && scene_lods_is_mesh_given(world, entity)) return true;
+    if (scene_lods_is_given(world, entity, component)) return true;
     // What scene gives a sprite or a text with them marks an entity it gave them to.
     bool has_sprite = ecs_api->entity_read(world, entity, scene_components.sprite_data),
          has_text = ecs_api->entity_read(world, entity, scene_components.text_data);

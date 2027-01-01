@@ -1,11 +1,11 @@
 // What scene gives an entity to draw its sprite or its text (scene.h; architecture.md, Scene, Sprites and text): its
 // cog_sprite_data or cog_text_data, its mesh, its material and its scene_atlas; and to one with a list of levels of
-// detail, its mesh alone.
+// detail, its mesh, its material or both.
 //
 // What an entity has is written in place, stamping that column alone. An entity that lacks any is given all it lacks by
-// one command, so its row moves once, and with them what the update would next give any entity whose mesh is ready, or
-// is not (scene_list_gained_components), zeroed, so that it does not move again. The entities given the same components
-// are gathered into one command, so that new ones, all of a table, move a table at a time.
+// one command, so its row moves once, and with them, where it then has a mesh, what the update would next give it, that
+// mesh being ready or not (scene_list_gained_components), zeroed, so that it does not move again. The entities given
+// the same components are gathered into one command, so that new ones, all of a table, move a table at a time.
 
 #include "scene/builtin/scene.h"
 #include "cog.h"
@@ -77,7 +77,9 @@ void scene_give(scene_giving *giving, cog_command_buffer buffer, const cog_world
         giving->table = table;
         giving->table_lacked = find_lacked(giving, table);
     }
-    uint32_t given = changes | (is_mesh_ready ? SCENE_GAINS : SCENE_GAINS & ~SCENE_BOUNDS_GAIN);
+    uint32_t given = changes;
+    if (changes & SCENE_MESH_CHANGES || !(giving->table_lacked & SCENE_MESH_CHANGES))
+        given |= is_mesh_ready ? SCENE_GAINS : SCENE_GAINS & ~SCENE_BOUNDS_GAIN;
     uint32_t lacked = giving->table_lacked & given;
     for (uint32_t part = 0; part < SCENE_GIVEN_COUNT; part++)
         if (changes & ~lacked & 1u << part)

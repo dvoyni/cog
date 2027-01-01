@@ -88,10 +88,7 @@ static struct {
 
 // What shader holds, NULL unless it is ready.
 static const void *get_ready_object(cog_gfx_shader shader) {
-    cog_resource_state state;
-    const void *object = core_api->resource_object(shader.id, gfx_resource_type_get(COG_GFX_RESOURCE_SHADER), nullptr,
-                                                   &state, nullptr);
-    return state == COG_RESOURCE_READY ? object : nullptr;
+    return scene_find_ready(shader.id, gfx_resource_type_get(COG_GFX_RESOURCE_SHADER), nullptr);
 }
 
 static cog_gfx_shader make_variant(cog_gfx_shader shader, const define_list *d) {

@@ -313,7 +313,8 @@ typedef struct cog_core_api {
     // 0 only if the id already holds a resource of another type.
     // Also: gfx_api->buffer_get, gfx_api->texture_get, gfx_api->sampler_get, gfx_api->shader_get, gfx_api->pipeline_get,
     // gfx_api->atlas_get, gfx_api->sprite_get, gfx_api->font_get (gfx); audio_api->sound_get (audio); scene_api->mesh_get,
-    // scene_api->material_get, scene_api->animation_get, scene_api->mesh_lods_get (scene); ecs_api->prefab_get (ecs).
+    // scene_api->material_get, scene_api->animation_get, scene_api->mesh_lods_get,
+    // scene_api->material_lods_get (scene); ecs_api->prefab_get (ecs).
 
     // Metrics (cog_core_metrics_register). While profiling is off each does nothing, whatever it is given: no error, no
     // log, no clock read, and 0, or "" for the text.

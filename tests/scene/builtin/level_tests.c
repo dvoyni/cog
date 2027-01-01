@@ -1,7 +1,7 @@
 // Which level of detail each view draws (api.md, scene; architecture.md, Scene, Levels of detail), read by a plugin of
 // the test's own from what a view tells its subscribers, in children on headless: by size, with each level's given or
-// worked out, by each of two cameras, at a box's nearest point, and while a level is not ready; and by pixels, a
-// simpler level mirrored, clipped, tinted and ordered as its entity is.
+// worked out, by each of two cameras, at a box's nearest point, and while a level is not ready; with which material;
+// and by pixels, a simpler level mirrored, clipped, tinted and ordered as its entity is.
 
 #include "cog.h"
 #include "offscreen.h"
@@ -35,12 +35,17 @@ static void render_views(void *, cog_gfx_texture target) {
     draw_scene(nullptr, target);
 }
 
-// Checks that view draws entity by mesh and the default material, or for 0 does not draw it.
-static void check_drawn(uint32_t view, cog_entity entity, cog_mesh mesh) {
+// Checks that view draws entity by mesh and material, or for a mesh of 0 does not draw it.
+static void check_drawn_with(uint32_t view, cog_entity entity, cog_mesh mesh, cog_material material) {
     uint32_t i = 0;
     while (i < row_counts[view] && !same_entity(rows[view][i].entity, entity)) i++;
     CHECK_EQ_UINT(mesh.id, i < row_counts[view] ? rows[view][i].mesh.id : 0);
-    if (mesh.id) CHECK_EQ_UINT(scene_api->material_get("cog:materials/default").id, rows[view][i].material.id);
+    if (mesh.id) CHECK_EQ_UINT(material.id, rows[view][i].material.id);
+}
+
+// The same, by the default material.
+static void check_drawn(uint32_t view, cog_entity entity, cog_mesh mesh) {
+    check_drawn_with(view, entity, mesh, scene_api->material_get("cog:materials/default"));
 }
 
 // ---- meshes and entities
@@ -227,6 +232,77 @@ TEST(a_level_that_is_not_ready_or_failed_is_stood_in_for_by_the_one_before_it_an
     CHECK_EQ_INT(0, child.exit_code);
     const char *logged = strstr(child.output, "broken.mesh");
     CHECK(logged && strchr(logged, '\n') && !strchr(logged, '\n')[1]);
+}
+
+// ---- by which material
+
+// An entity with list, or for 0 mesh, as large as size makes it, and with the materials of materials, and own beside it
+// where it is given.
+static cog_entity make_with_materials(cog_mesh_lods list, cog_mesh mesh, float size, cog_material_lods materials,
+                                      cog_material own) {
+    const cog_entity made = make_listed(list, (cog_vec3){}, (cog_vec3){size, size, size});
+    if (!list.id) put(scene_world, made, scene_api->mesh_component(), &mesh);
+    if (materials.id) put(scene_world, made, scene_api->material_lods_component(), &materials);
+    if (own.id) put(scene_world, made, scene_api->material_component(), &own);
+    return made;
+}
+
+static void choosing_materials(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    const cog_resource late_res = core_api->new_resource_id(), late_list = core_api->new_resource_id();
+    const cog_mesh full = make_mesh(1, false), one = make_mesh(1, false), two = make_mesh(1, false);
+    const cog_material bark = make_unlit_into(core_api->new_resource_id()), late = {late_res.id},
+                       picture = make_unlit_into(core_api->new_resource_id()), none = {},
+                       standard = scene_api->material_get("cog:materials/default");
+    const cog_mesh_lods meshes = make_list((cog_mesh_lod[]){{full}, {one, 40}, {two, 20}}, 3);
+    const cog_material_lods
+        pair = scene_api->material_lods_create(core_api->new_resource_id(), (cog_material[]){bark, picture}, 2),
+        mixed = scene_api->material_lods_create(core_api->new_resource_id(), (cog_material[]){none, bark, late}, 3);
+    const struct {
+        cog_mesh_lods list; // 0 = full alone
+        float size;
+        cog_material_lods materials;
+        cog_material own;
+        cog_mesh mesh; // what is expected
+        cog_material material;
+    } cases[] = {
+        {meshes, 5, pair, none, full, bark},
+        {meshes, 3, pair, none, one, picture},
+        {meshes, 1, pair, none, two, picture}, // the last stays
+        {meshes, 1, {}, bark, two, bark},      // one serves all
+        {{}, 1, pair, none, full, bark},       // the first alone
+        {meshes, 5, mixed, none, full, standard},
+        {meshes, 1, mixed, none, one, bark}, // two's material is not ready
+        {meshes, 1, {late_list.id}, none, {}, none},
+        {{}, 1, {late_list.id}, none, {}, none},
+    };
+    constexpr uint32_t case_count = sizeof cases / sizeof *cases;
+    cog_entity entities[case_count];
+    for (uint32_t i = 0; i < case_count; i++)
+        entities[i] = make_with_materials(cases[i].list, full, cases[i].size, cases[i].materials, cases[i].own);
+    CHECK(step_until_mesh_ready(two) && settle_shader(gfx_api->shader_get("cog:shaders/unlit")) &&
+          platform_api->test_step());
+    for (uint32_t i = 0; i < case_count; i++)
+        check_drawn_with(0, entities[i], cases[i].mesh, cases[i].material);
+
+    make_unlit_into(late_res);
+    scene_api->material_lods_create((cog_resource){late_list.id}, &picture, 1);
+    CHECK(platform_api->test_step());
+    check_drawn_with(0, entities[6], two, late);
+    check_drawn_with(0, entities[7], two, picture);
+    check_drawn_with(0, entities[8], full, picture);
+}
+
+BODY(choosing_materials)
+
+TEST_CHILD(chooses_materials) {
+    run_choosing(body_choosing_materials);
+}
+
+TEST(a_level_is_drawn_with_the_material_at_its_place_or_the_last_once_both_are_ready) {
+    struct test_child child;
+    SPAWN(chooses_materials, &child);
+    check_child(&child);
 }
 
 // ---- by pixels

@@ -13,7 +13,7 @@
 // is shown, in some layer, with a mesh and a material both ready, and not wholly outside its clip: its slot in the
 // mirror, its world bounds, its cog_bounds or, before its update gave it one, its mesh's under its world transform, and
 // its look: its mesh, its material, that one's instance component, the atlas its sprite or text draws from and whether
-// its world transform mirrors it, held once for all sharing it, as are the looks of the levels of its cog_mesh_lods.
+// its world transform mirrors it, held once for all sharing it, as are the looks of the levels of its lists.
 // One with cog_local_bounds and no mesh is kept too where COG_SCENE_DRAW_HOOK has subscribers, who may have it drawn.
 // Many chunks are gone through on several threads at once, each entity kept at its slot. The slots kept are then listed
 // in tree order, depth first over the forest with its roots in order, then those outside the tree by entity index: each
@@ -410,7 +410,7 @@ typedef struct found_look {
     cog_mesh mesh;
     cog_material material;
     scene_atlas atlas;
-    cog_mesh_lods lods; // 0 for none
+    scene_entity_lods lods;
     bool mirrored;
     uint32_t place;
     uint32_t levels;
@@ -501,10 +501,14 @@ static void reserve_table_entry(scene_render *r) {
     for (uint32_t i = 0; i < r->look_count; i++) *find_table_entry(r, &r->looks[i]) = i + 1;
 }
 
+static inline bool is_same_lods(scene_entity_lods a, scene_entity_lods b) {
+    return a.meshes.id == b.meshes.id && a.materials.id == b.materials.id;
+}
+
 static inline bool is_look_of(const found_look *f, cog_mesh mesh, cog_material material, const scene_atlas *atlas,
-                              cog_mesh_lods lods, bool mirrored) {
-    return f->mesh.id == mesh.id && f->material.id == material.id && f->lods.id == lods.id && f->mirrored == mirrored &&
-           !memcmp(&f->atlas, atlas, sizeof *atlas);
+                              scene_entity_lods lods, bool mirrored) {
+    return f->mesh.id == mesh.id && f->material.id == material.id && is_same_lods(f->lods, lods) &&
+           f->mirrored == mirrored && !memcmp(&f->atlas, atlas, sizeof *atlas);
 }
 
 // The place among g's render's looks of wanted, told by its mesh, its material, its atlas and its mirroring: one any
@@ -524,16 +528,18 @@ static uint32_t find_place(const gathering *g, found_looks *found, const look *w
 }
 
 // The levels of lods for the entities of the look at place among g's render's, as prepared has them: those any thread
-// added, or new ones, each level's look found as an entity's is. 0 where lods is not ready, or no longer the list that
-// the look's mesh is of, as one set since the update. With the lock on looks held.
-static uint32_t find_levels(const gathering *g, found_looks *found, uint32_t place, cog_mesh_lods lods) {
+// added, or new ones, each level's look found as an entity's is. 0 where the list of meshes is not ready, or no longer
+// the one that the look's mesh is of, as one set since the update; and with no list of materials, or one not ready,
+// every level has the look's. With the lock on looks held.
+static uint32_t find_levels(const gathering *g, found_looks *found, uint32_t place, scene_entity_lods lods) {
     scene_render *r = g->render;
     look wanted = r->looks[place];
     for (uint32_t i = wanted.first_levels; i; i = r->levels[i - 1].next)
-        if (r->levels[i - 1].lods.id == lods.id) return i;
+        if (is_same_lods(r->levels[i - 1].lods, lods)) return i;
     // The update has told of a stale one.
-    const scene_mesh_lods *list = scene_find_mesh_lods(lods, nullptr);
+    const scene_mesh_lods *list = scene_find_mesh_lods(lods.meshes, nullptr);
     if (!list || list->items[0].mesh.id != wanted.mesh.id) return 0;
+    const scene_material_lods *materials = scene_find_material_lods(lods.materials, nullptr);
     const cog_box box = scene_mesh_get_bounds(wanted.mesh);
     const cog_vec3 diagonal = cog_vec3_sub(box.max, box.min);
     scene_levels levels = {.lods = lods,
@@ -551,6 +557,7 @@ static uint32_t find_levels(const gathering *g, found_looks *found, uint32_t pla
         *level = (scene_level){pixels * pixels, scene_no_look};
         if (!lod->mesh.id) continue;
         wanted.mesh = lod->mesh;
+        if (materials) wanted.material = materials->items[i].id ? materials->items[i] : g->unnamed;
         level->look = find_place(g, found, &wanted);
         if (level->look == scene_no_look) level->look = levels.items[i - 1].look;
         else drawn = r->looks[level->look].drawn;
@@ -560,10 +567,10 @@ static uint32_t find_levels(const gathering *g, found_looks *found, uint32_t pla
     return r->looks[place].first_levels = r->levels_count;
 }
 
-// What an entity of mesh, 0 for none, mirrored or not, and material with atlas, NULL for none, and lods, 0 for none,
-// draws with: what found holds, or else what g's render's looks give.
+// What an entity of mesh, 0 for none, mirrored or not, and material with atlas, NULL for none, and lods draws with:
+// what found holds, or else what g's render's looks give.
 static inline const found_look *find_look(gathering *g, found_looks *found, cog_mesh mesh, cog_material material,
-                                          const scene_atlas *atlas, cog_mesh_lods lods, bool mirrored) {
+                                          const scene_atlas *atlas, scene_entity_lods lods, bool mirrored) {
     static const scene_atlas none;
     if (!atlas) atlas = &none;
     if (found->last && is_look_of(found->last, mesh, material, atlas, lods, mirrored)) return found->last;
@@ -574,7 +581,7 @@ static inline const found_look *find_look(gathering *g, found_looks *found, cog_
     core_api->mutex_lock(&g->looks);
     item->place = find_place(g, found, &(look){.mesh = mesh, .material = material, .atlas = *atlas,
                                                .mirrored = mirrored});
-    if (lods.id && item->place != scene_no_look) item->levels = find_levels(g, found, item->place, lods);
+    if (lods.meshes.id && item->place != scene_no_look) item->levels = find_levels(g, found, item->place, lods);
     core_api->mutex_unlock(&g->looks);
     return item;
 }
@@ -591,7 +598,8 @@ typedef struct kept_from {
     const cog_local_bounds *local_bounds;
     const cog_draw_order *draw_orders;
     const scene_atlas *atlases;
-    const cog_mesh_lods *lods;
+    const cog_mesh_lods *mesh_lods;
+    const cog_material_lods *material_lods;
     const cog_entity *ids;
 } kept_from;
 
@@ -624,12 +632,15 @@ static inline bool keep(gathering *g, const kept_from *c, uint32_t row, prepared
     cog_mesh mesh = c->meshes ? c->meshes[row] : (cog_mesh){};
     // No view draws an entity not shown, of no layers, or whose cog_mesh is 0.
     if (!world->shown || !own->layers || (c->meshes && !mesh.id)) return false;
+    const scene_entity_lods lods = {c->mesh_lods ? c->mesh_lods[row] : (cog_mesh_lods){},
+                                    c->material_lods ? c->material_lods[row] : (cog_material_lods){}};
+    // Nor one whose list of materials was not ready at the update, which gives it the first.
+    if (lods.materials.id && !c->materials) return false;
     cog_material material = c->materials ? c->materials[row] : (cog_material){};
     if (!material.id) material = g->unnamed;
     // A sprite's or a text's faces show from both sides, so a flipped one still batches with the others.
     const scene_atlas *atlas = c->atlases ? &c->atlases[row] : nullptr;
-    const found_look *shown = find_look(g, found, mesh, material, atlas, c->lods ? c->lods[row] : (cog_mesh_lods){},
-                                        !atlas && is_mirroring(&world->matrix));
+    const found_look *shown = find_look(g, found, mesh, material, atlas, lods, !atlas && is_mirroring(&world->matrix));
     if (shown->place == scene_no_look) return false;
     cog_box own_box = {}; // in its own space
     bool clipped = memcmp(own->clip, (float[])scene_unclipped, sizeof own->clip);
@@ -669,7 +680,8 @@ static void keep_chunks(void *payload, uint32_t first, uint32_t end) {
             .local_bounds = cog_chunk_column(chunk, SCENE_MIRROR_LOCAL_BOUNDS),
             .draw_orders = cog_chunk_column(chunk, SCENE_MIRROR_DRAW_ORDER),
             .atlases = cog_chunk_column(chunk, SCENE_MIRROR_ATLAS),
-            .lods = cog_chunk_column(chunk, SCENE_MIRROR_MESH_LODS),
+            .mesh_lods = cog_chunk_column(chunk, SCENE_MIRROR_MESH_LODS),
+            .material_lods = cog_chunk_column(chunk, SCENE_MIRROR_MATERIAL_LODS),
             .ids = cog_chunk_ids(chunk),
         };
         prepared *nodes = g->render->nodes + g->starts[i];

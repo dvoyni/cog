@@ -95,6 +95,11 @@ static const cog_scene_api api = {
     .mesh_lods_get = scene_mesh_lods_get,
     .mesh_lods_get_count = scene_mesh_lods_get_count,
     .mesh_lods_destroy = scene_mesh_lods_destroy,
+    .material_lods_component = scene_material_lods_component,
+    .material_lods_create = scene_material_lods_create,
+    .material_lods_get = scene_material_lods_get,
+    .material_lods_get_count = scene_material_lods_get_count,
+    .material_lods_destroy = scene_material_lods_destroy,
 };
 
 // cog's scene, in the place of whatever is there.
