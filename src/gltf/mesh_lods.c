@@ -9,7 +9,7 @@
 cog_mesh_lods cog_mesh_lods_make(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices) {
     if (!res.id) return (cog_mesh_lods){};
     gltf_mesh_levels levels;
-    if (!gltf_mesh_levels_make(layout, vertices, indices, &levels)) {
+    if (!gltf_mesh_levels_make(layout, vertices, indices, false, &levels)) {
         // It says what is wrong with a mesh that is none.
         const cog_mesh full = scene_api->mesh_create(core_api->new_resource_id(), layout, vertices, indices);
         return full.id ? scene_mesh_lods_create_owning(res, &(cog_mesh_lod){full}, 1) : (cog_mesh_lods){};
