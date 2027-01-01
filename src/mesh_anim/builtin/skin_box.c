@@ -59,9 +59,7 @@ static const mesh_anim_matrix *fit_to_skin(const mesh_anim_worn_skin *worn,
     return fitted;
 }
 
-// How many times as long matrix makes a vector at the most: exact where the axes stay square to each other, and a
-// little more where they do not.
-static float measure_stretch(const mesh_anim_matrix *matrix) {
+float mesh_anim_measure_stretch(const mesh_anim_matrix *matrix) {
     float longest = 0; // squared
     for (int axis = 0; axis < 3; axis++) {
         vector products = {}; // of where the axis goes by where each of the three does
@@ -82,7 +80,7 @@ static void add_pose(mesh_anim_worn_box *worn_box, const mesh_anim_worn_skin *wo
         const mesh_anim_matrix from_mesh = mesh_anim_multiply(joint, &skin->inverse_binds[i]);
         const cog_box moved = move_reach(joint, &skin->reaches[i]);
         worn_box->box = mesh_anim_join_boxes(&worn_box->box, &moved);
-        worn_box->stretch = fmaxf(worn_box->stretch, measure_stretch(&from_mesh));
+        worn_box->stretch = fmaxf(worn_box->stretch, mesh_anim_measure_stretch(&from_mesh));
     }
 }
 

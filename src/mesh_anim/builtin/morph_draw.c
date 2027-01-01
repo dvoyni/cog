@@ -1,7 +1,7 @@
 // Meshes drawn in the shape their morph targets give them (architecture.md, Morph targets, How the vertices are moved).
 // At each COG_SCENE_DRAW_HOOK, so for each view once it has chosen what it shows, every mesh with a weight that is not
-// 0 and no moved vertices yet is given room for them in scene's buffer; and at COG_SCENE_MOVE_VERTICES_HOOK, once all
-// have asked, a dispatch for each different mesh writes them there.
+// 0 and no moved vertices yet is given room for them in scene's buffer, unless they would be moved less than a pixel
+// there; and at COG_SCENE_MOVE_VERTICES_HOOK, once all have asked, a dispatch for each different mesh writes them.
 //
 // What a frame moves of a scene's is kept until its next frame, in the numbers the dispatches read, its jobs, since a
 // view whose buffer is a new one has all of it dispatched again. The jobs of the views are one after another in one
@@ -15,6 +15,7 @@
 #include "cog.h"
 #include "core/api.h"
 
+#include <math.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -28,6 +29,13 @@ typedef struct morph_dispatch {
     uint32_t first_entity, entity_count; // the first's place among the jobs
 } morph_dispatch;
 
+// What the frame's views before found of an entity.
+typedef struct found_entity {
+    bool is_found; // by any view
+    // As a morphed_entity's, where no view was close enough to have it moved, or 0: a later view has nothing to do.
+    float reach;
+} found_entity;
+
 typedef struct moved_scene {
     cog_scene scene;
     uint64_t frame; // the one all of this is of; another scene takes its place in a later one
@@ -38,7 +46,7 @@ typedef struct moved_scene {
     cog_gfx_buffer buffer; // with the first uploaded_count of them
     uint32_t buffer_capacity, uploaded_count;
     uint64_t losses;
-    bool *is_worked_out; // by an entity's index, whether a view has had its weights worked out, whatever they came to
+    found_entity *found_entities; // by an entity's index
     uint32_t index_count, index_capacity;
 } moved_scene;
 
@@ -92,12 +100,13 @@ typedef struct shown_weight {
     float weight;
 } shown_weight;
 
-// An entity whose mesh has targets and whose weights no view before had worked out.
+// An entity whose mesh has targets, and for which the views before left something to do.
 typedef struct morphed_entity {
     uint32_t index; // among the view's
     const mesh_anim_morph_mesh *morphs;
     shown_weight *weights; // with room for each target's
     uint32_t weight_count, first_vertex;
+    float reach; // how far in the world its targets take a vertex at the most, endless where one changes normals alone
     const mesh_anim_showing *showing; // what its character shows
     uint32_t showing_count;
 } morphed_entity;
@@ -109,6 +118,17 @@ typedef struct morphed_view {
     uint32_t count;
 } morphed_view;
 
+// Whether what takes a vertex of row's entity reach far in the world takes it less than a pixel far in draw's view, by
+// how large a metre is there at the nearest point of the entity's box. False while it has no box yet.
+static bool is_under_pixel(const cog_scene_draw_data *draw, const cog_record *row, float reach) {
+    const cog_bounds *bounds = cog_record_value(row, scene_api->bounds_component());
+    if (!bounds) return false;
+    const cog_vec3 view = draw->detail.position, low = bounds->box.min, high = bounds->box.max;
+    const cog_vec3 nearest = {cog_clamp(view.x, low.x, high.x), cog_clamp(view.y, low.y, high.y),
+                              cog_clamp(view.z, low.z, high.z)};
+    return reach * cog_scene_detail_get_pixels(&draw->detail, nearest) < 1;
+}
+
 // Lists view's, with what they hold in arena.
 static void list_morphed(morphed_view *view, cog_arena *arena) {
     const moved_scene *moved = find_moved_scene(view->draw->scene);
@@ -118,13 +138,18 @@ static void list_morphed(morphed_view *view, cog_arena *arena) {
     const mesh_anim_morph_mesh *morphs = nullptr;
     for (uint32_t i = 0; i < view->draw->entity_count; i++) {
         const cog_entity entity = view->draw->entities[i];
-        if (moved && entity.index < moved->index_count && moved->is_worked_out[entity.index]) continue;
-        const cog_mesh *mesh = cog_record_value(cog_world_record(view->world, entity), component);
+        const found_entity found =
+            moved && entity.index < moved->index_count ? moved->found_entities[entity.index] : (found_entity){};
+        if (found.is_found && !found.reach) continue;
+        const cog_record *row = cog_world_record(view->world, entity);
+        if (found.is_found && is_under_pixel(view->draw, row, found.reach)) continue;
+        const cog_mesh *mesh = cog_record_value(row, component);
         if (!mesh) continue;
         if (mesh->id != last.id) morphs = mesh_anim_read_morph_mesh(last = *mesh);
         if (!morphs) continue;
         view->entities[view->count++] =
-            (morphed_entity){i, morphs, COG_ARENA_ALLOC_ARRAY(arena, shown_weight, morphs->target_count)};
+            (morphed_entity){.index = i, .morphs = morphs,
+                             .weights = COG_ARENA_ALLOC_ARRAY(arena, shown_weight, morphs->target_count)};
     }
 }
 
@@ -156,33 +181,54 @@ static void list_showing(morphed_view *view, cog_arena *arena) {
     }
 }
 
-// Has no later view of the frame list view's again.
-static void mark_worked_out(moved_scene *moved, const morphed_view *view) {
-    const uint32_t index_count = view->world->next_index;
-    if (index_count > moved->index_count) {
-        moved->is_worked_out =
-            make_room(moved->is_worked_out, &moved->index_capacity, index_count, sizeof *moved->is_worked_out);
-        memset(&moved->is_worked_out[moved->index_count], 0,
-               (index_count - moved->index_count) * sizeof *moved->is_worked_out);
-        moved->index_count = index_count;
+// Lists the weights that are on among weights, one for each of the mesh's targets, and gives how far in the mesh's
+// space they take a vertex at the most, all added up: endless where one changes normals alone, which no distance tells
+// of.
+static float list_weights_on(morphed_entity *entity, const float *weights) {
+    float reach = 0;
+    for (uint32_t i = 0; i < entity->morphs->target_count; i++) {
+        const mesh_anim_morph_target *target = &entity->morphs->targets[i];
+        if (weights[i] == 0 || target->first_block == mesh_anim_no_block) continue;
+        entity->weights[entity->weight_count++] = (shown_weight){target->first_block, weights[i]};
+        reach += target->distance > 0 ? fabsf(weights[i]) * target->distance : INFINITY;
     }
-    for (uint32_t i = 0; i < view->count; i++)
-        moved->is_worked_out[view->draw->entities[view->entities[i].index].index] = true;
+    return reach;
 }
 
-// Works out the weights of the view's entities from first to end, on any thread.
+// Works out the weights of the view's entities from first to end, none for one that they take less than a pixel far
+// there, on any thread.
 static void work_out_weights(void *payload, uint32_t first, uint32_t end) {
     const morphed_view *view = payload;
     for (uint32_t i = first; i < end; i++) {
         morphed_entity *entity = &view->entities[i];
-        const mesh_anim_morph_mesh *morphs = entity->morphs;
+        const cog_entity shown = view->draw->entities[entity->index];
         float weights[COG_MORPH_MAX_TARGETS];
-        mesh_anim_work_out_morph_weights(view->world, view->draw->entities[entity->index], morphs, entity->showing,
-                                         entity->showing_count, weights);
-        for (uint32_t target = 0; target < morphs->target_count; target++)
-            if (weights[target] != 0 && morphs->targets[target].first_block != mesh_anim_no_block)
-                entity->weights[entity->weight_count++] =
-                    (shown_weight){morphs->targets[target].first_block, weights[target]};
+        mesh_anim_work_out_morph_weights(view->world, shown, entity->morphs, entity->showing, entity->showing_count,
+                                         weights);
+        const float reach = list_weights_on(entity, weights);
+        if (!entity->weight_count) continue;
+        const cog_record *row = cog_world_record(view->world, shown);
+        const cog_world_transform *stands = cog_record_value(row, scene_api->world_transform_component());
+        const mesh_anim_matrix to_world = mesh_anim_make_matrix(&stands->matrix);
+        entity->reach = reach * mesh_anim_get_worn_stretch(row) * mesh_anim_measure_stretch(&to_world);
+        if (is_under_pixel(view->draw, row, entity->reach)) entity->weight_count = 0;
+    }
+}
+
+// Keeps what the view found of its entities, for the frame's later ones.
+static void keep_found(moved_scene *moved, const morphed_view *view) {
+    const uint32_t index_count = view->world->next_index;
+    if (index_count > moved->index_count) {
+        moved->found_entities = make_room(moved->found_entities, &moved->index_capacity, index_count,
+                                          sizeof *moved->found_entities);
+        memset(&moved->found_entities[moved->index_count], 0,
+               (index_count - moved->index_count) * sizeof *moved->found_entities);
+        moved->index_count = index_count;
+    }
+    for (uint32_t i = 0; i < view->count; i++) {
+        const morphed_entity *entity = &view->entities[i];
+        moved->found_entities[view->draw->entities[entity->index].index] =
+            (found_entity){true, entity->weight_count ? 0 : entity->reach};
     }
 }
 
@@ -260,9 +306,9 @@ void mesh_anim_give_moved_vertices(void *, void *data) {
     if (view.count) {
         const double began = mesh_anim_begin_posing();
         moved_scene *moved = begin_moved_scene(draw->scene);
-        mark_worked_out(moved, &view);
         list_showing(&view, arena);
         mesh_anim_split_characters(view.count, work_out_weights, &view);
+        keep_found(moved, &view);
         sort_by_mesh(&view);
         for (uint32_t first = 0, end; first < view.count; first = end) {
             for (end = first + 1; end < view.count && view.entities[end].morphs == view.entities[first].morphs;) end++;

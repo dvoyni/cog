@@ -102,6 +102,9 @@ constexpr uint32_t mesh_anim_no_joint = UINT32_MAX;
 void mesh_anim_work_out_matrices(const uint32_t *parents, uint32_t joint_count, const mesh_anim_places *places,
                                  mesh_anim_matrix *matrices);
 
+// A matrix of cog's form, by columns, as a joint's.
+mesh_anim_matrix mesh_anim_make_matrix(const cog_mat4 *matrix);
+
 // The matrix that does what b does, then what a does.
 mesh_anim_matrix mesh_anim_multiply(const mesh_anim_matrix *a, const mesh_anim_matrix *b);
 
@@ -583,6 +586,10 @@ typedef struct mesh_anim_worn_box {
     float stretch; // a change of 1 in the mesh's space comes to no more than this
 } mesh_anim_worn_box;
 
+// How many times as long matrix makes a vector at the most: exact where the axes stay square to each other, and a
+// little more where they do not.
+float mesh_anim_measure_stretch(const mesh_anim_matrix *matrix);
+
 // The box of the vertices of worn's skin all through motion, as match has it play there, or in the skeleton's rest pose
 // for NULL: made at the first ask and kept. Empty for a skin that no vertex follows.
 mesh_anim_worn_box mesh_anim_get_motion_box(const mesh_anim_worn_skin *worn, const mesh_anim_motion *motion,
@@ -612,6 +619,10 @@ typedef struct mesh_anim_box_state {
     bool has_targets;        // the mesh
     mesh_anim_worn_box worn; // the skin's before the targets grow it, empty where no character's pose bends the mesh
 } mesh_anim_box_state;
+
+// How many times as long a move in the mesh of row's entity is in the entity's own space at the most, by its skin as
+// its box was worked out last: 1 where no character's pose bends the mesh.
+float mesh_anim_get_worn_stretch(const cog_record *row);
 
 // Tells that a skeleton, a skin or a motion was made ready or destroyed, so that what it takes part in is worked out
 // again. After the change.
@@ -725,8 +736,8 @@ bool mesh_anim_play_morphs(const mesh_anim_showing *showing, uint32_t count, con
 // The most vertices of a mesh with targets: a dispatch has at most 65535 groups along them, of 64 each.
 constexpr uint32_t mesh_anim_most_morph_vertices = 65535 * 64;
 
-// COG_SCENE_DRAW_HOOK's subscriber: asks scene for moved vertices for each entity the view shows whose mesh has a
-// target with a weight that is not 0 and that has none yet.
+// COG_SCENE_DRAW_HOOK's subscriber: asks scene for moved vertices for each entity the view shows that has none yet and
+// whose mesh's targets, by their weights, take a vertex a pixel far there or more, or change normals alone.
 void mesh_anim_give_moved_vertices(void *payload, void *data);
 
 // COG_SCENE_MOVE_VERTICES_HOOK's subscriber: dispatches what writes them.

@@ -129,9 +129,7 @@ static skin_resource *copy_desc(const cog_skin_desc *desc) {
     char *names = (char *)(joints + count), *name = names;
     for (uint32_t i = 0; i < count; i++) {
         const cog_skin_joint *joint = &desc->joints[i];
-        for (int row = 0; row < 3; row++)
-            for (int column = 0; column < 4; column++)
-                inverse_binds[i].rows[row][column] = joint->inverse_bind.m[column * 4 + row];
+        inverse_binds[i] = mesh_anim_make_matrix(&joint->inverse_bind);
         reaches[i] = joint->reach;
         const size_t size = strlen(joint->name) + 1;
         memcpy(name, joint->name, size);
