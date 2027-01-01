@@ -593,7 +593,8 @@ scene_lights *scene_get_lights(cog_scene scene, const char *call);
 // "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call
 // that may need them: a scene's create, a mesh's get, or a material's create or get, which first embeds
 // "cog:wgsl/scene", "cog:wgsl/lighting", "cog:wgsl/material", "cog:wgsl/moved", "cog:wgsl/packed_normal",
-// "cog:wgsl/morph", "cog:wgsl/skin", "cog:wgsl/sprite" and "cog:wgsl/text" through gfx_api->embed_wgsl.
+// "cog:wgsl/morph", "cog:wgsl/skin", "cog:wgsl/face_camera", "cog:wgsl/sprite" and "cog:wgsl/text" through
+// gfx_api->embed_wgsl.
 COG_THREADSAFE void scene_embed(void);
 
 // A texture of group 1 that a built-in shader's material takes while it sets none of that name: an embedded one's id.

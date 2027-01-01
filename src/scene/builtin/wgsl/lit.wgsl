@@ -9,9 +9,11 @@
 // takes: under HAS_BASE_COLOR_TEXTURE, HAS_METALLIC_ROUGHNESS_TEXTURE, HAS_EMISSIVE_TEXTURE and HAS_OCCLUSION_TEXTURE
 // where HAS_UV is there too, and under HAS_NORMAL_TEXTURE where HAS_NORMAL and HAS_TANGENT are. A back face, drawn
 // where the material culls none, is shaded by its own side. Under HAS_ALPHA_CUTOFF, the variants for the materials that
-// have one, it discards what is below the alpha whose bits ALPHA_CUTOFF_BITS holds. Group 1 is declared the same in
-// every variant, so they share its layout and a material's bindings.
+// have one, it discards what is below the alpha whose bits ALPHA_CUTOFF_BITS holds. Under FACE_CAMERA, a material's
+// feature, a card, a flat mesh with normals, turns to the camera by cog:wgsl/face_camera. Group 1 is declared the same
+// in every variant, so they share its layout and a material's bindings.
 
+#include cog:wgsl/face_camera
 #include cog:wgsl/lighting
 #include cog:wgsl/material
 #include cog:wgsl/morph
@@ -64,9 +66,9 @@ struct Fragment {
 }
 
 // Where in stands: its shape after what its morph targets do, and the matrix that places it in the world, its entity's
-// world transform, after what its joints do. Each pass's vertex entry point places its vertices by it. instance and
-// vertex are in.instance and in.vertex, which on D3D12 count from the draw's first instance only where an entry point
-// itself reads them (architecture.md, gfx).
+// world transform, turned to the camera under FACE_CAMERA, after what its joints do. Each pass's vertex entry point
+// places its vertices by it. instance and vertex are in.instance and in.vertex, which on D3D12 count from the draw's
+// first instance only where an entry point itself reads them (architecture.md, gfx).
 struct PlacedVertex {
     shape: CogShape,
     world: mat4x4f,
@@ -83,6 +85,9 @@ fn place_vertex(in: Vertex, instance: u32, vertex: u32) -> PlacedVertex {
 //#endif
     shape = cog_morph(instance, vertex, shape);
     var world = cog_world(instance);
+//#if FACE_CAMERA & HAS_NORMAL
+    world = cog_face_camera(world, in.normal);
+//#endif
 //#if HAS_JOINTS & HAS_WEIGHTS
     world *= cog_skin(instance, in.joints, in.weights);
 //#endif

@@ -17,8 +17,9 @@ struct CogScene {
     time: f32,           // seconds on the scene clock
     ambient_light: vec3f, // linear RGB
     light_count: u32,    // of lights
-    detail: vec4f,       // the view's place, and in w its pixels a metre, times what scene_api->set_detail gave: below
-                         // 0 where it is orthographic, and the same at any distance
+    detail: vec4f,       // the view's place, and in w its pixels a metre, times what scene_api->set_detail gave. Where
+                         // it is orthographic w is below 0, and the same at any distance, and in place of the place is
+                         // the way it looks, of length 1. In a light's view all is its camera's
 }
 
 // An animation an entity plays, all zero for none: where its data starts in animation_data, its start, its speed and

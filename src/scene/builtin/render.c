@@ -133,13 +133,12 @@ typedef struct prepared {
     cog_box bounds;
 } prepared;
 
-// What a view draws from: its view and projection, the layers it draws, 0 read as 1, and its measure of detail as
-// CogScene has it, which leaves no padding, since views are told apart by their bytes.
+// What a view draws from: its view and projection, the layers it draws, 0 read as 1, and its measure of detail.
 typedef struct view {
     cog_mat4 view, projection;
     cog_vec3 position;
     uint32_t layers;
-    cog_vec4 detail;
+    cog_scene_detail detail;
 } view;
 
 // One instanced draw of a view: count instances, one of each entity but of those numbered, sharing a mesh, a material
@@ -712,20 +711,23 @@ static cog_size texture_size(cog_gfx_texture texture, uint32_t mip, const char *
     return size;
 }
 
-// detail as CogScene has it: its pixels below 0 where it is orthographic.
-static cog_vec4 pack_detail(cog_scene_detail detail) {
-    return (cog_vec4){detail.position.x, detail.position.y, detail.position.z,
-                      detail.is_orthographic ? -detail.pixels : detail.pixels};
-}
-
-static cog_scene_detail unpack_detail(cog_vec4 detail) {
-    return (cog_scene_detail){{detail.x, detail.y, detail.z}, fabsf(detail.w), detail.w < 0};
+// detail as CogScene has it: where it is orthographic, the way it looks in place of its place, and its pixels below 0.
+static cog_vec4 pack_detail(const cog_scene_detail *detail) {
+    const cog_vec3 xyz = detail->is_orthographic ? detail->direction : detail->position;
+    return (cog_vec4){xyz.x, xyz.y, xyz.z, detail->is_orthographic ? -detail->pixels : detail->pixels};
 }
 
 // The detail of pass's view v in a picture height pixels high: what pass gives, or else its own.
-static cog_vec4 choose_detail(const cog_scene_pass *pass, const view *v, float height) {
-    if (pass->detail.pixels) return pack_detail(pass->detail);
-    return pack_detail(scene_detail_measure(&v->view, &v->projection, v->position, height));
+static cog_scene_detail choose_detail(const cog_scene_pass *pass, const view *v, float height) {
+    if (pass->detail.pixels) return pass->detail;
+    return scene_detail_measure(&v->view, &v->projection, v->position, height);
+}
+
+static bool is_same_view(const view *a, const view *b) {
+    // By their bytes up to is_orthographic, which padding follows.
+    return !memcmp(a, b, offsetof(view, detail.is_orthographic)) &&
+           a->detail.is_orthographic == b->detail.is_orthographic &&
+           !memcmp(&a->detail.direction, &b->detail.direction, sizeof a->detail.direction);
 }
 
 // Keeps each of the cameras r's update sorted's visible lights among those it collected, each camera seen over its own
@@ -1082,7 +1084,7 @@ static cog_gfx_buffer upload(scene_render *r, layout *l, cog_arena *arena) {
         .time = (float)r->time,
         .ambient_light = r->ambient_light,
         .light_count = l->lights,
-        .detail = l->v.detail,
+        .detail = pack_detail(&l->v.detail),
     };
     memcpy(data, &scene, sizeof scene);
     scene_light *visible = (scene_light *)(data + lights_at);
@@ -1272,7 +1274,7 @@ static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, c
     cog_hook_trigger(r->draw_hook,
                      &(cog_scene_draw_data){scene, told->entities, told->count, told->first_joints,
                                             told->first_vertices, l->v.view, l->v.projection,
-                                            unpack_detail(l->v.detail)});
+                                            l->v.detail});
     r->calling_draw_subscribers = false;
     for (uint32_t i = 0; i < told->count; i++) {
         r->moved.given[r->ordered[told->nodes[i]]] =
@@ -1286,7 +1288,7 @@ static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, c
 // subscribers called once it is culled.
 static const layout *layout_of(cog_scene scene, scene_render *r, const view *v, cog_arena *arena) {
     for (uint32_t i = 0; i < r->layout_count; i++)
-        if (!memcmp(&r->layouts[i].v, v, sizeof *v)) return &r->layouts[i];
+        if (is_same_view(&r->layouts[i].v, v)) return &r->layouts[i];
     if (r->layout_count == r->layout_capacity) {
         uint32_t capacity = r->layout_capacity ? r->layout_capacity * 2 : 4;
         r->layouts = core_api->realloc(r->layouts, capacity * sizeof *r->layouts);

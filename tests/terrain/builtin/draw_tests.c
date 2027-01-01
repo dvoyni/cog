@@ -642,13 +642,6 @@ static bool draw_zoomed(float pixels, uint8_t target[target_width * target_heigh
     return read_whole_target(target);
 }
 
-static uint32_t count_other_pixels(const uint8_t *target, const uint8_t *expected) {
-    uint32_t count = 0;
-    for (int32_t i = 0; i < target_width * target_height; i++)
-        count += !probe_near(&target[i * 4], &expected[i * 4], 1);
-    return count;
-}
-
 static void check_zoom(void) {
     make_scene_clearing_to(blue);
     look_down_at((cog_vec3){}, 3);
@@ -672,9 +665,9 @@ static void check_zoom(void) {
     CHECK(draw_zoomed(3 / 0.8505f, beginning) && has_levels(1, 0));
     CHECK(draw_zoomed(3 / 0.9995f, ending) && has_levels(1, 0));
     CHECK(draw_zoomed(2.9f, doubled) && has_levels(2, 1));
-    CHECK_EQ_UINT(0, count_other_pixels(beginning, still));
-    CHECK(count_other_pixels(ending, beginning) > target_width * target_height / 4);
-    CHECK_EQ_UINT(0, count_other_pixels(doubled, ending));
+    CHECK_EQ_UINT(0, count_other_pixels(beginning, still, 1));
+    CHECK(count_other_pixels(ending, beginning, 1) > target_width * target_height / 4);
+    CHECK_EQ_UINT(0, count_other_pixels(doubled, ending, 1));
 }
 
 BODY(check_zoom)
