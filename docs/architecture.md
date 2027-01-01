@@ -2181,7 +2181,7 @@ and a camera's, `cog_camera_shadows`, a part of it, and a component on a camera'
 - **No light has a setting of its own,** and the game's have no file and no tool for an agent.
 - **Each camera's maps are drawn right before its picture,** so a split screen takes the memory of one camera, the one with the most cascades of all its suns. The suns' texture shrinks once that camera has been gone for `unused_time`, and so as `cascades` or `suns` is lowered. A camera that shows nothing which a casting light lights draws none, as ui's. What counts is a thing on one of the light's layers, and within a spot light's range, whose shader receives: no sprite, no text and nothing `unlit`. The camera's view is culled and laid out once, before its maps, and its picture is then drawn as it was laid out, so nothing is culled twice. Each light then looks through what is shown until it finds such a thing.
 
-What a game sets on a phone: `cascades` 1, both edges of 1 sample, both sizes 1024 and `level_choice` the simplest, and as short a distance as it can do with. What each saves is in What shadows cost. cog does not guess by device.
+What a game sets on a phone: `cascades` 1, both edges of 1 sample, both sizes 1024 and `level_choice` the simplest, and as short a distance as it can do with. What each saves there is in What shadows cost: together they bring 300 things on plain ground from 25.9 ms to 16.8, which is all the time there is at 60 frames a second and a little over, so nothing is left for the game's own pictures. A game that needs some takes a smaller picture, fewer things, or the sun's shadow or the lamps' alone. cog does not guess by device.
 
 **A pipeline of the game's own** has the same by one call for each camera, before its colour pass and outside any:
 
@@ -2218,13 +2218,31 @@ What it gave, each time the median, the camera walking, so that the sun's maps a
 |---|---|---|---|---|
 | 10,000 props, the small Radeon | 4.9 and 1.5 ms | 10.7 and 3.3 | 9.8 and 2.7 | 7.4 and 2.2 |
 | 2000 props, Chromium on it | at most 3.1 and 0.5 | 8.3 and 1.8 | 7.3 and 1.3 | 4.9 and 0.9 |
-| 300 things on plain ground, the phone | 10.0 and 2.8 | 27.5 and 6.7 | 26.2 and 5.4 | 19.1 and 4.1 |
+| 300 things on plain ground, the phone | 10.4 and 2.8 | 25.9 and 6.9 | 24.9 and 5.8 | 16.8 and 4.3 |
 
 - **On the desktop both are within their limits,** Chromium's processor by a tenth. A browser does not tell the GPU's time, so there a whole frame by the clock stands for it. So it does in the phone's row too.
-- **The phone misses its limit by 2.5 ms,** 19.1 for 16.6, at 30 °C and with its screen on. At 820 × 360 it took 12.5 by a phone's settings, 6.7 with no shadow and 20.3 by the defaults, and at 1640 × 720 27.1, 13.8 and 36.9. What its settings add goes up with the picture by about 8.6 ms for a million pixels, which is the reading, and stays at about 3.3 for the maps. So at 1230 × 540 reading takes 5.7 of the 9.1 ms, and a smaller picture saves the most.
+- **The phone misses its limit by 0.2 ms,** 16.8 for 16.6, the middle of six runs that gave 16.2, 16.3, 16.7, 16.8, 16.9 and 18.0. It has times, for some minutes, in which it takes a tenth longer for the same with nothing told of it, neither heat nor another program. It was at 29 °C, slowed by no heat, charged to 99 % and on USB, its screen on, at 60 Hz. At 1640 × 720 it takes 23.2 by a phone's settings, 13.8 with no shadow and 34.6 by the defaults. At 820 × 360 it takes 13.6, 9.5 and 19.8, and the first two at times as little as 11.0 and 6.8, since it slows its GPU where a frame leaves that idle.
+- **Where the phone's 16.8 ms go:** about 11 are the picture with no shadow. Drawing the sun's map takes 2.8, of which 1.2 are there whatever casts, 1.1 are for the things that cast and 0.5 for 1024 texels a side in place of 128. Reading the sun's map takes some 1.2, and the spot light's 1.3.
+- **How the shader is written counts on the phone,** and hardly on a desktop. The same arithmetic took the phone 3.2 ms more, and by the defaults 2.3, while one function read both kinds of map, a single sample went through the loop for many, and `cog_shadow` returned from its middle. Against that the small Radeon gained 2 % by the defaults and 7 % by a phone's settings, and Chromium 1 %. What was tried there and gave nothing: the cascade found without a loop, the bias and the fades worked out beforehand, one reading for two cascades, fewer values from the vertex stage to the fragment stage, and the shadow read before the light is worked out. A light's range, its cone and its facing tested in one condition took 2 ms more.
 - **On a desktop drawing the maps is most of it:** of the 5.8 ms that the defaults add on the small Radeon the six maps take 4.2 and reading them 1.6, and of Chromium's 5.2 about 3.5 and 1.6. The sun's alone add 5.0, the two spot lights' alone 0.9.
 - **Where no light asks** `bench-sprites` and `bench-ui` took as long as before there were shadows, and so did the GPU in `bench-lods`. Laying out its 10,000 props in four views on one thread took 0.015 to 0.02 ms more, 2 %. Where lights ask and the camera shows no shadow, a frame takes 0.1 ms of the GPU more.
-- **Each setting alone,** against the defaults' 10.7 ms of the small Radeon and 8.1 of Chromium:
+- **Each setting alone, on the phone,** at 1230 × 540, against the defaults' 26.1 ms, each the median of two runs:
+
+  | | A frame | It saves |
+  |---|---|---|
+  | **1 cascade**, and 2 and 3 | 20.7, 22.7 and 24.0 ms | 5.4, 3.3 and 2.0 |
+  | **the sun's maps of 1024** | 22.5 | 3.5 |
+  | **edges of 1 sample** | 23.9 | 2.2 |
+  | no shadows of spot lights | 24.3 | 1.7 |
+  | a distance of 60 m | 24.4 | 1.7 |
+  | **the simplest level**, and levels that switch | 24.9 and 25.2 | 1.2 and 0.9 |
+  | the spot lights' maps of 512, a smallest size of 16 pixels | 25.7 | 0.4 |
+  | a smallest size of 8 pixels, a caster distance of 50 m | 25.9 and 26.0 | no more than runs differ by |
+  | 16 bits | 26.7 | none |
+  | edges of 5 samples | 36.5 | none: 10.5 more |
+
+  Those in bold are a phone's settings. Beyond them there is little to be had: a smallest size of 8 pixels, the sun's maps of 512 and a distance of 60 m save 0.2 to 0.4 ms each.
+- **Each setting alone, on a desktop,** against the defaults' 10.7 ms of the small Radeon and 8.1 of Chromium, by the shader as it was before the phone's gain:
 
   | | The small Radeon | Chromium on it |
   |---|---|---|
@@ -2244,8 +2262,8 @@ What it gave, each time the median, the camera walking, so that the sun's maps a
 - **Both faces casting** take as long as those alone that a material shows, to 1 % on the small Radeon and in Chromium.
 - **Keeping maps,** eight lamps over the props and a sun that casts none, standing still: 6.4 ms in place of 7.8 on the small Radeon and 4.3 in place of 5.7 in Chromium, and of the processor 2.2 in place of 2.4 and 0.9 in place of 1.1. What a kept map shows is not sorted, uploaded or recorded, and looking for what each light sees stays.
 - **While the camera walks** a lamp's map is drawn again in over half of the frames, 4.9 of the eight in a frame, 4.0 in Chromium, since something under it fades between two levels: of a hundred frames 2 drew none again, 2 one, 8 two, 11 three, 17 four, 23 five, 16 six, 15 seven and 7 all eight. Keeping the others still saves the small Radeon 0.6 ms and Chromium 0.8. Finding out which costs the small Radeon's processor about 0.15 ms more than it saves there, and Chromium's nothing. With the simplest level casting no map was drawn again, and a walk takes as long as standing still.
-- **The first light that asks stops a frame,** once for each material in sight, as the variant of its shader that reads shadows and the pipelines of its maps are made, by a driver that has kept neither: 15 ms on this desktop, 23 for a material that fades between two levels just then, and 135 for ten at once. Chromium makes them beside the page: no frame took over 1.2 ms, or 13 for ten, and the shadows came 45 to 90 ms later, or 420 for ten. The phone stops for 250 to 280 ms, and for 2.5 s for ten at once. So a lamp to be lit later is placed as the level loads.
-- **Many lamps that ask** cost though none of them casts: 200 of them took the small Radeon 42.2 ms in place of 35.7, and Chromium 33.8 in place of 27.6, about 0.03 ms for each light. It is not the reading, which no pixel did: the shader that could read a map is three times as long, 1100 instructions for 350, and keeps 56 registers in place of 40, so the GPU runs 18 groups of pixels at once in place of 24. A loop of their own for the lights that cast made it twice as slow, and one reading for two cascades saved 0.5 ms, so it stays. Eight of them casting add 1.2 ms of a whole frame.
+- **The first light that asks stops a frame,** once for each material in sight, as the variant of its shader that reads shadows and the pipelines of its maps are made, by a driver that has kept neither: 15 ms on this desktop, 23 for a material that fades between two levels just then, and 135 for ten at once. Chromium makes them beside the page: no frame took over 1.2 ms, or 13 for ten, and the shadows came 45 to 90 ms later, or 420 for ten. The phone stops for 255 ms for one with a picture and 285 for one that fades, and for 2.5 s for ten at once. So a lamp to be lit later is placed as the level loads.
+- **Many lamps that ask** cost though none of them casts: 200 of them took the small Radeon 38.4 ms in place of 36.0, and Chromium 33.8 in place of 27.7, 0.01 and 0.03 ms for each light. It is not the reading, which no pixel did, but the longer shader that could read a map. A loop of their own for the lights that cast made it twice as slow. Eight of them casting add 1.2 to 1.3 ms of a whole frame.
 
 What the research gave, [shadows: what drawing and reading them costs, on a desktop, a phone and in the browser](https://github.com/dvoyni/cog/issues/2479) and [shadows: hard and soft edges, cascades and bias, judged by eye](https://github.com/dvoyni/cog/issues/2484), by prototypes before shadows were built, and what the benchmark does not measure, with shadows to 800 m, all that a map covers drawn into it and nothing kept:
 

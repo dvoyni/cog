@@ -427,6 +427,21 @@ static void check_shadow(cog_vec3 position, bool is_shadowed) {
                      message));
 }
 
+// Counts the pixels from from to to, to its right, that are neither as dark as the first nor as bright as the last.
+static void count_edge_pixels(cog_vec3 from, cog_vec3 to, int *count) {
+    cog_vec2 start, end;
+    CHECK(scene_api->camera_get_target_pixel(scene, scene_camera, from, &start) &&
+          scene_api->camera_get_target_pixel(scene, scene_camera, to, &end));
+    const int32_t y = (int32_t)start.y;
+    const int dark = pixel_in(shown, (int32_t)start.x, y)[0], bright = pixel_in(shown, (int32_t)end.x, y)[0];
+    CHECK(bright > dark + 8);
+    *count = 0;
+    for (int32_t x = (int32_t)start.x; x < (int32_t)end.x; x++) {
+        const int is = pixel_in(shown, x, y)[0];
+        *count += is > dark + 2 && is < bright - 2;
+    }
+}
+
 static void casting(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     scene_api->set_ambient_light(scene, (cog_vec3){.05f, .05f, .05f});
@@ -461,6 +476,21 @@ static void casting(void) {
     check_shadow((cog_vec3){-12.5f, 0, 0}, false);
     // Of its top, which faces the lamp squarely, every pixel.
     for (float x = -11.4f; x < -10.6f; x += .1f) check_shadow((cog_vec3){x, 1, .2f}, false);
+    // By its own edge and not by the sun's: of texels of 20 cm, 3 samples blur 60 cm and one 20.
+    settings.spot_size = 64;
+    scene_api->set_shadow_settings(&settings);
+    CHECK(read_whole_target(shown));
+    const cog_vec3 inside = {-10.4f, 0, 0}, outside = {-9.2f, 0, 0};
+    int soft = 0, hard = 0;
+    count_edge_pixels(inside, outside, &soft);
+    settings.spot_edge.samples = 1;
+    scene_api->set_shadow_settings(&settings);
+    CHECK(read_whole_target(shown));
+    count_edge_pixels(inside, outside, &hard);
+    CHECK(hard * 2 <= soft);
+    settings.spot_size = 1024;
+    settings.spot_edge.samples = 3;
+    scene_api->set_shadow_settings(&settings);
 
     // A bulb round the lamp, within a hundredth of its range, and its shade, open below, which lets light out to 5 m.
     add_mesh("cog:meshes/sphere", (cog_vec3){0, 4, 0}, (cog_vec3){.15f, .15f, .15f});
