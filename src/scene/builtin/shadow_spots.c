@@ -46,7 +46,8 @@ static struct {
     uint32_t holder_count;
     asking_camera *cameras; // the frame's so far
     uint32_t camera_count, camera_capacity;
-    double time; // platform_api->loop_time as it picked
+    double time;  // platform_api->loop_time as it picked
+    bool is_full; // as many as may cast are seen, so that others may wait for a place
 } picked;
 
 // The lights whose maps the frame has drawn, each at its layer, with the pass that drew it.
@@ -55,7 +56,6 @@ static struct {
     uint32_t count;
     uint64_t frame;
     cog_gfx_texture maps; // that they are in
-    cog_scene last_scene; // that one was drawn for, in this frame or before
 } drawn;
 
 // Whether light may cast for a camera of layers. One with no width lights nothing.
@@ -124,9 +124,10 @@ static void add_seen_lights(const asking_camera *asking, const cog_shadow_settin
         const cog_vec3 nearest = distance > sphere.radius
             ? cog_vec3_add(sphere.middle, cog_vec3_scale(away, sphere.radius / distance)) : position;
         const float size = 2 * sphere.radius * cog_scene_detail_get_pixels(&detail, nearest);
+        // Where there was a place to spare, no light in view was without one, so this one is new, and its shadow whole.
         spot_contender added = {.light = {.scene = asking->scene, .entity = lights->entities[indices[i]],
-                                          .strength = settings->spot_fade_time > 0 ? 0 : 1, .size = size,
-                                          .detail = detail},
+                                          .strength = picked.is_full && settings->spot_fade_time > 0 ? 0 : 1,
+                                          .size = size, .detail = detail},
                                 .weight = size, .place = UINT32_MAX};
         spot_holder *holder = find_holder(added.light.entity);
         if (holder) {
@@ -176,6 +177,9 @@ static void pick_lights(const asking_camera *camera, const cog_shadow_settings *
     for (uint32_t i = 0; i < count && left < settings->most_spots; i++)
         if (contenders[i].place == UINT32_MAX) picked.holders[left++] = contenders[i].light;
     picked.holder_count = left;
+    uint32_t seen_count = 0;
+    for (uint32_t i = 0; i < left; i++) seen_count += picked.holders[i].size > 0;
+    picked.is_full = seen_count >= settings->most_spots;
     core_api->arena_reset_to(arena, start);
 }
 
@@ -216,7 +220,7 @@ static bool add_light(const spot_holder *holder, const scene_light *light, cog_s
     if (!scene_lay_out_casters(holder->scene, &pass, nullptr, settings->smallest_size)) return false;
     values->maps[first_spot_map + drawn.count] =
         scene_make_gpu_shadow_map(&pass.view, &pass.projection, fitted.texel);
-    drawn.lights[drawn.count].scene = drawn.last_scene = holder->scene;
+    drawn.lights[drawn.count].scene = holder->scene;
     drawn.lights[drawn.count].entity = holder->entity;
     drawn.lights[drawn.count++].pass = pass;
     return true;
@@ -225,13 +229,13 @@ static bool add_light(const spot_holder *holder, const scene_light *light, cog_s
 // Draws the maps of drawn's lights from first on, or of all of them where the array had to be made anew, for picture, the
 // pass of the camera that is next: what an earlier one's bindings point at may be gone.
 static void draw_maps(const cog_shadow_settings *settings, const cog_scene_pass *picture, uint32_t first) {
-    const cog_gfx_texture maps = scene_get_spot_maps(settings->spot_size, settings->depth_bits, drawn.count);
+    const cog_gfx_texture maps = scene_get_maps(SCENE_SPOT_MAPS, settings, drawn.count);
     if (maps.id != drawn.maps.id) first = 0;
     drawn.maps = maps;
     for (uint32_t i = first; i < drawn.count; i++) {
         drawn.lights[i].pass.targets.depth.texture = maps;
         scene_give_own_bindings(&drawn.lights[i].pass, picture);
-        scene_draw(drawn.lights[i].scene, &drawn.lights[i].pass);
+        scene_draw_map(drawn.lights[i].scene, &drawn.lights[i].pass);
     }
 }
 
@@ -285,7 +289,7 @@ cog_gfx_texture scene_draw_spot_maps(cog_scene scene, cog_entity camera_entity, 
     return is_read ? drawn.maps : (cog_gfx_texture){};
 }
 
-void scene_forget_spot_maps(cog_scene scene) {
+void scene_forget_spot_picks(cog_scene scene) {
     uint32_t left = 0;
     for (uint32_t i = 0; i < picked.camera_count; i++)
         if (picked.cameras[i].scene.id != scene.id) picked.cameras[left++] = picked.cameras[i];
@@ -295,9 +299,9 @@ void scene_forget_spot_maps(cog_scene scene) {
     for (uint32_t i = 0; i < picked.holder_count; i++)
         if (picked.holders[i].scene.id != scene.id) picked.holders[left++] = picked.holders[i];
     picked.holder_count = left;
+    picked.is_full = false;
     // Within a frame too, since none of its lights can be drawn again.
     drawn.count = 0;
-    if (drawn.last_scene.id == scene.id) scene_release_spot_maps();
 }
 
 void scene_free_spot_picks(void) {

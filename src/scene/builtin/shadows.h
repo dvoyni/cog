@@ -118,17 +118,27 @@ scene_cone_sphere scene_fit_cone_sphere(const scene_light *light);
 
 // The textures of maps (shadow_maps.c), the main thread's.
 
-// The suns' maps, at least layers of them, of size texels a side and depth_bits, 16 or 32, each, made by the first
-// call, and again for others, for more layers and after a device loss. The render callback's.
-cog_gfx_texture scene_get_sun_maps(uint32_t size, uint32_t depth_bits, uint32_t layers);
+typedef enum scene_map_kind { SCENE_SUN_MAPS, SCENE_SPOT_MAPS } scene_map_kind;
 
-// The spot lights', layers of them at least, 1 to 64, in the same way, and again where there are fewer: another id then,
-// and nothing is in them.
-cog_gfx_texture scene_get_spot_maps(uint32_t size, uint32_t depth_bits, uint32_t layers);
+// The maps of kind, at least layers of them, 1 or more, of the size and the depth that settings gives, made by the first
+// call, and again for others, for more layers, after a device loss and once let go of: another id then, and nothing is
+// in them. The render callback's.
+cog_gfx_texture scene_get_maps(scene_map_kind kind, const cog_shadow_settings *settings, uint32_t layers);
 
-// Lets go of them, until they are next asked for.
-void scene_release_sun_maps(void);
-void scene_release_spot_maps(void);
+// Shadows' between_updates: lets go of the maps of each kind that have had layers to spare for the settings'
+// unused_time, all of them or some. Where some are still asked for they are so made again, as many as are.
+void scene_release_unused_maps(void *payload, uint64_t updates);
+
+// Lets go of all, at scene's shutdown.
+void scene_release_maps(void);
+
+// As a frame first draws shadows, by settings as the game has set them: has depth_bits, slope_bias and constant_bias be
+// those that maps are drawn by in it, which stay the old ones until the pipelines of new ones are ready.
+void scene_hold_map_traits(cog_shadow_settings *settings);
+
+// Draws pass, a map's, laid out by scene_lay_out_casters, and asks for the pipelines that it is to have where those
+// three were set to others.
+void scene_draw_map(cog_scene scene, const cog_scene_pass *pass);
 
 // The spot lights' maps (shadow_spots.c), the main thread's.
 
@@ -140,9 +150,8 @@ cog_gfx_texture scene_draw_spot_maps(cog_scene scene, cog_entity camera, cog_siz
                                      const cog_scene_pass *pass, const cog_shadow_settings *settings,
                                      gpu_shadows *values);
 
-// Forgets the cameras and the lights of scene, which is destroyed, and lets go of the lights' texture where it was last
-// drawn into for it.
-void scene_forget_spot_maps(cog_scene scene);
+// Forgets the cameras and the lights of scene, which is destroyed.
+void scene_forget_spot_picks(cog_scene scene);
 
 // Frees what the picking keeps, at scene's shutdown.
 void scene_free_spot_picks(void);

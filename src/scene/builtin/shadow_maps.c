@@ -1,56 +1,99 @@
 // The textures that shadow maps are drawn into (architecture.md, Scene, Shadows): the suns', a layer for each cascade
-// of each, and the spot lights', each an array of depth, there only once a camera has seen a light of its kind that
-// asks. Cameras share them, and each takes as many of the suns' layers as it has cascades for all its suns, so there
-// are as many as the most of any.
+// of each, and the spot lights', each an array of depth, there only while a camera sees a light of its kind that asks,
+// and for the settings' unused_time after. Cameras share them, and each takes as many of the suns' layers as it has
+// cascades for all its suns, so there are as many as the most of any.
+//
+// And what the pipelines that draw the maps are made by: where a setting changes it, every map is drawn by what it was
+// until a frame in which none of the pipelines made by the new one is waited for.
 
 #include "gfx/api.h"
+#include "scene/builtin/scene.h"
 #include "scene/builtin/shadows.h"
 #include "cog.h"
 #include "core/api.h"
+#include "platform/api.h"
 
-typedef struct map_array {
-    cog_gfx_texture texture; // 0 for none
-    uint32_t size, depth_bits, layers;
-    uint64_t losses; // the device losses taken when it was last asked for
-} map_array;
+static struct map_array {
+    cog_gfx_texture texture;
+    uint32_t size, depth_bits;
+    uint32_t layers;       // 0 where there is no texture
+    uint32_t taken_layers; // the most asked for since the last frame ended
+    double filled_at;      // platform_api->loop_time as all its layers were last taken
+    uint64_t losses;       // the device losses taken when it was last asked for
+} arrays[2]; // by scene_map_kind
 
-static map_array sun_maps, spot_maps;
-
-static void release_maps(map_array *maps) {
+static void release_maps(struct map_array *maps) {
     gfx_api->texture_destroy(maps->texture);
     maps->texture = (cog_gfx_texture){};
+    maps->layers = 0;
 }
 
-// maps' texture, made again where it is of another size or depth_bits, or of fewer layers, and after a device loss.
-static cog_gfx_texture get_maps(map_array *maps, uint32_t size, uint32_t depth_bits, uint32_t layers) {
+static cog_gfx_format get_depth_format(uint32_t depth_bits) {
+    return depth_bits == 16 ? COG_GFX_FORMAT_DEPTH16 : COG_GFX_FORMAT_DEPTH32F;
+}
+
+cog_gfx_texture scene_get_maps(scene_map_kind kind, const cog_shadow_settings *settings, uint32_t layers) {
+    struct map_array *maps = &arrays[kind];
+    const uint32_t size = kind == SCENE_SUN_MAPS ? settings->sun_size : settings->spot_size;
+    if (maps->taken_layers < layers) maps->taken_layers = layers;
     const bool is_lost = gfx_api->lost_since(&maps->losses);
-    if (is_lost || maps->size != size || maps->depth_bits != depth_bits || maps->layers < layers) release_maps(maps);
-    if (maps->texture.id) return maps->texture;
+    if (!is_lost && maps->size == size && maps->depth_bits == settings->depth_bits && maps->layers >= layers)
+        return maps->texture;
+    release_maps(maps);
     maps->size = size;
-    maps->depth_bits = depth_bits;
+    maps->depth_bits = settings->depth_bits;
     maps->layers = layers;
     maps->texture = gfx_api->texture_create(
         core_api->new_resource_id(),
         &(cog_gfx_texture_desc){.type = COG_GFX_TEXTURE_2D_ARRAY,
-                                .format = depth_bits == 16 ? COG_GFX_FORMAT_DEPTH16 : COG_GFX_FORMAT_DEPTH32F,
+                                .format = get_depth_format(settings->depth_bits),
                                 .size = {(int32_t)size, (int32_t)size},
                                 .layers = layers,
                                 .render_target = true});
     return maps->texture;
 }
 
-cog_gfx_texture scene_get_sun_maps(uint32_t size, uint32_t depth_bits, uint32_t layers) {
-    return get_maps(&sun_maps, size, depth_bits, layers);
+void scene_release_unused_maps(void *, uint64_t) {
+    const double now = platform_api->loop_time(), unused_time = scene_load_shadow_settings().unused_time;
+    for (int i = 0; i < 2; i++) {
+        struct map_array *maps = &arrays[i];
+        if (maps->taken_layers >= maps->layers)
+            maps->filled_at = now;
+        else if (now - maps->filled_at >= unused_time)
+            release_maps(maps);
+        maps->taken_layers = 0;
+    }
 }
 
-cog_gfx_texture scene_get_spot_maps(uint32_t size, uint32_t depth_bits, uint32_t layers) {
-    return get_maps(&spot_maps, size, depth_bits, layers);
+void scene_release_maps(void) {
+    for (int i = 0; i < 2; i++) release_maps(&arrays[i]);
 }
 
-void scene_release_sun_maps(void) {
-    release_maps(&sun_maps);
+// What the pipelines that draw maps are made by.
+typedef struct map_traits {
+    uint32_t depth_bits;
+    float slope_bias, constant_bias;
+} map_traits;
+
+static map_traits held_traits, wanted_traits; // what the frame draws by, and what was set
+static bool is_any_awaited;                   // of the pipelines that the frame asked for by wanted_traits
+
+void scene_hold_map_traits(cog_shadow_settings *settings) {
+    // All that the frame before asked for by the traits wanted then is there.
+    if (!is_any_awaited) held_traits = wanted_traits;
+    wanted_traits = (map_traits){settings->depth_bits, settings->slope_bias, settings->constant_bias};
+    if (!held_traits.depth_bits) held_traits = wanted_traits; // the first frame
+    is_any_awaited = false;
+    settings->depth_bits = held_traits.depth_bits;
+    settings->slope_bias = held_traits.slope_bias;
+    settings->constant_bias = held_traits.constant_bias;
 }
 
-void scene_release_spot_maps(void) {
-    release_maps(&spot_maps);
+void scene_draw_map(cog_scene scene, const cog_scene_pass *pass) {
+    scene_draw(scene, pass);
+    if (!memcmp(&held_traits, &wanted_traits, sizeof held_traits)) return;
+    cog_scene_pass next = *pass;
+    next.depth_bias = wanted_traits.constant_bias;
+    next.depth_bias_slope = wanted_traits.slope_bias;
+    is_any_awaited |= !scene_make_pipelines(scene, &next, get_depth_format(wanted_traits.depth_bits));
 }

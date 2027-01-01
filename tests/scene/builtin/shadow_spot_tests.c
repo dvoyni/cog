@@ -134,12 +134,25 @@ static void drawing_maps(void) {
     CHECK_EQ_UINT(empty.id, passes[1].bindings[6].texture.id);
     CHECK_EQ_UINT(maps.id, passes[4].bindings[6].texture.id);
 
-    // They go with the scene, though no lamp casts any more.
+    // One layer of the two is taken. Once that has been so for long enough, a tenth of a second here, there is one.
+    settings.unused_time = .1f;
+    scene_api->set_shadow_settings(&settings);
+    for (int i = 0; i < 8; i++) CHECK_PASSES("dcddc");
+    CHECK_EQ_UINT(1, count_layers(4));
+    const cog_gfx_texture one = scene_inspection(&count)[4].bindings[6].texture;
+    // A lamp that blinks faster than that keeps its texture, and one that does not has another.
+    for (int i = 0; i < 12; i++) {
+        write_light(right)->cast_shadows = i % 4 == 3;
+        CHECK(platform_api->test_step());
+    }
+    CHECK_PASSES("dcddc");
+    CHECK_EQ_UINT(one.id, scene_inspection(&count)[4].bindings[6].texture.id);
     write_light(right)->cast_shadows = false;
-    CHECK_PASSES("dcdc");
-    scene_api->destroy(scene);
-    CHECK_EQ_UINT(0, gfx_api->texture_get_layers(maps)); // which logs that it is stale
-    scene = (cog_scene){};
+    for (int i = 0; i < 8; i++) CHECK_PASSES("dcdc");
+    CHECK_EQ_UINT(0, gfx_api->texture_get_layers(one)); // which logs that it is stale
+    write_light(right)->cast_shadows = true;
+    CHECK_PASSES("dcddc");
+    CHECK_EQ_UINT(1, count_layers(4));
 }
 
 BODY(drawing_maps)
@@ -196,11 +209,11 @@ static void picking(void) {
     scene_api->set_shadow_settings(&settings);
     put(scene_world, scene_camera, scene_api->camera_component(),
         &(cog_camera){.fov_y = 1, .far_plane = 300, .order = 1});
+    const cog_light spot = {.type = COG_LIGHT_SPOT, .range = 10, .outer_angle = .7f, .cast_shadows = true};
     cog_entity lamps[3];
     for (int i = 0; i < 3; i++) {
         const float x = (float)(i - 1) * 20;
-        lamps[i] = add_light((cog_vec3){x, 5, -50}, look_down(),
-                             (cog_light){.type = COG_LIGHT_SPOT, .range = 10, .outer_angle = .7f, .cast_shadows = true});
+        lamps[i] = add_light((cog_vec3){x, 5, -50}, look_down(), spot);
         add_mesh("cog:meshes/cube", (cog_vec3){x, -4, -50}, (cog_vec3){8, 8, 8});
     }
     transform_of(scene_world, scene_camera)->position.x = 8;
@@ -237,11 +250,27 @@ static void picking(void) {
     CHECK(platform_api->test_step());
     check_strengths(lamps, 1, 1, 0);
 
+    // One that waited in view fades in as more may cast.
+    *write_light(lamps[2]) = spot;
+    CHECK(platform_api->test_step());
+    settings.most_spots = 3;
+    scene_api->set_shadow_settings(&settings);
+    CHECK(step_frames(6));
+    check_strengths(lamps, 1, 1, 5 / 15.f);
+    settings.most_spots = 2;
+    scene_api->set_shadow_settings(&settings);
+    CHECK(step_frames(6));
+    check_strengths(lamps, 1, 1, 0);
+
+    // One that nobody saw before has its shadow whole at once, here in the place of one that nobody saw either.
+    transform_of(scene_world, scene_camera)->rotation = cog_quat_from_euler(0, 3, 0);
+    CHECK(step_frames(2));
+    *transform_of(scene_world, scene_camera) = (cog_transform){{106, 0, 0}, cog_quat_identity(), {1, 1, 1}};
+    CHECK(platform_api->test_step());
+    check_strengths(lamps, 0, 0, 1);
+
     // By another camera, the first of each frame, which sees it alone, the last is the largest of all, and so for this one
     // too, by which one of the others is the next. Fading takes no time.
-    write_light(lamps[2])->cast_shadows = true;
-    write_light(lamps[2])->range = 10;
-    write_light(lamps[2])->outer_angle = .7f;
     settings.spot_fade_time = 0;
     scene_api->set_shadow_settings(&settings);
     const cog_transform near = {{20, 2, -35}, cog_quat_identity(), {1, 1, 1}};
@@ -292,11 +321,13 @@ static void picking(void) {
     CHECK(platform_api->test_step());
     check_strengths(lamps, 0, 0, 0);
 
-    // In another scene of the same world they cast as before.
+    // In another scene of the same world they cast as before, their shadows whole as it starts.
     settings.most_spots = 2;
     scene_api->set_shadow_settings(&settings);
     CHECK(platform_api->test_step());
     check_strengths(lamps, 0, 1, 1);
+    settings.spot_fade_time = .25f;
+    scene_api->set_shadow_settings(&settings);
     scene_api->destroy(scene);
     scene = scene_api->create(scene_world);
     CHECK(step_frames(3));

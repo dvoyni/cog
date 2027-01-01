@@ -160,9 +160,9 @@ TEST(without_shadows_registered_the_settings_read_as_zeros_and_none_are_taken) {
 
 // Two settings with no number alike, for which every mix of them is neither.
 static const cog_shadow_settings low = {{3, 10, .1f, {1, 2}, .1f, .1f, 1, 1}, {1, 1}, {1, 1}, 1, 1, 16, 1, 1, 1,
-                                         .1f, .1f, 1, 1, 1, COG_SCENE_LEVEL_SWITCHING, 1},
+                                         .1f, .1f, 1, 1, 1, COG_SCENE_LEVEL_SWITCHING, 1, 1},
                                  high = {{4, 20, .2f, {2, 3, 4}, .2f, .2f, 2, 2, true}, {2, 2}, {2, 2}, 2, 2, 32, 2, 2, 2,
-                                         .2f, .2f, 2, 2, 2, COG_SCENE_LEVEL_SIMPLEST, 2};
+                                         .2f, .2f, 2, 2, 2, COG_SCENE_LEVEL_SIMPLEST, 2, 2};
 
 static uint32_t torn_count; // atomically
 
@@ -233,6 +233,17 @@ static cog_entity add_cube(cog_vec3 position) {
                        (const void *const[]){&transform, &mesh}, 2);
 }
 
+// Checks by what the last frame's first map was drawn, and that something was.
+static void check_drawn_by(cog_gfx_format depth, float constant_bias, float slope_bias) {
+    const scene_inspected_pass *map = passes_drawn(4);
+    CHECK(map && map->draw_count);
+    const cog_gfx_pipeline_object *pipeline = cog_gfx_pipeline_ready(map->draws[0].pipeline, nullptr);
+    CHECK(pipeline);
+    CHECK_EQ_INT(depth, pipeline->desc.depth);
+    CHECK_EQ_FLOAT(constant_bias, pipeline->desc.depth_bias, 0);
+    CHECK_EQ_FLOAT(slope_bias, pipeline->desc.depth_bias_slope, 0);
+}
+
 static void changing_maps(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     scene_inspect(true);
@@ -280,19 +291,18 @@ static void changing_maps(void) {
     settings.normal_bias = 4;
     settings.camera.distance_fade = .5f;
     scene_api->set_shadow_settings(&settings);
+    // By the old pipelines in the frame in which the new ones are made.
+    CHECK(platform_api->test_step());
+    check_drawn_by(COG_GFX_FORMAT_DEPTH32F, 0, 1);
     map = step_to_map();
-    CHECK(map && map->draw_count);
+    CHECK(map);
+    check_drawn_by(COG_GFX_FORMAT_DEPTH16, 3, 2);
     CHECK(find_drawn_mesh(map, near) && !find_drawn_mesh(map, far));
     cog_size size;
     uint32_t samples;
     CHECK(gfx_api->texture_ready(map[1].bindings[5].texture, 0, nullptr, &size, &samples));
     CHECK_EQ_INT(256, size.w);
     CHECK_EQ_INT(256, size.h);
-    const cog_gfx_pipeline_object *pipeline = cog_gfx_pipeline_ready(map->draws[0].pipeline, nullptr);
-    CHECK(pipeline);
-    CHECK_EQ_INT(COG_GFX_FORMAT_DEPTH16, pipeline->desc.depth);
-    CHECK_EQ_FLOAT(3, pipeline->desc.depth_bias, 0);
-    CHECK_EQ_FLOAT(2, pipeline->desc.depth_bias_slope, 0);
     // The buffer ends with, among others, the fade, the bias along the normal and the two edges.
     const cog_bytes data = map[1].bindings[4].data;
     const float *last = (const float *)((const char *)data.ptr + data.size) - 6;
