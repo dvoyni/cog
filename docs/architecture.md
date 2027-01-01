@@ -1883,7 +1883,7 @@ Levels made in code, decided in [lod: the levels cog makes, where and when, how 
 - **Its levels share the full mesh's buffers** and go with the list. After a lost device the game makes the list again, into the same handle, as it does a mesh.
 - **It takes its time in the call,** about 1 ms natively for 1000 triangles on one thread, so a game makes its levels while it loads. Normals and colours are weighed and a seam between UVs stays, but how far a UV is off is not, so a fine pattern may bend a little in the first level.
 
-What a game sets on a phone: no fade, or one of 0.1; `scene_api->set_detail(0.5f)`, so that everything is drawn simpler at twice the size; and, where its shadows take most of the time, shadows by the simplest level. cog does not guess by device.
+What a game sets on a phone: no fade, or one of 0.1; `scene_api->set_detail(0.5f)`, so that everything is drawn simpler at twice the size; and, where its shadows take most of the time, shadows by the simplest level. What each saves is in What levels cost. cog does not guess by device.
 
 ### What levels cost
 
@@ -1905,20 +1905,19 @@ What cog's own gave, by the same benchmark, each time the median, everything by 
 | 1000 characters, the small Radeon | 4.6 | 0.9 | 4.1 | 3.2 | 21.8 |
 | 2000 props, Chromium on it | at most 3.7 | 1.1 | 3.2 | 2.8 | 8.4 |
 | 100 characters, Chromium on it | at most 2.5 | 0.4 | 2.2 | 1.7 | 3.7 |
-| 2000 props, the phone | 53.3 | 11.5 | 44.5 | 37.6 | 118.4 |
-| 100 characters, the phone | 27.7 | 3.6 | 25.3 | 16.2 | 48.9 |
+| 2000 props, the phone | 52.9 | 11.0 | 44.5 | 37.1 | 117.9 |
+| 100 characters, the phone | 27.9 | 4.0 | 23.9 | 15.4 | 49.0 |
 
-- **All of these are within their limits,** the phone's props at 45 % of what they take without levels. It drew 1920 × 1080 with its screen off, at 28 °C before and after. A browser does not tell the GPU's time, so there a whole frame by the clock stands for it, which is never shorter. The props are of 124 kinds, 100 of packs and 24 dense, of one material. Of the 9161 that the camera's view of the 10,000 draws 264 fade between two levels, and 303 more are there only since they fade out under a pixel; of the 941 characters 140 fade.
-- **Choosing** alone, where every level is the same mesh, took 0.21 ms more for those 10,000 in four views on one thread, within its 0.3. What else levels bring is draws and rows, and with it the whole is over: 0.11 more for 350 draws more where levels switch, 0.14 for the 509 draws and 670 rows of those that fade, and 0.03 for what fades out under a pixel, 0.50 in all. Chromium took 0.05 more for 2000 to choose, and 0.43 in all. The phone took 0.31 more for 2000 to choose, over its 0.2, and 1.96 in all. Reading what each kind is drawn with takes 0.05 less than it did, with levels or without.
-- **Opaque draws by mesh** instead of front to back were as many, and took the small Radeon as long for the 10,000 and 8 % less for 300 near things, 5 and 10 % less in Chromium, and the phone 4 and 5 % more, so cog keeps its order.
+- **All of these are within their limits,** the phone's props at 45 % of what they take without levels. How it was measured, and what a game does there, is below, under On a phone. A browser does not tell the GPU's time, so there a whole frame by the clock stands for it, which is never shorter. The props are of 124 kinds, 100 of packs and 24 dense, of one material. Of the 9161 that the camera's view of the 10,000 draws 264 fade between two levels, and 303 more are there only since they fade out under a pixel; of the 941 characters 140 fade.
+- **Choosing** alone, where every level is the same mesh, took 0.21 ms more for those 10,000 in four views on one thread, within its 0.3. What else levels bring is draws and rows, and with it the whole is over: 0.11 more for 350 draws more where levels switch, 0.14 for the 509 draws and 670 rows of those that fade, and 0.03 for what fades out under a pixel, 0.50 in all. Chromium took 0.05 more for 2000 to choose, and 0.43 in all. The phone took 0.4 more for 2000 to choose, twice its 0.2, and 2.0 in all. Reading what each kind is drawn with takes 0.05 less than it did, with levels or without.
+- **Opaque draws by mesh** instead of front to back were as many, and took the small Radeon as long for the 10,000 and 8 % less for 300 near things, 5 and 10 % less in Chromium, and the phone's GPU 4 and 5 % more and its processor no less, so cog keeps its order.
 - **A copy of the vertices for each level** instead of one for all took as long everywhere, to 3 %.
-- **Props that hold 60 frames a second,** to a thirtieth or so: on the small Radeon about 22,000 by the defaults and 32,000 by a phone's settings, to 800 m; to 400 m in Chromium on it 17,000 and 27,000, and on the phone 330 and 480.
-- **The first time a material fades** one frame is longer, as the variant of its shader that fades is made: 20 ms on the small Radeon and 150 on the phone, with a driver that has not kept it. Chromium makes it beside the page, in some 30 frames, of which none took over 1 ms.
+- **Props that hold 60 frames a second,** to a thirtieth or so: on the small Radeon about 22,000 by the defaults and 32,000 by a phone's settings, to 800 m; to 400 m in Chromium on it 17,000 and 27,000, and on the phone 340 and 500.
+- **The first time a material fades** one frame is longer, as the variant of its shader that fades is made: 20 ms on the small Radeon, with a driver that has not kept it, and 150 on the phone, whose driver keeps none. Chromium makes it beside the page, in some 30 frames, of which none took over 1 ms.
 - **A far crowd with morph targets:** 1000 skinned bodies of 3025 vertices and 8 targets, two of them on, from 3 to 100 m, took the small Radeon 10.2 ms with no levels, of which the targets were 1.9, and 1.7 with them, of which they were 0.2. `mesh_anim` took 0.05 to 0.1 ms longer on one thread, as a quarter of them fade and so are bent twice.
 - **It may take more than the research did,** since the levels cog makes keep more triangles, and what fades is drawn twice. The processor has at most 4 ms for the 10,000 and 2 for the 2000 in Chromium.
 - **Choosing** took 0.23 to 0.28 ms more for 10,000 things in four views on one thread of a desktop, and 0.15 for 2000 on the phone. It is held to 0.3 and 0.2, with levels or without. As first built it took 0.1 to 0.16 there for 10 and 100 kinds of mesh, 0.25 with the draws that the levels of 100 kinds add, and 0.02 to 0.04 with no levels. What switches at once takes about 0.02 more for each camera, to keep its level. Drawing in two rows what fades added 0.03 to 0.04 with no levels, and as much with levels where nothing fades. The default zone adds 0.07 more for 10 kinds, 0.17 for 100 and 0.38 for 500, mostly for the rows and draws it adds. What gets too small and fades adds 0.05, 0.07 and 0.14 to that, and as much with no levels, where a good part of a field stands at about a pixel, since it is then drawn for longer. Three lights' views that go by their camera take 0.03, 0.14 and 0.42 more than by their own measure in that zone. Where they switch they take 0.06, 0.17 and 0.39 less than that, and by the simplest level 0.08, 0.27 and 0.66.
 - **More meshes are more draws,** about 10 µs of the phone's processor for each and 0.5 to 0.8 of this desktop's, and a material of its own for each level is dearer than a mesh.
-- **The fade** takes the phone about 9 ms of its GPU and 3 of its processor at the default, which is why a phone's game shortens it.
 - **Triangles drawn:** of 10,000 props from 4 to 800 m away, free packs' draw 36 % of what they did with the levels cog makes, dense ones 10 %, packs' foliage 34 % and dense foliage 22 %.
 - **What free packs gain,** their models strewn over the view at 1080p in one colour pass, with the levels cog makes and its default fade. Each is 470 to 90 pixels large near, 90 to 23 in the middle and 23 to 6 far:
 
@@ -1937,6 +1936,22 @@ What cog's own gave, by the same benchmark, each time the median, everything by 
 - **Making levels** adds nothing on the web to a game that makes none and loads no model, minimal's 356.8 KB in gzip being the same to the byte, 13.8 KB to one that calls `cog_mesh_lods_make` alone, and as much to one that loads models, whether it calls it or not. Of those meshoptimizer's simplifying and ordering are 9.8 and 9.1, and the rest is cog's choice of levels, their shared buffers and the list that owns them. Levels for meshes with targets add 1.1 KB to a game that loads models with `mesh_anim`, 3.8 to one without it, which carries the packing unused, and 40 bytes to a 2D one, for the shader's part.
 - **A scene with no levels** pays for the choice alone: its entities are listed, drawn and uploaded as before.
 - **While profiling is on,** `cog.gfx.triangles` tells how many a frame drew (see cog's metrics, in Profiling).
+
+On a phone, as advice for a game. The moto g06 drew 1920 × 1080 into a picture, its screen off, on USB power, the battery at 27 to 28 °C before and after each run, its GPU at 33 to 48 and its thermal status 0. Each figure is the median of three runs, within 3 % of each other but for a few of the GPU's counts, within 7, the search's 327 to 343 by the defaults, and choosing:
+
+- **How many things it carries** at 60 frames a second, a fifth of them dense, under a camera and three shadow views: 340 by the defaults, 405 with no fade, 485 by a phone's settings but a fade of 0.1, and 500 by all three. With 2000 a frame takes 53 ms and 37, and with no levels 120. At 1640 × 720, as the research drew, the GPU takes 40, and 30 by a phone's settings.
+- **What each of a phone's settings saves alone,** of the GPU's and the processor's time for 2000 props, and of the GPU's for 100 characters:
+
+  | | 2000 props, GPU | Processor | 100 characters, GPU |
+  |---|---|---|---|
+  | the defaults | 52.9 ms | 11.0 | 27.9 |
+  | no fade | 8.4 less | 2.5 less | 4.0 less |
+  | `set_detail(0.5)` | 10.2 less | 1.5 less | 3.9 less |
+  | shadows by the simplest level | 7.2 less | 2.4 less | 6.0 less |
+  | all three | 15.8 less | 3.5 less | 12.5 less |
+
+- **A material's first fade stops one frame for about 150 ms,** and a game with fades meets it once for each material, since each makes its own pipelines and the driver keeps none: a second material of the same shader and flags took 142, and so did another run. Of it the driver's compiling is about 127, 46 for a shadow's pipeline and 81 for the colour's, the reading of the WGSL 7 and its turning into SPIR-V 5. cog's own part in making it is 0.3, and the rest, under 10, is the frame itself and what was not told apart. So several materials that first fade in one frame stop it for as long as all of them together. With no fade a game never meets it. A material's first drawing stops a frame as well, for about 120, so a game draws each once while it loads.
+- **Choosing** took 0.08 to 0.43 ms more for the 2000, 0.4 in the median, on the phone's two fast cores, whose clock changes as they idle. Half of it is in gathering the things, where each list's levels are found, and half in culling, about 27 cycles for each thing in each view. Held to the slow cores, once, it took 0.6, and everything that levels add 3.8 in place of 2.0. It is not what holds a frame back there: the GPU takes several times as long.
 
 ## Models
 

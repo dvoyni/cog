@@ -20,7 +20,7 @@ The first line names the GPU. The limits are for the small Radeon inside a Ryzen
    zig build bench-lods -Dtarget=aarch64-linux-android
    ```
 
-The phone's screen shows nothing of it. The rows come in the terminal, a table at a time, and all that is left on the phone is an empty folder, `/data/local/tmp/cog`. It takes about six minutes, two of them the search, or two without it, `-Dlods-parts=props,crowd,first-fade,choosing`. What matters most is the GPU's time in the first table: the row `by a phone's settings` beside `no levels`, and whether a whole frame takes 16.7 ms or less, which is 60 frames a second. Tell how warm it was before and after: `adb shell dumpsys battery` gives the temperature in tenths of a degree, and `adb shell dumpsys thermalservice` a status, 0 where nothing is slowed.
+The phone's screen shows nothing of it. The rows come in the terminal, a table at a time, and all that is left on the phone is an empty folder, `/data/local/tmp/cog`. It takes about seven minutes, two of them the search, or two without it, `-Dlods-parts=props,crowd,first-fade,choosing`. What matters most is the GPU's time in the first table: the row `by a phone's settings, all three` beside `no levels`, and whether a whole frame takes 16.7 ms or less, which is 60 frames a second. Tell how warm it was before and after: `adb shell dumpsys battery` gives the temperature in tenths of a degree, and `adb shell dumpsys thermalservice` a status, 0 where nothing is slowed.
 
 ## How to read it
 
@@ -51,7 +51,9 @@ A row of frames has:
 |---|---|
 | levels, by every default | a fade of 0.2, and what is under a pixel not drawn |
 | no fade | levels that switch at once |
-| by a phone's settings | no fade, `set_detail(0.5)`, and shadows by each thing's simplest level, what architecture.md says a game sets there |
+| a detail of 0.5 | `set_detail(0.5)` alone |
+| shadows by the simplest level | each thing's simplest level in the three views of depth, and nothing else changed |
+| by a phone's settings, all three | no fade and those two, what architecture.md says a game sets there |
 | no levels | the same things with their full meshes alone |
 
 - **Choosing is the second row less the first.** In the second each thing has as many levels as in the third, but every one is its full mesh, so as much is drawn as with none. What the rows after it add is the draws and the rows that levels and their fade bring.
