@@ -46,7 +46,7 @@ static bool add_light(cog_scene scene, cog_entity entity, const scene_light *lig
         .depth_bias = settings->constant_bias,
         .depth_bias_slope = settings->slope_bias,
     };
-    if (!scene_lay_out_casters(scene, &pass, 0, settings->smallest_size)) return false;
+    if (!scene_lay_out_casters(scene, &pass, nullptr, settings->smallest_size)) return false;
     values->maps[first_spot_map + drawn.count] =
         scene_make_gpu_shadow_map(&pass.view, &pass.projection, fitted.texel);
     drawn.lights[drawn.count].scene = drawn.last_scene = scene;

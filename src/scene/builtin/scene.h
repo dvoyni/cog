@@ -308,10 +308,11 @@ void scene_split_chunks(uint32_t count, void (*fn)(void *payload, uint32_t first
 void scene_split(uint32_t count, uint32_t an_item, void (*fn)(void *payload, uint32_t first, uint32_t end),
                  void *payload);
 
-// A view's frustum: its six planes, each a normal pointing inwards, of unit length, and its offset, held by component,
-// so that a test takes several planes at once; the two past the six are zero, which nothing lies outside.
+// What a view is culled by: count planes, 16 at most, a frustum's six, each a normal pointing inwards, of unit length,
+// and its offset, held by component, so that a test takes 8 at once. The rest are zero, which nothing lies outside.
 typedef struct scene_frustum {
-    float x[8], y[8], z[8], offset[8];
+    float x[16], y[16], z[16], offset[16];
+    uint32_t count;
 } scene_frustum;
 
 // The frustum of view_projection, whose clip space has depth 0 to 1.
@@ -322,15 +323,18 @@ bool scene_frustum_reaches_sphere(const scene_frustum *f, cog_vec3 center, float
 
 // Whether box reaches f: it lies wholly on no plane's outer side. A box crossing an edge reaches it.
 static inline bool scene_frustum_reaches_box(const scene_frustum *f, cog_box box) {
-    int outside = 0;
-    for (int i = 0; i < 8; i++) {
-        // At the box's corner farthest along the plane's normal: if it lies outside, the whole box does.
-        float x0 = f->x[i] * box.min.x, x1 = f->x[i] * box.max.x;
-        float y0 = f->y[i] * box.min.y, y1 = f->y[i] * box.max.y;
-        float z0 = f->z[i] * box.min.z, z1 = f->z[i] * box.max.z;
-        outside |= (x0 > x1 ? x0 : x1) + (y0 > y1 ? y0 : y1) + (z0 > z1 ? z0 : z1) + f->offset[i] < 0;
+    for (uint32_t first = 0; first < f->count; first += 8) {
+        int outside = 0;
+        for (uint32_t i = first; i < first + 8; i++) {
+            // At the box's corner farthest along the plane's normal: if it lies outside, the whole box does.
+            float x0 = f->x[i] * box.min.x, x1 = f->x[i] * box.max.x;
+            float y0 = f->y[i] * box.min.y, y1 = f->y[i] * box.max.y;
+            float z0 = f->z[i] * box.min.z, z1 = f->z[i] * box.max.z;
+            outside |= (x0 > x1 ? x0 : x1) + (y0 > y1 ? y0 : y1) + (z0 > z1 ? z0 : z1) + f->offset[i] < 0;
+        }
+        if (outside) return false;
     }
-    return !outside;
+    return true;
 }
 
 // Rendering (render.c): each scene's clock, ambient light and what its frame's first draw made for the frame, kept
@@ -680,16 +684,16 @@ void scene_release_shadows(void);
 
 // Lays out what casts a shadow for pass, a pass named "depth" of a light's view (render.c), by which scene_draw then draws
 // it, in any texture: all that such a pass draws but what has a cog_no_shadow, or stands under smallest_size pixels large
-// by pass's detail, which is set, 0 for none, of which COG_SCENE_DRAW_HOOK's subscribers are not told. A directional
-// light's projection is orthographic, its near plane at 0. A thing that stands up to reach before that, in metres,
-// INFINITY for however far, wholly or in part, is drawn: pass is given the projection with its near plane right before
+// by pass's detail, which is set, 0 for none, of which COG_SCENE_DRAW_HOOK's subscribers are not told. It is culled by
+// swept, or for NULL by the frustum of its matrices. A directional light's projection is orthographic, its near plane
+// at 0. What swept leaves may stand before that, and so pass is given the projection with its near plane right before
 // the nearest thing that casts, before COG_SCENE_DRAW_HOOK's subscribers read it. A spot light's is a perspective one,
-// which stays as it is, with no reach. False where nothing casts, pass left as it was. For shadows alone, in the render,
-// outside any pass.
-bool scene_lay_out_casters(cog_scene scene, cog_scene_pass *pass, float reach, float smallest_size);
+// which stays as it is. False where nothing casts, pass left as it was. For shadows alone, in the render, outside any
+// pass.
+bool scene_lay_out_casters(cog_scene scene, cog_scene_pass *pass, const scene_frustum *swept, float smallest_size);
 
 // The same, and draws it.
-bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass, float reach, float smallest_size);
+bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass, const scene_frustum *swept, float smallest_size);
 
 // Whether the view of pass shows a thing that light lights, by its layers and its range, and that reads shadows, its
 // shader testing IS_SHADOWED. That view is laid out for it, as scene_draw of pass then finds it in the frame, so asking

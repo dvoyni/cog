@@ -1,8 +1,8 @@
 // Where a shadow map lies (architecture.md, Scene, Shadows), by numbers, with no GPU: where each cascade begins and
-// ends, that the map of each holds all of it, wherever the camera looks, and tells how near to the sun that comes, and
-// that its texels stand still in the world as the camera moves and turns, far from the world's origin too, and there
-// hardly move while the sun turns a little. And that an orthographic camera's map holds all it shows, and is of few
-// sizes.
+// ends, that the map of each holds all of it, wherever the camera looks, and that its texels stand still in the world
+// as the camera moves and turns, far from the world's origin too, and there hardly move while the sun turns a little.
+// And that an orthographic camera's map holds all it shows, and is of few sizes, and that the planes of what can darken
+// what either shows hold that and no more.
 
 #include "scene/builtin/shadows.h"
 #include "cog.h"
@@ -83,13 +83,10 @@ TEST(a_cascades_map_holds_all_of_it_with_its_border_whichever_way_the_camera_loo
             CHECK_EQ_FLOAT(1, sun.texel / (2 * 589.f / 500 * slice.to / side), .01f);
             const cog_mat4 clip_from_world = cog_mat4_mul(sun.projection, sun.view);
             const float edge = 1 - 2 * (border - .51f) / side;
-            float nearest = -INFINITY; // to the sun, of the slice's corners
             for (int corner = 0; corner < 8; corner++) {
                 const cog_vec3 at = cog_mat4_transform_point(clip_from_world, get_corner(&slice, corner));
                 CHECK(fabsf(at.x) <= edge && fabsf(at.y) <= edge && at.z <= 1);
-                nearest = fmaxf(nearest, cog_mat4_transform_point(sun.view, get_corner(&slice, corner)).z);
             }
-            CHECK_EQ_FLOAT(nearest, sun.toward, .01f);
         }
 }
 
@@ -210,7 +207,6 @@ TEST(an_orthographic_cameras_map_holds_all_it_shows_by_few_sizes_and_stands_stil
 
             const cog_mat4 clip_from_world = cog_mat4_mul(sun.projection, sun.view);
             const float edge = 1 - 2 * (border - .51f) / side;
-            float nearest = -INFINITY;
             for (int corner = 0; corner < 8; corner++) {
                 const cog_vec3 across = cog_vec3_add(cog_vec3_scale(slice.side, corner & 1 ? -1 : 1),
                                                      cog_vec3_scale(slice.up, corner & 2 ? -1 : 1));
@@ -218,11 +214,81 @@ TEST(an_orthographic_cameras_map_holds_all_it_shows_by_few_sizes_and_stands_stil
                 const cog_vec3 place = cog_vec3_add(slice.position, cog_vec3_add(along, across));
                 const cog_vec3 at = cog_mat4_transform_point(clip_from_world, place);
                 CHECK(fabsf(at.x) <= edge && fabsf(at.y) <= edge && at.z <= 1);
-                nearest = fmaxf(nearest, cog_mat4_transform_point(sun.view, place).z);
             }
-            CHECK_EQ_FLOAT(nearest, sun.toward, .01f);
         }
         // 47 m, 48 to begin with, and 110 in the end: of 56, 64, 80, 96 and 112 too.
         CHECK_EQ_UINT(6, size_count);
     }
+}
+
+// Whether a light along direction, from place on and for no more than distance metres, 0 for however far, meets slice
+// with each of its sides margin metres out.
+static bool is_darkening(const scene_view_slice *slice, cog_vec3 direction, float distance, float margin,
+                         cog_vec3 place) {
+    const cog_vec3 from_eye = cog_vec3_sub(place, slice->position);
+    const float ahead = cog_vec3_dot(from_eye, slice->direction), onward = cog_vec3_dot(direction, slice->direction);
+    const cog_vec3 ways[] = {slice->side, slice->up};
+    // How far inside each side the place is, and how much farther a metre of the light takes it.
+    float insides[6] = {ahead - slice->from, slice->to - ahead}, gains[6] = {onward, -onward};
+    for (int i = 0; i < 4; i++) {
+        const cog_vec3 way = cog_vec3_scale(ways[i / 2], i % 2 ? 1 : -1);
+        const float wide = cog_vec3_length(way), slant = slice->is_orthographic ? 1 : sqrtf(1 + wide * wide);
+        insides[2 + i] = ((slice->is_orthographic ? 1 : ahead) * wide - cog_vec3_dot(from_eye, way) / wide) / slant;
+        gains[2 + i] = ((slice->is_orthographic ? 0 : onward) * wide - cog_vec3_dot(direction, way) / wide) / slant;
+    }
+    float first = 0, last = distance ? distance : INFINITY;
+    for (int i = 0; i < 6; i++) {
+        if (fabsf(gains[i]) < 1e-6f) {
+            if (insides[i] < -margin) return false;
+        } else if (gains[i] > 0) {
+            first = fmaxf(first, -(insides[i] + margin) / gains[i]);
+        } else {
+            last = fminf(last, -(insides[i] + margin) / gains[i]);
+        }
+    }
+    return first <= last;
+}
+
+TEST(a_cascade_draws_all_that_can_darken_it_however_far_off_and_nothing_else) {
+    // Along the view and against it, along an edge of its ends, and aslant.
+    static const cog_vec3 lights[] = {{0, 0, -1}, {0, 0, 1}, {0, -1, 0}, {.3f, -.1f, .7f}, {-.5f, -.8f, .2f},
+                                      {1, -.2f, 0}};
+    constexpr float margin = 2;
+    uint32_t seed = 1, darkening_count = 0, other_count = 0;
+    for (size_t l = 0; l < sizeof lights / sizeof *lights; l++)
+        for (int turn = 0; turn < 24; turn++) {
+            const cog_vec3 position = {70, 3, -20};
+            const float pitch = .3f * (float)(turn % 4), yaw = .5f * (float)(turn % 6), from = turn % 2 ? 20 : .1f;
+            scene_view_slice slice = turn < 12 ? make_slice(position, pitch, yaw, 60)
+                                               : make_straight_slice(position, pitch, yaw, from, 60);
+            slice.from = from;
+            const cog_vec3 direction = cog_vec3_normalize(lights[l]);
+            const float distance = turn % 3 ? 0 : 50;
+            const scene_frustum swept = scene_sweep_slice(&slice, direction, distance, margin);
+            CHECK(swept.count <= 16);
+            for (int i = 0; i < 200; i++) {
+                float shares[4];
+                for (int s = 0; s < 4; s++) {
+                    seed = seed * 1664525 + 1013904223;
+                    shares[s] = (float)(seed >> 8) / (1 << 24);
+                }
+                // About the slice, and up to 300 m from there toward the light or 30 m the other way.
+                const float ahead = 70 * shares[0], wide = 3 * (slice.is_orthographic ? 1 : ahead);
+                const cog_vec3 about =
+                    cog_vec3_add(cog_vec3_scale(slice.direction, ahead),
+                                 cog_vec3_add(cog_vec3_scale(slice.side, wide * (shares[1] - .5f)),
+                                              cog_vec3_scale(slice.up, wide * (shares[2] - .5f))));
+                const cog_vec3 place = cog_vec3_add(
+                    slice.position, cog_vec3_sub(about, cog_vec3_scale(direction, 330 * shares[3] - 30)));
+                const bool is_drawn = scene_frustum_reaches_box(&swept, (cog_box){place, place});
+                if (is_darkening(&slice, direction, distance, margin - .01f, place)) {
+                    CHECK(is_drawn);
+                    darkening_count++;
+                } else if (!is_darkening(&slice, direction, distance, margin + .01f, place)) {
+                    CHECK(!is_drawn);
+                    other_count++;
+                }
+            }
+        }
+    CHECK(darkening_count > 1000 && other_count > 1000);
 }

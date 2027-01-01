@@ -52,12 +52,13 @@
 // once for each time. Its numbers stand where the others' do, and its draw binds nothing that moves vertices, so that
 // a shader bending its mesh by joints leaves it as it is.
 //
-// A sun's view, drawn for a shadow map, is culled with its near plane as far toward the sun as things cast, or none, so
-// that what stands between the sun and the picture is kept however far off. What has a cog_no_shadow, or stands under
-// the shadows' smallest size in the camera's picture, is then left out, and that plane put right before the nearest of
-// what casts, before the hook's subscribers are told of it (shadows.c has it drawn). A spot light's
-// keeps its near plane, as any view's (shadow_spots.c). The camera's own view is laid out before them, to tell whether
-// it shows anything that a light lights and that reads shadows, and is then drawn as it was laid out.
+// A sun's view, drawn for a shadow map, is culled by planes it is given in place of its frustum's, those of what can
+// darken the picture (shadow_fit.c), so that what stands between the sun and it is kept however far off. What has a
+// cog_no_shadow, or stands under the shadows' smallest size in the camera's picture, is then left out, and the near
+// plane put right before the nearest of what casts, before the hook's subscribers are told of it (shadows.c has it
+// drawn). A spot light's keeps its near plane and is culled by it, as any view's (shadow_spots.c). The camera's own
+// view is laid out before them, to tell whether it shows anything that a light lights and that reads shadows, and is
+// then drawn as it was laid out.
 //
 // A draw begins its gfx pass first, sets the viewport of a camera that has one, and draws with the pipeline its
 // material makes for the pass's name, its mesh's layout and the formats the pass draws into, with the pass's own
@@ -1009,7 +1010,7 @@ static void prepare(cog_scene scene, scene_render *r, const char *call) {
 
 scene_frustum scene_frustum_of(cog_mat4 view_projection) {
     const float *m = view_projection.m;
-    scene_frustum f = {};
+    scene_frustum f = {.count = 6};
     float *components[4] = {f.x, f.y, f.z, f.offset};
     // From the matrix's rows, row r being m[r], m[4 + r], m[8 + r], m[12 + r] in its column-major elements.
     for (int c = 0; c < 4; c++) {
@@ -1030,7 +1031,7 @@ scene_frustum scene_frustum_of(cog_mat4 view_projection) {
 }
 
 bool scene_frustum_reaches_sphere(const scene_frustum *f, cog_vec3 center, float radius) {
-    for (int i = 0; i < 6; i++) {
+    for (uint32_t i = 0; i < f->count; i++) {
         if (f->x[i] * center.x + f->y[i] * center.y + f->z[i] * center.z + f->offset[i] < -radius) return false;
     }
     return true;
@@ -1180,7 +1181,7 @@ static void batch_entries(const scene_render *r, layout *l, const entry_list *li
 typedef struct cull_work {
     const scene_render *render;
     const view *v;
-    scene_frustum frustum;
+    const scene_frustum *frustum;
     const scene_kept_levels *last; // its detail's camera's in the last frame, NULL for none
     uint8_t *kept;                 // where that camera's are kept, NULL for not at all
     uint32_t second_count;         // the nodes that fade, added to atomically
@@ -1274,7 +1275,7 @@ static void cull_nodes(void *payload, uint32_t first, uint32_t end) {
             seen->visibility = UNSEEN;
             continue;
         }
-        if (!scene_frustum_reaches_box(&work->frustum, p->bounds)) {
+        if (!scene_frustum_reaches_box(work->frustum, p->bounds)) {
             seen->visibility = CULLED;
             continue;
         }
@@ -1303,7 +1304,7 @@ static void cull_nodes(void *payload, uint32_t first, uint32_t end) {
 }
 
 // Finds how v sees r's nodes: those in its layers, culled to frustum. Gives how many fade.
-static uint32_t cull(scene_render *r, const view *v, scene_frustum frustum) {
+static uint32_t cull(scene_render *r, const view *v, const scene_frustum *frustum) {
     cull_work work = {r, v, frustum};
     const cog_entity camera = v->detail.camera;
     if (r->newest_switching && camera.index) {
@@ -1619,10 +1620,11 @@ static void add_told(scene_render *r, uint32_t place) {
     told->first_vertices[row] = 0;
 }
 
-// Calls COG_SCENE_DRAW_HOOK's subscribers, where there are any, with the entities l's view, culled, shows and where
-// each's joints' matrices begin, as the frame's views before it left them, and keeps what they wrote and how they have
-// each drawn.
-static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, cog_arena *arena) {
+// Calls COG_SCENE_DRAW_HOOK's subscribers, where there are any, with the entities l's view, culled to frustum, shows
+// and where each's joints' matrices begin, as the frame's views before it left them, and keeps what they wrote and how
+// they have each drawn.
+static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, const scene_frustum *frustum,
+                                  cog_arena *arena) {
     l->has_moved = l->has_numbers = false;
     l->repeated_count = 0;
     if (!r->draw_hook.id) return;
@@ -1634,11 +1636,14 @@ static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, c
         if (r->seen_nodes[i].share) add_told(r, r->count + i);
     }
     scene_drawing_list_begin(&r->drawings, l->second_count ? r->capacity * 2 : r->capacity);
+    cog_vec4 planes[16];
+    for (uint32_t i = 0; i < 16; i++)
+        planes[i] = (cog_vec4){frustum->x[i], frustum->y[i], frustum->z[i], frustum->offset[i]};
     r->calling_draw_subscribers = true;
     cog_hook_trigger(r->draw_hook,
                      &(cog_scene_draw_data){scene, told->entities, told->count, told->meshes, told->materials,
                                             told->first_joints, told->first_vertices, l->v.view, l->v.projection,
-                                            l->v.detail});
+                                            l->v.detail, planes, frustum->count});
     r->calling_draw_subscribers = false;
     for (uint32_t i = 0; i < told->count; i++) {
         const uint32_t place = told->seen[i];
@@ -1657,7 +1662,7 @@ static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, c
 }
 
 // A layout for v, culled to frustum, added to r's for the frame.
-static layout *add_layout(scene_render *r, const view *v, scene_frustum frustum) {
+static layout *add_layout(scene_render *r, const view *v, const scene_frustum *frustum) {
     if (r->layout_count == r->layout_capacity) {
         uint32_t capacity = r->layout_capacity ? r->layout_capacity * 2 : 4;
         r->layouts = core_api->realloc(r->layouts, capacity * sizeof *r->layouts);
@@ -1670,9 +1675,10 @@ static layout *add_layout(scene_render *r, const view *v, scene_frustum frustum)
     return l;
 }
 
-// Lays out and uploads l, the last that r, scene's, culled, COG_SCENE_DRAW_HOOK's subscribers called first.
-static void finish_layout(cog_scene scene, scene_render *r, layout *l, cog_arena *arena) {
-    call_draw_subscribers(scene, r, l, arena);
+// Lays out and uploads l, the last that r, scene's, culled to frustum, COG_SCENE_DRAW_HOOK's subscribers called first.
+static void finish_layout(cog_scene scene, scene_render *r, layout *l, const scene_frustum *frustum,
+                          cog_arena *arena) {
+    call_draw_subscribers(scene, r, l, frustum, arena);
     lay_out(r, l);
     if (l->batch_count) l->buffer = upload(r, l, arena);
     scene_moved_upload(scene, &r->moved);
@@ -1682,8 +1688,9 @@ static void finish_layout(cog_scene scene, scene_render *r, layout *l, cog_arena
 static const layout *layout_of(cog_scene scene, scene_render *r, const view *v, cog_arena *arena) {
     for (uint32_t i = 0; i < r->layout_count; i++)
         if (is_same_view(&r->layouts[i].v, v)) return &r->layouts[i];
-    layout *l = add_layout(r, v, scene_frustum_of(cog_mat4_mul(v->projection, v->view)));
-    finish_layout(scene, r, l, arena);
+    const scene_frustum frustum = scene_frustum_of(cog_mat4_mul(v->projection, v->view));
+    layout *l = add_layout(r, v, &frustum);
+    finish_layout(scene, r, l, &frustum, arena);
     return l;
 }
 
@@ -2163,37 +2170,30 @@ bool scene_find_receivers(cog_scene scene, const cog_scene_pass *pass, const sce
     return nearest <= farthest;
 }
 
-bool scene_lay_out_casters(cog_scene scene, cog_scene_pass *pass, float reach, float smallest_size) {
+bool scene_lay_out_casters(cog_scene scene, cog_scene_pass *pass, const scene_frustum *swept, float smallest_size) {
     static const char call[] = "scene_lay_out_casters";
     scene_render *r = scene_get_render(scene, call);
     view v;
     cog_rect viewport;
     if (!r || !view_of(scene, pass, call, &v, &viewport)) return false;
     prepare(scene, r, call);
-    scene_frustum frustum = scene_frustum_of(cog_mat4_mul(v.projection, v.view));
-    const bool is_sun = pass->projection.m[15] != 0; // orthographic
-    if (is_sun) {
-        // Its near plane moved to reach, where nothing is outside one infinitely far.
-        frustum.x[4] = -v.view.m[2];
-        frustum.y[4] = -v.view.m[6];
-        frustum.z[4] = -v.view.m[10];
-        frustum.offset[4] = reach - v.view.m[14];
-    }
+    const scene_frustum frustum = swept ? *swept : scene_frustum_of(cog_mat4_mul(v.projection, v.view));
     cog_arena *arena = core_api->get_thread_arena();
     const size_t start = core_api->arena_mark(arena);
-    layout *l = add_layout(r, &v, frustum);
+    layout *l = add_layout(r, &v, &frustum);
     leave_out_shadowless(r, &v.detail, smallest_size, call);
     const float nearest = find_nearest_caster(r, &v.view, arena, call);
     const bool is_drawn = nearest > -INFINITY;
     if (is_drawn) {
-        if (is_sun) {
-            // A thousandth nearer, for what rounding takes.
-            const float far = -1 / pass->projection.m[10], near = -nearest - .001f * fmaxf(far, far + nearest);
+        if (pass->projection.m[15]) { // orthographic
+            // A thousandth nearer, for what rounding takes, and before the far one wherever that thing is.
+            const float far = -1 / pass->projection.m[10],
+                        near = fminf(-nearest - .001f * fmaxf(far, far + nearest), 0);
             pass->projection.m[10] = 1 / (near - far);
             pass->projection.m[14] = near / (near - far);
             l->v.projection = pass->projection;
         }
-        finish_layout(scene, r, l, arena);
+        finish_layout(scene, r, l, &frustum, arena);
     } else {
         r->layout_count--;
     }
@@ -2201,8 +2201,8 @@ bool scene_lay_out_casters(cog_scene scene, cog_scene_pass *pass, float reach, f
     return is_drawn;
 }
 
-bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass, float reach, float smallest_size) {
-    if (!scene_lay_out_casters(scene, pass, reach, smallest_size)) return false;
+bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass, const scene_frustum *swept, float smallest_size) {
+    if (!scene_lay_out_casters(scene, pass, swept, smallest_size)) return false;
     // By the layout just made, which is that of its view now.
     scene_draw(scene, pass);
     return true;

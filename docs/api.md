@@ -4279,6 +4279,11 @@ typedef struct cog_scene_draw_data {
                                          // given in an earlier view of the frame is still good
     cog_mat4         view, projection;   // the view's
     cog_scene_detail detail;             // its measure
+    const cog_vec4     *planes;        // what the view is culled by, each an inward normal of length 1 and its offset: what
+                                       // lies wholly where dot(normal, place) + offset < 0 for one of them is not drawn.
+                                       // The six of its matrices, but for a light's view of scene_api->draw_shadows, which
+                                       // shows only what can darken the picture
+    uint32_t            plane_count;   // 16 at most
 } cog_scene_draw_data;
 
 typedef struct cog_scene_move_vertices_data {

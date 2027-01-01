@@ -2028,7 +2028,15 @@ That a fragment stage that writes a colour may run so, with no colour target, wa
 - **Over the last tenth of one the next is blended in,** and over the last tenth of the last the shadows fade out.
 - **A shorter distance saves the most, and sharpens what is near,** since every cascade shrinks with it.
 - **No edge crawls as the camera moves or turns:** a cascade's map holds a sphere round its part of the view, of one size whatever way the camera looks, and it moves by whole texels, counted from near the camera so that a world far from its origin is no worse.
-- **A cascade draws only what can darken its part of the view:** what stands in that part, or toward the sun from it, its **swept slice**. `caster_distance` cuts how far toward the sun that goes. Of 10,000 props the four draw 5000 to 9800 in all to 500 m, where all that the maps cover would be 12,700 to 13,100, counted for the map over four ways of looking; to 200 m it is 810 to 1930 of 3800 to 4500.
+- **A cascade draws only what can darken its part of the view:** what stands in that part, or toward the sun from it, its **swept slice**. `caster_distance` cuts how far toward the sun that goes. It is widened by as far as an edge's samples and the move along the normal reach, so no shadow is lost where two cascades meet or at the picture's border. Of 10,000 props the four draw 5000 to 9800 in all to 500 m, where all that the maps cover would be 12,700 to 13,100, counted for the map over four ways of looking; to 200 m it is 810 to 1930 of 3800 to 4500. As built, by the props of `bench/lods/`, a prop counted once in each cascade that draws it, though one that fades is drawn twice. With the sun before the camera that is a little over the map's count:
+
+| The sun | 1st | 2nd | 3rd | 4th | In all to 500 m | To 200 m |
+|---|---|---|---|---|---|---|
+| high, from the side | 8 | 70 | 534 | 4702 | 5314 | 872 |
+| low, from the side | 8 | 70 | 534 | 4698 | 5310 | 870 |
+| behind the camera | 8 | 76 | 628 | 5359 | 6071 | 1008 |
+| before the camera | 19 | 163 | 1251 | 8688 | 10,121 | 2062 |
+
 - **Nothing between the sun and the picture is lost:** things are found with no near plane, and the map's is then put at the nearest that casts. Where that is 4 km off, 16 bits tell depths 6 cm apart, and 32 bits far finer.
 - **One sun casts for a camera,** the brightest of those that ask and share a layer with it, or up to 4 where `suns` says so. The others light with no shadow. From sun to moon the shadows so change at once as the one becomes the brighter: a game does that while both are dim, or lets two cast.
 - **A sun turned a little each frame has its edges crawl,** hard ones the more. Turned in small steps some time apart they crawl less.
