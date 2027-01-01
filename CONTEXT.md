@@ -156,6 +156,18 @@ _Avoid_: option, keyword, flag, define
 A shader compiled for one set of what a mesh has, what a material gives and what is turned on.
 _Avoid_: permutation, version, specialization
 
+**Shadow map**:
+A picture of how far from a light the nearest surfaces are, drawn from the light's place, by which a surface farther away is told to be in shadow.
+_Avoid_: depth map, shadow texture, shadow buffer
+
+**Cascade**:
+One of the parts a sun's shadow is split into by distance from the camera, each with a shadow map of its own, so that what is near has the finer shadow.
+_Avoid_: split, slice, level, which is a thing's level of detail
+
+**Soft edge**:
+A shadow's border blurred by the same width everywhere, in place of a hard one.
+_Avoid_: soft shadow, penumbra, both of which widen with the distance from what casts
+
 ## Worlds
 
 **Prefab**:
