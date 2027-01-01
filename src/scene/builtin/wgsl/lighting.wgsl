@@ -130,10 +130,10 @@ fn cog_brdf(surface: CogSurface, view: vec3f, to_light: vec3f) -> vec3f {
 
 // The light surface sends toward the pass's viewer, emission aside: the scene's ambient light times its base colour and
 // its occlusion, and every light in lights whose layers share a bit with layers, a node's own, a point or a spot light
-// skipped before anything is worked out where surface is past its range, since it gives nothing there. In proportion to
-// metallic, the ambient light is what the surface reflects of three fixed colours, chosen by eye: a horizon of 1, which
-// the reflected direction leaves for a sky as it rises and for a ground as it sinks, the more slowly the rougher the
-// surface.
+// skipped before anything is worked out where surface is past its range, and a spot light where it is outside its outer
+// cone, since it gives nothing there. In proportion to metallic, the ambient light is what the surface reflects of three
+// fixed colours, chosen by eye: a horizon of 1, which the reflected direction leaves for a sky as it rises and for a
+// ground as it sinks, the more slowly the rougher the surface.
 fn cog_lighting(surface: CogSurface, layers: u32) -> vec3f {
     let view = cog_view_direction(surface.position);
     let up = reflect(-view, surface.normal).y;
@@ -145,6 +145,8 @@ fn cog_lighting(surface: CogSurface, layers: u32) -> vec3f {
         if (lights[i].layers & layers) == 0u { continue; }
         let to_light = lights[i].position - surface.position;
         if lights[i].kind != 0u && dot(to_light, to_light) >= lights[i].range * lights[i].range { continue; }
+        if lights[i].kind == 2u &&
+           dot(lights[i].direction, -to_light) <= lights[i].outer_cos * length(to_light) { continue; }
         let arriving = cog_light_sample(lights[i], surface.position);
         color += cog_brdf(surface, view, arriving.direction) * arriving.radiance;
     }
