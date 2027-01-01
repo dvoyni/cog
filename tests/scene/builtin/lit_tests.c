@@ -6,7 +6,7 @@
 // light's layers leaving entities outside them unlit by it, the textures, meshes without UV, tangents or normals,
 // emission, occlusion and a normal's tilt by their textures and strengths, a texture not set left unsampled and one set
 // on a material already drawn, textures whose image is missing, the default material, a custom shader including
-// cog:wgsl/lighting and cog:wgsl/material, and the same picture from one that skips no light out of range.
+// cog:wgsl/lighting and cog:wgsl/material, and the same picture from one that skips no light.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
@@ -817,9 +817,9 @@ TEST(a_custom_shader_including_cog_wgsl_lighting_and_material_gives_the_same_pix
     check_child(&child);
 }
 
-// ---- point and spot lights out of range skipped, and not skipped
+// ---- point and spot lights out of range or out of the cone skipped, and not skipped
 
-// cog_lighting under no ambient light, but with every light worked out in full, those out of range too.
+// cog_lighting under no ambient light, but with every light worked out in full, those that give a point nothing too.
 static const char unskipped_wgsl[] =
     SURFACE_WGSL
     "    var color = vec3f(0.0);\n"
@@ -840,6 +840,11 @@ static void compare_skipped_with_unskipped(void) {
     add_light((cog_vec3){160, 0, 40}, cog_quat_identity(),
               &(cog_light){.type = COG_LIGHT_SPOT, .color = {0.6f, 0.8f, 1}, .intensity = 100000, .range = 120,
                            .inner_angle = 1.3f, .outer_angle = 1.5f, .layers = 1});
+    // Between the two, a spot light whose cone ends well within its range, 34 from its centre on the plane, and fades
+    // from 22 on.
+    add_light((cog_vec3){0, 0, 40}, cog_quat_identity(),
+              &(cog_light){.type = COG_LIGHT_SPOT, .color = {0.8f, 1, 0.6f}, .intensity = 100000, .range = 120,
+                           .inner_angle = 0.5f, .outer_angle = 0.7f, .layers = 1});
     const cog_vec3 base = {0.8f, 0.8f, 0.8f};
     cog_gfx_shader unskipped = gfx_api->shader_create(core_api->new_resource_id(), unskipped_wgsl, nullptr, 0);
     cog_material skipping_material = lit(base, (cog_vec3){}, 0, 0.5f),
@@ -857,20 +862,23 @@ static void compare_skipped_with_unskipped(void) {
     for (int32_t side = -1; side <= 1; side += 2) {
         CHECK(pixel_in(skipped, AT(side * 160 + 105, 0))[1] > 60);
         CHECK_EQ_INT(0, pixel_in(skipped, AT(side * 160 + 116, 0))[1]);
+        // The narrow cone shows in its soft border, and not past it.
+        CHECK(pixel_in(skipped, AT(side * 31, 0))[1] > 60);
+        CHECK_EQ_INT(0, pixel_in(skipped, AT(side * 37, 0))[1]);
     }
 }
 
 BODY(compare_skipped_with_unskipped)
 
-TEST_CHILD(skips_out_of_range) {
+TEST_CHILD(skips_lights) {
     test_register_builtins();
     test_get_apis();
     platform_api->on_render(render_scene, nullptr);
     run_offscreen(body_compare_skipped_with_unskipped);
 }
 
-TEST(point_and_spot_lights_skipped_out_of_range_give_the_same_picture_as_every_light_worked_out_in_full) {
+TEST(point_and_spot_lights_skipped_out_of_range_or_cone_give_the_same_picture_as_every_light_worked_out_in_full) {
     struct test_child child;
-    SPAWN(skips_out_of_range, &child);
+    SPAWN(skips_lights, &child);
     check_child(&child);
 }
