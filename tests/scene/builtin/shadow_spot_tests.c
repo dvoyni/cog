@@ -1,6 +1,7 @@
 // Shadows that spot lights cast (architecture.md, Scene, Shadows), in children stepping an offscreen cog_test_run. On
 // headless, by what the inspection hook saw: that each light that a camera sees has a map, drawn once for all cameras,
-// in an array that grows with them and leaves the sun's as it is. By pixels, a picture with shadows against the same
+// in an array that grows with them and leaves the sun's as it is, and that of more than may cast the largest do, and go
+// over into others by fading. By pixels, a picture with shadows against the same
 // with the lamp hidden and with one that casts none: no stripes under a lamp low over the ground, a thing's shadow from
 // its foot on, a lamp that shines out of its shade past its bulb, and one wider than its map.
 
@@ -87,7 +88,8 @@ static void drawing_maps(void) {
     CHECK_PASSES("dc");
     CHECK_EQ_UINT(1, count_layers(1));
 
-    // A second camera, which sees the right one too, draws that alone, once the array has room for both.
+    // A second camera, which sees the right one too, draws that alone, once the array has room for both. It was picked
+    // while the first one saw it.
     add_mesh("cog:meshes/cube", (cog_vec3){200, -4, -50}, (cog_vec3){8, 8, 8});
     put(scene_world, scene_camera, scene_api->camera_component(),
         &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC, .far_plane = 100, .viewport = {0, 0, .5f, 1}});
@@ -160,6 +162,201 @@ TEST(each_spot_light_that_is_seen_has_a_map_drawn_once_for_all_cameras_in_an_arr
     CHECK(!strstr(output + 1, "ERROR: ") && !strstr(output, "shadow_spot_tests.c") && !strstr(output, "scene_run.h"));
 }
 
+// ---- which cast, where more ask than may
+
+// How strong light's shadow is in the last frame's last picture, scene_camera's, 0 where it has none.
+static float get_strength(cog_entity light) {
+    uint32_t pass_count, light_count;
+    const scene_inspected_pass *passes = scene_inspection(&pass_count);
+    const gpu_shadows *values = passes[pass_count - 1].bindings[4].data.ptr;
+    const cog_entity *visible = scene_api->get_visible_lights(scene, scene_camera, &light_count);
+    for (uint32_t i = 0; i < light_count; i++)
+        if (same_entity(visible[i], light)) return (float)(values->lights[i] >> 16) / 65535;
+    return 0;
+}
+
+static void check_strengths(const cog_entity lamps[3], float a, float b, float c) {
+    const float expected[] = {a, b, c};
+    for (int i = 0; i < 3; i++) CHECK_EQ_FLOAT(expected[i], get_strength(lamps[i]), .01f);
+}
+
+static bool step_frames(int count) {
+    while (count-- > 0)
+        if (!platform_api->test_step()) return false;
+    return true;
+}
+
+// Three lamps like each other at -20, 0 and 20 m, each over a box, of which two may cast. A shadow fades over a quarter
+// of a second, 15 frames.
+static void picking(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    scene_inspect(true);
+    cog_shadow_settings settings = scene_api->get_shadow_settings();
+    settings.most_spots = 2;
+    scene_api->set_shadow_settings(&settings);
+    put(scene_world, scene_camera, scene_api->camera_component(),
+        &(cog_camera){.fov_y = 1, .far_plane = 300, .order = 1});
+    cog_entity lamps[3];
+    for (int i = 0; i < 3; i++) {
+        const float x = (float)(i - 1) * 20;
+        lamps[i] = add_light((cog_vec3){x, 5, -50}, look_down(),
+                             (cog_light){.type = COG_LIGHT_SPOT, .range = 10, .outer_angle = .7f, .cast_shadows = true});
+        add_mesh("cog:meshes/cube", (cog_vec3){x, -4, -50}, (cog_vec3){8, 8, 8});
+    }
+    transform_of(scene_world, scene_camera)->position.x = 8;
+    CHECK(step_until_shader_ready(gfx_api->shader_get("cog:shaders/lit")) && step_frames(20));
+    check_strengths(lamps, 0, 1, 1);
+
+    // The first and the last by turns a little nearer.
+    for (int i = 0; i < 6; i++) {
+        transform_of(scene_world, scene_camera)->position.x = i % 2 ? 2 : -2;
+        CHECK(platform_api->test_step());
+        check_strengths(lamps, 0, 1, 1);
+    }
+
+    // And then far nearer: the last's shadow fades out, and the first's in after it. Neither goes back where they are
+    // alike again meanwhile.
+    transform_of(scene_world, scene_camera)->position = (cog_vec3){-20, 0, -30};
+    CHECK(step_frames(6));
+    check_strengths(lamps, 0, 1, 1 - 6 / 15.f);
+    transform_of(scene_world, scene_camera)->position = (cog_vec3){-1, 0, 0};
+    CHECK(step_frames(8));
+    check_strengths(lamps, 0, 1, 1 - 14 / 15.f);
+    CHECK(step_frames(5));
+    const float risen = get_strength(lamps[0]);
+    CHECK(risen > 2 / 15.f && risen < 5 / 15.f);
+    CHECK(step_frames(15));
+    check_strengths(lamps, 1, 1, 0);
+
+    // One that is out of view for a while is whole as it comes back.
+    *write_light(lamps[2]) = (cog_light){.type = COG_LIGHT_SPOT};
+    transform_of(scene_world, scene_camera)->rotation = cog_quat_from_euler(0, 3, 0);
+    CHECK(step_frames(3));
+    check_strengths(lamps, 0, 0, 0);
+    transform_of(scene_world, scene_camera)->rotation = cog_quat_identity();
+    CHECK(platform_api->test_step());
+    check_strengths(lamps, 1, 1, 0);
+
+    // By another camera, the first of each frame, which sees it alone, the last is the largest of all, and so for this one
+    // too, by which one of the others is the next. Fading takes no time.
+    write_light(lamps[2])->cast_shadows = true;
+    write_light(lamps[2])->range = 10;
+    write_light(lamps[2])->outer_angle = .7f;
+    settings.spot_fade_time = 0;
+    scene_api->set_shadow_settings(&settings);
+    const cog_transform near = {{20, 2, -35}, cog_quat_identity(), {1, 1, 1}};
+    const cog_entity other = make_entity(
+        (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
+        (const void *const[]){&near, &(cog_camera){.fov_y = .3f, .far_plane = 300}}, 2);
+    CHECK(step_frames(2));
+    CHECK_EQ_FLOAT(1, get_strength(lamps[2]), 0);
+    transform_of(scene_world, scene_camera)->position = (cog_vec3){-20, 0, -30};
+    CHECK(step_frames(2));
+    check_strengths(lamps, 1, 0, 1);
+    transform_of(scene_world, scene_camera)->position = (cog_vec3){0, 0, -30};
+    CHECK(step_frames(2));
+    check_strengths(lamps, 0, 1, 1);
+
+    // Where that one shows no spot light's shadow it counts for none.
+    cog_camera_shadows own = settings.camera;
+    own.spot_lights = false;
+    put(scene_world, other, scene_api->camera_shadows_component(), &own);
+    transform_of(scene_world, scene_camera)->position = (cog_vec3){-20, 0, -30};
+    CHECK(step_frames(2));
+    check_strengths(lamps, 1, 1, 0);
+    CHECK_PASSES("cddc");
+    uint32_t count;
+    const scene_inspected_pass *picture = scene_inspection(&count);
+    CHECK_EQ_UINT(picture->bindings[5].texture.id, picture->bindings[6].texture.id); // the empty map
+
+    // What is twice as large takes no place where it has to be ten times.
+    settings.spot_takeover = 10;
+    scene_api->set_shadow_settings(&settings);
+    transform_of(scene_world, scene_camera)->position = (cog_vec3){20, 0, -30};
+    CHECK(step_frames(2));
+    check_strengths(lamps, 1, 1, 0);
+    settings.spot_takeover = 1.25f;
+    scene_api->set_shadow_settings(&settings);
+    CHECK(platform_api->test_step());
+    check_strengths(lamps, 0, 1, 1);
+
+    // With fewer that may cast, what is too many fades out.
+    settings.most_spots = 1;
+    settings.spot_fade_time = .25f;
+    scene_api->set_shadow_settings(&settings);
+    CHECK(step_frames(5));
+    check_strengths(lamps, 0, 1 - 5 / 15.f, 1);
+    settings.most_spots = 0;
+    settings.spot_fade_time = 0;
+    scene_api->set_shadow_settings(&settings);
+    CHECK(platform_api->test_step());
+    check_strengths(lamps, 0, 0, 0);
+
+    // In another scene of the same world they cast as before.
+    settings.most_spots = 2;
+    scene_api->set_shadow_settings(&settings);
+    CHECK(platform_api->test_step());
+    check_strengths(lamps, 0, 1, 1);
+    scene_api->destroy(scene);
+    scene = scene_api->create(scene_world);
+    CHECK(step_frames(3));
+    check_strengths(lamps, 0, 1, 1);
+}
+
+BODY(picking)
+
+TEST_CHILD(picks_lamps) {
+    test_register_headless();
+    cog_shadows_register();
+    test_get_apis();
+    platform_api->on_render(draw_scene, nullptr);
+    run_offscreen(body_picking);
+}
+
+TEST(of_more_lamps_than_may_cast_the_largest_do_and_each_until_another_is_far_larger_and_its_shadow_has_faded) {
+    struct test_child child;
+    SPAWN(picks_lamps, &child);
+    check_child(&child);
+}
+
+// Two hundred suns that ask, and as many that may cast, by no cascades, beside a lamp.
+static void leaving_suns_out(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    scene_inspect(true);
+    cog_shadow_settings settings = scene_api->get_shadow_settings();
+    settings.camera.cascades = 0;
+    settings.camera.suns = 200;
+    settings.spot_fade_time = 0;
+    scene_api->set_shadow_settings(&settings);
+    CHECK_EQ_UINT(200, scene_api->get_shadow_settings().camera.suns);
+    put(scene_world, scene_camera, scene_api->camera_component(), &(cog_camera){.fov_y = 1, .far_plane = 300});
+    add_mesh("cog:meshes/cube", (cog_vec3){0, -4, -50}, (cog_vec3){8, 8, 8});
+    for (int i = 0; i < 200; i++)
+        add_light((cog_vec3){}, look_down(), (cog_light){.type = COG_LIGHT_DIRECTIONAL, .cast_shadows = true});
+    const cog_entity lamp_entity =
+        add_light((cog_vec3){0, 5, -50}, look_down(), (cog_light){.type = COG_LIGHT_SPOT, .cast_shadows = true});
+    CHECK(step_until_shader_ready(gfx_api->shader_get("cog:shaders/lit")) && step_frames(2));
+    CHECK_PASSES("dc");
+    CHECK_EQ_UINT(1, count_layers(1));
+    CHECK_EQ_FLOAT(1, get_strength(lamp_entity), 0);
+}
+
+BODY(leaving_suns_out)
+
+TEST_CHILD(leaves_suns_out) {
+    test_register_headless();
+    cog_shadows_register();
+    test_get_apis();
+    platform_api->on_render(draw_scene, nullptr);
+    run_offscreen(body_leaving_suns_out);
+}
+
+TEST(with_no_cascades_no_sun_casts_however_many_ask_and_may_and_a_lamp_beside_them_does) {
+    struct test_child child;
+    SPAWN(leaves_suns_out, &child);
+    check_child(&child);
+}
+
 // ---- by pixels
 
 typedef uint8_t picture[target_width * target_height * 4];
@@ -206,6 +403,9 @@ static void casting(void) {
     // From 20 m above, 40 m by 12.
     put(scene_world, scene_camera, scene_api->camera_component(), &(cog_camera){.fov_y = .6f, .far_plane = 40});
     *transform_of(scene_world, scene_camera) = (cog_transform){{0, 20, 0}, look_down(), {1, 1, 1}};
+    cog_shadow_settings settings = scene_api->get_shadow_settings();
+    settings.spot_fade_time = 0;
+    scene_api->set_shadow_settings(&settings);
     lamp = add_light((cog_vec3){}, look_down(), (cog_light){});
     add_mesh("cog:meshes/cube", (cog_vec3){0, -1, 0}, (cog_vec3){60, 2, 60});
 
@@ -247,7 +447,6 @@ static void casting(void) {
 
     // One of 69 degrees to each side with a map of 45, and so of 2 m round its axis, and a box as high and as near as
     // the first, whose shadow goes on to 2.9 m.
-    cog_shadow_settings settings = scene_api->get_shadow_settings();
     settings.spot_widest_angle = .785398163f;
     scene_api->set_shadow_settings(&settings);
     add_mesh("cog:meshes/cube", (cog_vec3){11.05f, .5f, 0}, whole);

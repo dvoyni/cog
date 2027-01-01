@@ -121,6 +121,7 @@ static const cog_field camera_shadows_fields[] = {
     COG_FIELD_FLOAT(cog_camera_shadows, distance_fade),
     COG_FIELD_FLOAT(cog_camera_shadows, caster_distance),
     COG_FIELD_UINT32(cog_camera_shadows, suns),
+    COG_FIELD_BOOL(cog_camera_shadows, spot_lights),
 };
 
 // ---- what scene derives

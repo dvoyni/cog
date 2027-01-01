@@ -108,6 +108,14 @@ typedef struct scene_spot_view {
 // radians, and border texels more on every side, from near of its range to its end.
 scene_spot_view scene_fit_spot_view(const scene_light *light, float near, float widest, uint32_t size, float border);
 
+// The least sphere that holds all that light, a spot one, lights.
+typedef struct scene_cone_sphere {
+    cog_vec3 middle;
+    float radius;
+} scene_cone_sphere;
+
+scene_cone_sphere scene_fit_cone_sphere(const scene_light *light);
+
 // The textures of maps (shadow_maps.c), the main thread's.
 
 // The suns' maps, at least layers of them, of size texels a side and depth_bits, 16 or 32, each, made by the first
@@ -124,15 +132,19 @@ void scene_release_spot_maps(void);
 
 // The spot lights' maps (shadow_spots.c), the main thread's.
 
-// Draws the maps of the spot lights that camera, whose picture, of size, pass draws, sees and sees anything in, but
-// for those the frame has drawn for another camera, and puts into values, its lights empty as yet but for suns',
-// which light has which, and the edge they are read by: their texture, 0 where none casts a shadow. In the render,
-// outside any pass.
+// Draws the maps of the spot lights that camera, whose picture, of size, pass draws, sees and sees anything in, of
+// those picked as the frame first called this, but for those it has drawn for another camera, and puts into values, its
+// lights empty as yet but for suns', which light has which and how strong its shadow is, and the edge they are read by:
+// their texture, 0 where none casts a shadow. In the render, outside any pass.
 cog_gfx_texture scene_draw_spot_maps(cog_scene scene, cog_entity camera, cog_size size,
                                      const cog_scene_pass *pass, const cog_shadow_settings *settings,
                                      gpu_shadows *values);
 
-// Lets go of their texture where it was last drawn into for scene, which is destroyed.
+// Forgets the cameras and the lights of scene, which is destroyed, and lets go of the lights' texture where it was last
+// drawn into for it.
 void scene_forget_spot_maps(cog_scene scene);
+
+// Frees what the picking keeps, at scene's shutdown.
+void scene_free_spot_picks(void);
 
 #endif // COG_SCENE_SHADOWS_H
