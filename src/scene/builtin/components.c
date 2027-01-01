@@ -148,7 +148,7 @@ static const struct {
     cog_component *id;
     const char *name;
     uint32_t size;
-    cog_component_desc desc; // with no field, the component is not described
+    cog_component_desc desc; // with no field, the component is not described, but for a tag, of size 0
 } components[] = {
     {&scene_components.transform, "cog_transform", sizeof(cog_transform),
      {ROWS(transform_fields), .default_value = &transform_default}},
@@ -179,6 +179,7 @@ static const struct {
     {&scene_components.mesh_lods, "cog_mesh_lods", sizeof(cog_mesh_lods), {ROWS(handle_fields)}},
     {&scene_components.material_lods, "cog_material_lods", sizeof(cog_material_lods), {ROWS(handle_fields)}},
     {&scene_components.smallest_size, "cog_smallest_size", sizeof(cog_smallest_size), {ROWS(smallest_size_fields)}},
+    {&scene_components.no_shadow, "cog_no_shadow", 0, {}},
     {&scene_components.entity, "cog_scene_entity", sizeof(scene_gpu_entity), {}},
     {&scene_components.atlas, "cog_scene_atlas", sizeof(scene_atlas), {}},
 };
@@ -188,7 +189,7 @@ void scene_register_components(void) {
     for (size_t i = 0; i < sizeof components / sizeof *components; i++) {
         const cog_component_desc *desc = &components[i].desc;
         cog_component id = *components[i].id = ecs_api->component_register(components[i].name, components[i].size);
-        if (!id || ((desc->fields || desc->inspected) && !ecs_api->component_describe(id, desc)))
+        if (!id || ((!components[i].size || desc->fields || desc->inspected) && !ecs_api->component_describe(id, desc)))
             core_api->log(COG_LOG_FATAL, "cog_scene_builtin_register: %s is not registered: a game registers its own "
                                          "components after its plugins", components[i].name);
     }
@@ -281,4 +282,8 @@ cog_component scene_material_lods_component(void) {
 
 cog_component scene_smallest_size_component(void) {
     return scene_components.smallest_size;
+}
+
+cog_component scene_no_shadow_component(void) {
+    return scene_components.no_shadow;
 }

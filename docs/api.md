@@ -4586,6 +4586,13 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
     // next level's size at the latest. 0 = levels switch at once, as they do where a shader does not call
     // cog:wgsl/fade's cog_fade. One below 0, 1 or more, or not finite, is refused, setting the last error.
     COG_THREADSAFE void (*set_detail_fade)(float part);
+
+    // Shadows. They need cog_shadows_register, which cog_plugin_register_builtins_3d calls.
+    // A cog_light with cast_shadows, a directional or a spot light, casts the shadow of what it lights: each entity with a
+    // mesh, and each terrain, that shares a layer with it, whatever layers the camera shows, by both faces, unless its
+    // material is blended or writes no depth. The first such light a scene has, hidden or not, has every shader that
+    // receives compiled once more: a lamp to be lit later is placed as the level loads, its entity hidden.
+    cog_component (*no_shadow_component)(void);   // no data: its entity casts nothing. Not those below it. It still receives
 } cog_scene_api;
 ```
 
