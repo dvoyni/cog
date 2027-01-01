@@ -284,6 +284,7 @@ void create_props(void) {
 }
 
 void create_separate_levels(void) {
+    create_props(); // which fills in the rest of each
     for (uint32_t i = 0; i < PROP_MODEL_COUNT; i++) {
         shape made = create_prop_shape(i);
         const cog_bytes vertices = pack_vertices(&made, false);

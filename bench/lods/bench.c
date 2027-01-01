@@ -175,6 +175,10 @@ static bool time_table(const char *title, row *rows, uint32_t count) {
 static const level_settings phone_settings = {.fade = 0, .detail = .5f, .smallest_size = 1,
                                         .shadow_choice = COG_SCENE_LEVEL_SIMPLEST};
 static const level_settings no_fade = {.fade = 0, .detail = 1, .smallest_size = 1};
+// The other two of a phone's, each alone.
+static const level_settings half_detail = {.fade = .2f, .detail = .5f, .smallest_size = 1},
+                            simplest_shadows = {.fade = .2f, .detail = 1, .smallest_size = 1,
+                                                .shadow_choice = COG_SCENE_LEVEL_SIMPLEST};
 
 #if defined(__wasm__)
 static const char at_most_of_props[] = "GPU at most 6, processor 2", at_most_of_crowd[] = "GPU at most 5";
@@ -187,7 +191,9 @@ static const char at_most_of_props[] = "GPU at most 14, processor 4", at_most_of
 static bool time_scene(const char *title, const stage *levels, const stage *whole, const char *at_most) {
     row rows[] = {{.name = "levels, by every default", .shown = levels, .set = default_settings, .at_most = at_most},
                   {.name = "  no fade", .shown = levels, .set = no_fade},
-                  {.name = "  by a phone's settings", .shown = levels, .set = phone_settings},
+                  {.name = "  a detail of 0.5", .shown = levels, .set = half_detail},
+                  {.name = "  shadows by the simplest level", .shown = levels, .set = simplest_shadows},
+                  {.name = "  by a phone's settings, all three", .shown = levels, .set = phone_settings},
                   {.name = "no levels", .shown = whole, .set = default_settings},
                   {.name = "  no fade", .shown = whole, .set = no_fade}};
     return time_table(title, rows, sizeof rows / sizeof *rows);
