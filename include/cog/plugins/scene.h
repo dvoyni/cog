@@ -151,11 +151,12 @@ typedef struct cog_material_desc {
 //                                                                 // subscriber of COG_SCENE_DRAW_HOOK gives with the
 //                                                                 // entity's drawing; declared outside every #if
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
-//   without vs_<name> is skipped in that pass. A mesh without locations 5 and 6, the joints and the weights, gives a
-//   shader that reads them, as a vec4u and a vec4f, zeros, so cog_skin leaves it as it is; one lacking any other
-//   location vs_<name> reads is not drawn, which is logged. Index instances with @builtin(instance_index), and find an
-//   instance's data in the mirror through the helpers, which follow its indices. @builtin(front_facing) is true on a
-//   mesh's front faces, mirrored by its world transform or not; a sprite's or a text's read false where it is flipped.
+//   without vs_<name> is skipped in that pass, but in "depth" (cog_scene_pass). A mesh without locations 5 and 6, the
+//   joints and the weights, gives a shader that reads them, as a vec4u and a vec4f, zeros, so cog_skin leaves it as it
+//   is; one lacking any other location vs_<name> reads is not drawn, which is logged. Index instances with
+//   @builtin(instance_index), and find an instance's data in the mirror through the helpers, which follow its indices.
+//   @builtin(front_facing) is true on a mesh's front faces, mirrored by its world transform or not; a sprite's or a
+//   text's read false where it is flipped.
 //   #include cog:wgsl/scene declares group 0 except instances, the helpers cog_slot(instance), the instance's
 //   slot, read as instances[cog_slot(instance)], cog_world(instance), cog_layers(instance),
 //   cog_animations(instance) and cog_tint_get(instance), its cog_tint in linear RGB with its alpha, a vec4f, white
@@ -440,7 +441,13 @@ typedef enum cog_scene_level_choice {
 
 // A pass of a render pipeline, which scene_api->draw draws and scene_api->draw_debug draws the debug shapes of.
 typedef struct cog_scene_pass {
-    const char     *name;              // entry points vs_<name> and fs_<name>
+    const char     *name;              // entry points vs_<name> and fs_<name>; a material whose shader lacks the first
+                                       // is skipped. "depth" is for what is solid: blended materials, those with
+                                       // no_depth_write, sprites and texts are left out of it, and no shader is
+                                       // skipped: one without vs_depth draws by its vs_color, and one without fs_depth,
+                                       // where its material has an alpha_cutoff or the thing fades, by its vs_color and
+                                       // fs_color, for what they discard. It takes no colour attachment, and as any
+                                       // pass it gives the group 2 that the shaders it draws by declare
     cog_entity      camera;            // view, projection, viewport and layers from this camera entity
     cog_mat4        view, projection;  // used when camera is {0}, e.g. a light's shadow view
     uint32_t        layers;            // used when camera is {0}; 0 = default 1
@@ -452,8 +459,12 @@ typedef struct cog_scene_pass {
                                // view gives that of the camera it serves, by scene_api->camera_get_detail
     cog_scene_level_choice level_choice;   // what is too small for the camera is left out by all three, and by the last
                                            // two goes at once
-    bool            is_shadowed;       // materials draw by the variants that read shadows, IS_SHADOWED, from bindings 4
-                                       // to 7. Scene sets it as it fills them; a game does not
+    bool  is_shadowed;        // materials draw by the variants that read shadows, IS_SHADOWED, from bindings 4 to 7.
+                              // Scene sets it as it fills them; a game does not
+    bool  shows_both_faces;   // both faces of everything are drawn, whatever a material's cull says
+    float depth_bias;         // cog_gfx_pipeline_desc's two, for everything drawn: 0 = none. Finite, and not
+                              // to be changed at every frame, since each material keeps a pipeline for each
+    float depth_bias_slope;
 } cog_scene_pass;
 
 // Picking: nearest first; tests the ray against cog_bounds as the last scene_api->update left them, on the entities it

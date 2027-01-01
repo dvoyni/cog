@@ -67,4 +67,4 @@ What levels save hangs on how many triangles models have and how well those simp
 - **A pack's prop** is posts, cones and balls of a few sides stood about a body, mostly with flat faces. **A dense one** is 8 to 32 bumpy balls grown together.
 - **They simplify as real ones do.** Of a field of packs' props alone the levels cog makes draw 33 % of the triangles, and of dense ones 10 %, where real ones gave 36 and 10 %.
 - **The four characters** have 836, 5288, 8900 and 14,318 triangles and 50 joints, four to a vertex, as the research's had.
-- **They are lit** by `cog:shaders/lit`, one texture each. cog has no shadows yet, so nothing reads the three views of depth, which the benchmark's own copy of that shader draws.
+- **They are lit** by `cog:shaders/lit`, one texture each. cog has no shadows yet, so nothing reads the three views of depth, which that shader's pass `depth` draws.

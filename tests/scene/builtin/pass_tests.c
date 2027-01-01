@@ -13,6 +13,7 @@
 #include "run.h"
 #include "test.h"
 
+#include <math.h>
 #include <string.h>
 
 TEST(drawing_a_pass_outside_the_render_callback_does_nothing_and_sets_the_last_error) {
@@ -241,9 +242,10 @@ static struct {
     cog_gfx_pipeline got[6];
 } asked;
 
-static cog_gfx_pipeline get_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
+static cog_gfx_pipeline ask_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
                                      const cog_gfx_targets *targets) {
-    return scene_material_pipeline(material, pass, mesh, false, false, false, (scene_flag_names){}, targets, "test")
+    return scene_material_pipeline(material, &(cog_scene_pass){.name = pass}, mesh, false, false, (scene_flag_names){},
+                                   targets, "test")
         .pipeline;
 }
 
@@ -259,12 +261,12 @@ static void render_asking(void *, cog_gfx_texture target) {
     cog_gfx_format screen = gfx_api->get_screen_format();
     const cog_gfx_targets forward = {{screen}, COG_GFX_FORMAT_DEPTH32F, 1}, no_depth = {{screen}, 0, 1},
                           half = {{COG_GFX_FORMAT_RGBA16F}, COG_GFX_FORMAT_DEPTH32F, 1};
-    asked.got[0] = get_pipeline(asked.first, "color", quad, &forward);
-    asked.got[1] = get_pipeline(asked.first, "color", quad, &no_depth);
-    asked.got[2] = get_pipeline(asked.first, "color", quad, &half);
-    asked.got[3] = get_pipeline(asked.first, "other", quad, &forward);
-    asked.got[4] = get_pipeline(asked.first, "color", mesh, &forward);
-    asked.got[5] = get_pipeline(asked.second, "color", quad, &forward);
+    asked.got[0] = ask_pipeline(asked.first, "color", quad, &forward);
+    asked.got[1] = ask_pipeline(asked.first, "color", quad, &no_depth);
+    asked.got[2] = ask_pipeline(asked.first, "color", quad, &half);
+    asked.got[3] = ask_pipeline(asked.first, "other", quad, &forward);
+    asked.got[4] = ask_pipeline(asked.first, "color", mesh, &forward);
+    asked.got[5] = ask_pipeline(asked.second, "color", quad, &forward);
 }
 
 // A shader's source, given by "late/*.shader" once a held read lands.
@@ -667,7 +669,7 @@ TEST(a_passs_group_2_reaches_a_sprite_shader_beside_the_atlas_scene_binds_in_gro
 // The last error after each refused draw, kept by the first render.
 static struct {
     bool done;
-    char errors[6][256];
+    char errors[8][256];
     uint32_t passes;
     cog_entity plain, stale; // no camera, and destroyed
 } refused;
@@ -683,10 +685,12 @@ static void render_refused(void *, cog_gfx_texture target) {
         {.name = "color", .camera = camera, .binding_count = 9},
         {.name = "color", .camera = refused.plain},
         {.name = "color", .camera = refused.stale},
+        {.name = "depth", .camera = camera},
+        {.name = "color", .camera = camera, .depth_bias_slope = INFINITY},
     };
     scene_api->draw(scene, nullptr);
     snprintf(refused.errors[0], sizeof refused.errors[0], "%s", core_api->get_last_error());
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 7; i++) {
         cog_gfx_pass targets = {.color[0] = blue_target(target)};
         cog_scene_pass pass = bad[i];
         pass.targets = targets;
@@ -711,6 +715,8 @@ static void refusing(void) {
     CHECK_EQ_STR("scene_api->draw: pass->binding_count is 9, more than its 8 bindings", refused.errors[3]);
     CHECK_EQ_STR("scene_api->draw: pass->camera has no camera", refused.errors[4]);
     CHECK_EQ_STR("scene_api->draw: pass->camera has no camera", refused.errors[5]);
+    CHECK_EQ_STR("scene_api->draw: pass->targets.color is set, in a pass named \"depth\"", refused.errors[6]);
+    CHECK_EQ_STR("scene_api->draw: pass->depth_bias or pass->depth_bias_slope is not finite", refused.errors[7]);
     // None of them drew a pass.
     CHECK_EQ_UINT(0, refused.passes);
 }
@@ -724,11 +730,13 @@ TEST_CHILD(refuses) {
     run_offscreen(body_refusing);
 }
 
-TEST(a_null_pass_or_name_9_bindings_or_a_camera_entity_without_a_camera_stale_or_not_sets_the_last_error) {
+TEST(a_null_pass_or_name_9_bindings_no_camera_an_endless_bias_or_a_depth_pass_with_a_colour_sets_the_last_error) {
     struct test_child child;
     SPAWN(refuses, &child);
     CHECK_CHILD_LOGGED(&child, "scene_api->draw: pass is NULL", "scene_api->draw: pass->name is NULL",
                        "scene_api->draw: pass->name is empty",
                        "scene_api->draw: pass->binding_count is 9, more than its 8 bindings",
-                       "scene_api->draw: pass->camera has no camera");
+                       "scene_api->draw: pass->camera has no camera",
+                       "scene_api->draw: pass->targets.color is set, in a pass named \"depth\"",
+                       "scene_api->draw: pass->depth_bias or pass->depth_bias_slope is not finite");
 }
