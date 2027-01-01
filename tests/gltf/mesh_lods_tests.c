@@ -1,8 +1,8 @@
 // The simpler levels that cog makes of a mesh (gltf/mesh_levels.h; architecture.md, Models, Levels in a file, and those
-// cog makes): which a round, textured mesh gets, how far off they are, its buffers and their order; its seams; what
-// gets none, and quickly; and what is weighed beside the shape. Then, in a child on headless, the list that
-// cog_mesh_lods_make gives of them, by what a view draws at each size, one of the mesh alone, one refused, and its
-// meshes gone with it.
+// cog makes): which a round, textured mesh gets, how far off they are, its buffers and their order; its seams, a shut
+// mouth's among them; what gets none, and quickly; and what is weighed beside the shape. Then, in a child on headless,
+// the list that cog_mesh_lods_make gives of them, by what a view draws at each size, one of the mesh alone, one
+// refused, and its meshes gone with it.
 
 #include "gltf/mesh_levels.h"
 #include "cog.h"
@@ -65,7 +65,8 @@ static void make_ball(void) {
 
 static bool make_levels(gltf_mesh_levels *levels) {
     return gltf_mesh_levels_make(full_layout, (cog_bytes){vertices, vertex_count * sizeof *vertices},
-                                 (cog_bytes){indices, index_count * sizeof *indices}, false, levels);
+                                 (cog_bytes){indices, index_count * sizeof *indices}, nullptr, 0, false,
+                                 levels);
 }
 
 // How many triangles each level has, the mesh's own first, 0 past the last.
@@ -173,6 +174,53 @@ TEST(no_triangle_crosses_a_seam_between_uvs_where_several_meet) {
     gltf_mesh_levels_free(&levels);
 }
 
+TEST(a_shut_mouth_that_a_target_opens_has_no_triangle_across_it_at_any_level) {
+    // A flat mesh of two halves that meet in the middle row, where each has vertices of its own, the same in every byte
+    // as the other's. A target opens the middle of it.
+    enum { SIDE = 12, HALF = SIDE / 2 };
+    make_grid(SIDE - 1, SIDE - 1);
+    static cog_vec3 moved[SIDE * SIDE];
+    memset(moved, 0, sizeof moved);
+    for (uint32_t i = 0; i < vertex_count; i++) {
+        const uint32_t column = i % SIDE, row = i / SIDE;
+        vertices[i].position.y = (float)(row - row / HALF);
+        vertices[i].uv[0] = vertices[i].uv[1] = 0;
+        if (row == HALF && column > 2 && column < SIDE - 3) moved[i].y = 1;
+    }
+    uint32_t kept_count = 0; // without the squares between the halves
+    for (uint32_t i = 0; i < index_count; i += 6) {
+        if (indices[i] / SIDE == HALF - 1) continue;
+        memmove(indices + kept_count, indices + i, 6 * sizeof *indices);
+        kept_count += 6;
+    }
+    index_count = kept_count;
+
+    const cog_morph_target opened = {.positions = COG_BYTES(moved)};
+    gltf_mesh_levels levels;
+    CHECK(gltf_mesh_levels_make(full_layout, (cog_bytes){vertices, vertex_count * sizeof *vertices},
+                                (cog_bytes){indices, index_count * sizeof *indices}, &opened, 1, false, &levels));
+    for (uint32_t level = 1; level < levels.count; level++) {
+        const scene_shared_mesh *part = &levels.parts[level];
+        const uint32_t *triangles = (const uint32_t *)levels.indices.ptr + part->first_index;
+        uint32_t lip_count = 0;
+        for (uint32_t i = 0; i < part->index_count; i += 3) {
+            bool is_upper = false, is_lower = false;
+            for (uint32_t c = 0; c < 3; c++) {
+                const uint32_t source = levels.sources[triangles[i + c] - vertex_count];
+                lip_count += moved[source].y > 0;
+                // Beside the mouth one vertex may be both halves'.
+                const uint32_t row = source / SIDE;
+                if ((row == HALF || row == HALF - 1) && moved[HALF * SIDE + source % SIDE].y == 0) continue;
+                is_upper |= row >= HALF;
+                is_lower |= row < HALF;
+            }
+            CHECK(!is_upper || !is_lower);
+        }
+        CHECK(level > 1 || lip_count > 0);
+    }
+    gltf_mesh_levels_free(&levels);
+}
+
 TEST(from_100_triangles_a_flat_mesh_gets_one_level_and_no_second_that_saves_nothing) {
     make_grid(10, 5);
     triangle_counts counts = count_triangles();
@@ -243,7 +291,7 @@ TEST(a_mesh_with_no_indices_is_joined_first_and_one_with_a_position_that_is_no_n
     static vertex corners[600];
     for (uint32_t i = 0; i < index_count; i++) corners[i] = vertices[indices[i]];
     gltf_mesh_levels levels;
-    CHECK(gltf_mesh_levels_make(full_layout, COG_BYTES(corners), (cog_bytes){}, false, &levels));
+    CHECK(gltf_mesh_levels_make(full_layout, COG_BYTES(corners), (cog_bytes){}, nullptr, 0, false, &levels));
     CHECK_EQ_UINT(600, levels.parts[0].index_count);
     const uint32_t *all = levels.indices.ptr;
     for (uint32_t i = 0; i < 600; i++) CHECK_EQ_UINT(i, all[i]);
@@ -254,10 +302,10 @@ TEST(a_mesh_with_no_indices_is_joined_first_and_one_with_a_position_that_is_no_n
     gltf_mesh_levels_free(&levels);
 
     corners[7].normal.x = NAN; // as an exporter writes for a triangle of no area
-    CHECK(gltf_mesh_levels_make(full_layout, COG_BYTES(corners), (cog_bytes){}, false, &levels));
+    CHECK(gltf_mesh_levels_make(full_layout, COG_BYTES(corners), (cog_bytes){}, nullptr, 0, false, &levels));
     gltf_mesh_levels_free(&levels);
     corners[7].position.x = NAN;
-    CHECK(!gltf_mesh_levels_make(full_layout, COG_BYTES(corners), (cog_bytes){}, false, &levels));
+    CHECK(!gltf_mesh_levels_make(full_layout, COG_BYTES(corners), (cog_bytes){}, nullptr, 0, false, &levels));
 }
 
 // ---- the list, through scene's api

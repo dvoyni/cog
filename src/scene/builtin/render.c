@@ -1300,15 +1300,18 @@ static void write_instance_numbers(scene_render *r, const layout *l, uint32_t *n
     for (uint32_t d = 0; d < l->batch_count; d++) {
         const batch *b = &l->batches[d];
         const uint32_t end = b->first + b->count;
-        if (!r->looks[b->look].numbered) {
+        const look *of = &r->looks[b->look];
+        if (!of->numbered) {
             for (uint32_t i = b->first; i < end; i++) {
                 const scene_moved_entity *given = &r->moved.given[l->order[i] & scene_slot_mask];
                 // The second of two rows is the one that comes.
                 const uint32_t share = l->order[i] >> scene_share_shift;
                 const uint32_t first_vertex = given->first_vertices[share && share < scene_share_going];
-                numbers[i] = first_vertex
-                                 ? scene_moved_add_pair(&r->moved, (scene_moved_pair){given->first_joint, first_vertex})
-                                 : given->first_joint;
+                numbers[i] =
+                    first_vertex
+                        ? scene_moved_add_places(&r->moved, (scene_moved_places){given->first_joint, first_vertex,
+                                                                                 of->drawn->first_vertex})
+                        : given->first_joint;
             }
             continue;
         }

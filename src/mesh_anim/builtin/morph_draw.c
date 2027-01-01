@@ -374,15 +374,16 @@ static void upload_jobs(moved_scene *moved) {
 // Moves the vertices of dispatch's entities, into vertices.
 static void dispatch_mesh(const morph_dispatch *dispatch, cog_gfx_buffer jobs, cog_gfx_buffer vertices) {
     const mesh_anim_morph_mesh *morphs = dispatch->morphs;
+    const mesh_anim_packed_targets *packed = morphs->packed;
     for (uint32_t first = 0; first < dispatch->entity_count; first += most_groups) {
         const struct {
-            uint32_t vertex_count;
+            uint32_t first_vertex, vertex_count;
             float range;
             uint32_t first_block, first_record, first_entity;
-        } mesh = {morphs->vertex_count, morphs->range, morphs->vertex_count * 4, morphs->first_record,
-                  dispatch->first_entity + first * numbers_an_entity};
+        } mesh = {morphs->first_vertex, morphs->vertex_count, packed->range, packed->vertex_count * 4,
+                  packed->first_record, dispatch->first_entity + first * numbers_an_entity};
         const uint32_t left = dispatch->entity_count - first;
-        COG_GFX_SET_GROUP(0, {.data = COG_BYTES(mesh)}, {.buffer = morphs->buffer}, {.buffer = jobs},
+        COG_GFX_SET_GROUP(0, {.data = COG_BYTES(mesh)}, {.buffer = packed->buffer}, {.buffer = jobs},
                           {.buffer = vertices});
         gfx_api->dispatch((morphs->vertex_count - 1) / vertices_a_group + 1, left < most_groups ? left : most_groups,
                           1);

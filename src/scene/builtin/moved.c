@@ -1,8 +1,8 @@
 // What moves the vertices of a frame's meshes (api.md, scene; architecture.md, Scene, Skinning and Morphing, and Morph
 // targets, How the vertices are moved): one buffer a scene, group 0's binding 7, with the joints' matrices and the
-// moved vertices that COG_SCENE_DRAW_HOOK's subscribers gave entities, and the pairs that lead to both.
+// moved vertices that COG_SCENE_DRAW_HOOK's subscribers gave entities, and the places that lead to both.
 //
-// Places in it are given from one count, in steps of a matrix's 48 bytes, so what the CPU writes, matrices and pairs,
+// Places in it are given from one count, in steps of a matrix's 48 bytes, so what the CPU writes, matrices and places,
 // and what a subscriber's dispatch does, vertices, never overlap; the first step is nobody's, so that 0 means none.
 // What the CPU writes is kept until the next prepare, one after another, with the runs that say where in the buffer
 // each part goes. Once a view's subscribers have all asked, and its draws have taken their numbers, what is new goes
@@ -91,10 +91,10 @@ uint32_t scene_moved_vertices_add(cog_scene scene, uint32_t count) {
     return first * vertices_a_step;
 }
 
-uint32_t scene_moved_add_pair(scene_moved *moved, scene_moved_pair pair) {
+uint32_t scene_moved_add_places(scene_moved *moved, scene_moved_places places) {
     uint32_t place;
-    // A pair takes a step, so that everything the CPU writes is of one size, and the rest of it is never read.
-    memcpy(add_written(moved, 1, &place), &pair, sizeof pair);
+    // They take a step, so that everything the CPU writes is of one size, and the rest of it is never read.
+    memcpy(add_written(moved, 1, &place), &places, sizeof places);
     return place * vertices_a_step | 1u << 31;
 }
 

@@ -3,6 +3,7 @@
 #ifndef COG_MESH_ANIM_H
 #define COG_MESH_ANIM_H
 
+#include "mesh_anim/morph_extras.h"
 #include "cog.h"
 
 #include <math.h>
@@ -628,9 +629,6 @@ float mesh_anim_get_worn_stretch(const cog_record *row);
 // again. After the change.
 COG_THREADSAFE void mesh_anim_tell_resource_changed(void);
 
-// The same for a mesh with morph targets made or destroyed.
-COG_THREADSAFE void mesh_anim_tell_morph_mesh_changed(void);
-
 // COG_SCENE_UPDATE_HOOK's subscriber: writes the cog_local_bounds of each entity of the scene with a cog_skin, or with
 // a mesh that has morph targets, whose box is not what it holds.
 void mesh_anim_update_boxes(void *payload, void *data);
@@ -642,42 +640,6 @@ void mesh_anim_update_boxes(void *payload, void *data);
 void mesh_anim_give_joints(void *payload, void *data);
 
 // ---- meshes with morph targets (morph_mesh.c)
-
-constexpr uint32_t mesh_anim_no_block = UINT32_MAX;
-
-// A morph target of a mesh, as the CPU keeps it: nothing of its vertices.
-typedef struct mesh_anim_morph_target {
-    const char *name;     // core_api->string_keep's, no other target's of the mesh
-    float default_weight; // what it shows where nothing says otherwise
-    uint32_t first_block; // its first among the blocks of its mesh's buffer, or mesh_anim_no_block: it moves no vertex
-    // How far it takes any vertex at a weight of 1, in the mesh's space:
-    cog_box reach;  // along each direction, min's 0 or below and max's 0 or above
-    float distance; // and whichever way
-} mesh_anim_morph_target;
-
-typedef struct mesh_anim_named_target {
-    const char *name;
-    uint32_t target;
-} mesh_anim_named_target;
-
-// What mesh_anim puts on a mesh with targets. It never changes. The buffer holds 32-bit numbers in three runs, as the
-// dispatch's shader reads them: each vertex of the mesh's own, 4 of them, its position in floats and its normal packed;
-// for each target that moves any vertex a block for each 32 vertices, 2 of them, a bit for each vertex it moves and
-// which record is the first of theirs; and the records, 3 of them, one for each vertex a target moves.
-typedef struct mesh_anim_morph_mesh {
-    cog_gfx_buffer buffer;
-    uint32_t vertex_count;
-    float range;           // what a position's change of 1 in a record stands for
-    uint32_t first_record; // where the records begin, in numbers
-    uint32_t target_count; // at least 1
-    const mesh_anim_named_target *names; // of each target, by their names
-    mesh_anim_morph_target targets[];
-} mesh_anim_morph_mesh;
-
-// What mesh_anim_api->morph_mesh_create put on mesh, valid until the frame ends, or on another thread than the main one
-// while the mesh is known to live. NULL, silently, for any other mesh, for one not READY and for 0; for a stale one
-// NULL too, setting the last error.
-COG_THREADSAFE const mesh_anim_morph_mesh *mesh_anim_read_morph_mesh(cog_mesh mesh);
 
 constexpr uint32_t mesh_anim_no_target = UINT32_MAX;
 
@@ -732,9 +694,6 @@ bool mesh_anim_play_morphs(const mesh_anim_showing *showing, uint32_t count, con
                            const bool *is_given, float *weights);
 
 // ---- meshes drawn in their moved shape (morph_draw.c)
-
-// The most vertices of a mesh with targets: a dispatch has at most 65535 groups along them, of 64 each.
-constexpr uint32_t mesh_anim_most_morph_vertices = 65535 * 64;
 
 // COG_SCENE_DRAW_HOOK's subscriber: gives each row of the view's the vertices moved in an earlier one for its entity
 // and mesh, or else asks scene for room for them, where its mesh's targets, by their weights, take a vertex a pixel far
@@ -793,29 +752,5 @@ mesh_anim_kept_box *mesh_anim_keep_box(const void *const made_of[mesh_anim_made_
 
 // Lets go of the boxes made of object before it is freed. Nothing for NULL.
 void mesh_anim_drop_boxes(const void *object);
-
-// ---- morph targets packed (morph_pack.c)
-
-// The largest of the numbers of changes, a target's positions or normals, whichever its sign: 0 for none, and one that
-// is not finite where any is not.
-COG_THREADSAFE float mesh_anim_find_largest(cog_bytes changes);
-
-// What it gives of a target's.
-typedef struct mesh_anim_largest_change {
-    float position, normal;
-} mesh_anim_largest_change;
-
-// Packs targets, morphs' target_count, whose numbers are finite, largest having the largest of each, and one cog_vec3
-// for each of morphs' vertex_count vertices, in vertices as layout has them. Fills what morphs says of the packed, all
-// but its buffer, its targets' names and their weights, and gives the buffer's data, the caller's to free. {0} where
-// they would take over 128 MiB.
-COG_THREADSAFE cog_bytes mesh_anim_pack_targets(const cog_mesh_layout *layout, cog_bytes vertices,
-                                                const cog_morph_target *targets,
-                                                const mesh_anim_largest_change *largest,
-                                                mesh_anim_morph_mesh *morphs);
-
-// normal, of any length, in 4 bytes, as cog:wgsl/packed_normal's cog_pack_normal packs it, or its cog_no_normal for one
-// of no length.
-uint32_t mesh_anim_pack_normal(cog_vec3 normal);
 
 #endif // COG_MESH_ANIM_H

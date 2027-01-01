@@ -11,11 +11,11 @@
 @group(0) @binding(7) var<storage> moved: array<vec4u>;
 
 // Where what moves the draw's instance begins, 0 for none: x its joints' matrices, counted in matrices, y its moved
-// vertices, counted in vertices.
-fn cog_moved_get_first(instance: u32) -> vec2u {
-    if arrayLength(&moved) <= 4u { return vec2u(0u); }
+// vertices, counted in vertices; and z the first vertex of its mesh in the buffer that it may share with others.
+fn cog_moved_get_first(instance: u32) -> vec3u {
+    if arrayLength(&moved) <= 4u { return vec3u(0u); }
     // After the indices of the view's instances, in their order, a number each.
     let number = indices[arrayLength(&indices) / 2u + instance];
-    if (number & 0x80000000u) == 0u { return vec2u(number, 0u); }
-    return moved[number & 0x7fffffffu].xy;
+    if (number & 0x80000000u) == 0u { return vec3u(number, 0u, 0u); }
+    return moved[number & 0x7fffffffu].xyz;
 }

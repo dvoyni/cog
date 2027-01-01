@@ -699,6 +699,7 @@ bool scene_mesh_create_shared(cog_mesh_layout layout, cog_bytes vertices, cog_by
         scene_mesh shape = whole;
         shape.flag = extra ? extra->extra.flag : nullptr;
         shape.vertex_count = parts[i].vertex_count;
+        shape.first_vertex = parts[i].first_vertex;
         shape.first_index = parts[i].first_index;
         shape.index_count = parts[i].index_count;
         shared->meshes[i] = make_mesh(parts[i].res.id, &shape, extra);

@@ -1,6 +1,7 @@
 // The form of morph targets (architecture.md, Morph targets, The form of a target), read back from the packed data as
-// the dispatch's shader reads it; and what a mesh with targets carries of them, from its create until it is destroyed
-// or lost with its device, drawn meanwhile as any mesh.
+// the dispatch's shader reads it, a mesh's and those of levels of detail that share copies of its vertices; and what a
+// mesh with targets carries of them, from its create until it is destroyed or lost with its device, drawn meanwhile as
+// any mesh.
 
 #include "mesh_anim/builtin/mesh_anim.h"
 #include "mesh_anim/characters.h"
@@ -22,14 +23,14 @@ static bool read_record(const mesh_anim_morph_mesh *morphs, const uint32_t *numb
     *position = *normal = (cog_vec3){};
     if (morphs->targets[target].first_block == mesh_anim_no_block) return false;
     const uint32_t *block =
-        &numbers[morphs->vertex_count * 4 + 2 * (morphs->targets[target].first_block + vertex / 32)];
+        &numbers[morphs->packed->vertex_count * 4 + 2 * (morphs->targets[target].first_block + vertex / 32)];
     const uint32_t bit = 1u << vertex % 32;
     if (!(block[0] & bit)) return false;
     const uint32_t *record =
-        &numbers[morphs->first_record + 3 * (block[1] + (uint32_t)__builtin_popcount(block[0] & (bit - 1)))];
+        &numbers[morphs->packed->first_record + 3 * (block[1] + (uint32_t)__builtin_popcount(block[0] & (bit - 1)))];
     *position = cog_vec3_scale(
         (cog_vec3){read_snorm(record[0], 0, 16), read_snorm(record[0], 16, 16), read_snorm(record[1], 0, 16)},
-        morphs->range);
+        morphs->packed->range);
     *normal = cog_vec3_scale(
         (cog_vec3){read_snorm(record[1], 16, 8), read_snorm(record[1], 24, 8), read_snorm(record[2], 0, 8)}, 2);
     return true;
@@ -70,6 +71,14 @@ static void make_face(face *made) {
     made->normals[1][5] = (cog_vec3){0.5f, 0, -3};
 }
 
+static mesh_anim_morph_mesh *make_morphs(mesh_anim_packed_targets *packed, uint32_t first_vertex,
+                                         uint32_t vertex_count) {
+    mesh_anim_morph_mesh *morphs =
+        core_api->alloc_zero(sizeof *morphs + TARGET_COUNT * sizeof(mesh_anim_morph_target));
+    *morphs = (mesh_anim_morph_mesh){packed, first_vertex, vertex_count, .target_count = TARGET_COUNT};
+    return morphs;
+}
+
 static void read_back(void) {
     static face made;
     make_face(&made);
@@ -82,14 +91,11 @@ static void read_back(void) {
                                                 mesh_anim_find_largest(targets[i].normals)};
     }
     targets[0].normals = (cog_bytes){};
-    static union {
-        mesh_anim_morph_mesh mesh;
-        char room[sizeof(mesh_anim_morph_mesh) + TARGET_COUNT * sizeof(mesh_anim_morph_target)];
-    } kept;
-    mesh_anim_morph_mesh *morphs = &kept.mesh;
-    morphs->vertex_count = VERTEX_COUNT;
-    morphs->target_count = TARGET_COUNT;
-    const cog_bytes packed = mesh_anim_pack_targets(&face_layout, COG_BYTES(made.vertices), targets, largest, morphs);
+    mesh_anim_packed_targets shared;
+    mesh_anim_morph_mesh *morphs = make_morphs(&shared, 0, VERTEX_COUNT);
+    const mesh_anim_morph_vertices own = {
+        .layout = &face_layout, .bytes = COG_BYTES(made.vertices), .own_count = VERTEX_COUNT};
+    const cog_bytes packed = mesh_anim_pack_targets(&own, targets, largest, &shared, &morphs, 1);
     const uint32_t *numbers = packed.ptr;
 
     // The mesh's own, a normal within a hundredth of a degree.
@@ -133,6 +139,59 @@ static void read_back(void) {
     CHECK_EQ_UINT(mesh_anim_no_block, morphs->targets[4].first_block);
     CHECK_EQ_UINT(1000 * 16 + 3 * 32 * 8 + record_count * 12, packed.size);
     core_api->free((void *)packed.ptr);
+    core_api->free(morphs);
+}
+
+// Two levels over copies of every other vertex from the last on, 300 of them and the first 190 of those.
+static void read_levels(void) {
+    enum { COPIED = 300, FEWER = 190 };
+    static face made;
+    make_face(&made);
+    static typeof(made.vertices[0]) vertices[VERTEX_COUNT + COPIED];
+    memcpy(vertices, made.vertices, sizeof made.vertices);
+    uint32_t sources[COPIED];
+    for (uint32_t i = 0; i < COPIED; i++) {
+        sources[i] = VERTEX_COUNT - 1 - 2 * i;
+        vertices[VERTEX_COUNT + i] = made.vertices[sources[i]];
+    }
+    // One that moves the last copy alone, and one that moves a vertex of no copy.
+    memset(made.positions[3], 0, sizeof made.positions[3]);
+    memset(made.positions[4], 0, sizeof made.positions[4]);
+    made.positions[3][sources[COPIED - 1]].y = 0.01f;
+    made.positions[4][0].y = 0.01f;
+    cog_morph_target targets[TARGET_COUNT];
+    mesh_anim_largest_change largest[TARGET_COUNT] = {};
+    for (int i = 0; i < TARGET_COUNT; i++) {
+        targets[i] = (cog_morph_target){.positions = COG_BYTES(made.positions[i])};
+        largest[i].position = mesh_anim_find_largest(targets[i].positions);
+    }
+    mesh_anim_packed_targets shared;
+    mesh_anim_morph_mesh *meshes[3] = {make_morphs(&shared, 0, VERTEX_COUNT),
+                                       make_morphs(&shared, VERTEX_COUNT, COPIED),
+                                       make_morphs(&shared, VERTEX_COUNT, FEWER)};
+    const mesh_anim_morph_vertices both = {.layout = &face_layout, .bytes = COG_BYTES(vertices),
+                                           .own_count = VERTEX_COUNT, .copied_count = COPIED, .sources = sources};
+    const cog_bytes packed = mesh_anim_pack_targets(&both, targets, largest, &shared, meshes, 3);
+    const uint32_t *numbers = packed.ptr;
+    CHECK_EQ_UINT(VERTEX_COUNT + COPIED, shared.vertex_count);
+    CHECK(memcmp(&numbers[(VERTEX_COUNT + 7) * 4], &vertices[VERTEX_COUNT + 7].position, sizeof(cog_vec3)) == 0);
+    for (int level = 1; level < 3; level++)
+        for (uint32_t target = 0; target < TARGET_COUNT; target++) {
+            float distance = 0, farthest_off = 0;
+            for (uint32_t i = 0; i < meshes[level]->vertex_count; i++) {
+                cog_vec3 own, moved, normal;
+                read_record(meshes[0], numbers, target, sources[i], &own, &normal);
+                read_record(meshes[level], numbers, target, i, &moved, &normal);
+                farthest_off = fmaxf(farthest_off, get_farthest_apart(own, moved));
+                distance = fmaxf(distance, cog_vec3_length(moved));
+            }
+            CHECK_EQ_FLOAT(0, farthest_off, 0);
+            CHECK_EQ_FLOAT(distance, meshes[level]->targets[target].distance, 1e-7f);
+            const bool is_left_out = target == 4 || (target == 3 && level == 2);
+            CHECK_EQ_INT(is_left_out, meshes[level]->targets[target].first_block == mesh_anim_no_block);
+        }
+    core_api->free((void *)packed.ptr);
+    for (int i = 0; i < 3; i++) core_api->free(meshes[i]);
 }
 
 TEST_CHILD(reads_back) {
@@ -140,8 +199,17 @@ TEST_CHILD(reads_back) {
     read_back();
 }
 
+TEST_CHILD(reads_levels) {
+    compose();
+    read_levels();
+}
+
 TEST(a_target_read_back_is_off_by_half_a_step_and_what_it_does_not_move_takes_no_memory) {
     CHECK_CHILD_PASSED(reads_back);
+}
+
+TEST(a_level_has_what_its_targets_do_to_the_vertices_it_copies_and_leaves_out_one_that_moves_none_of_them) {
+    CHECK_CHILD_PASSED(reads_levels);
 }
 
 TEST(a_normal_of_no_length_packs_to_none_and_each_axis_to_itself) {
@@ -159,12 +227,14 @@ TEST(targets_whose_blocks_alone_pass_128_mib_are_not_packed) {
         mesh_anim_morph_mesh mesh;
         char room[sizeof(mesh_anim_morph_mesh) + COG_MORPH_MAX_TARGETS * sizeof(mesh_anim_morph_target)];
     } kept;
-    kept.mesh.vertex_count = mesh_anim_most_morph_vertices;
     kept.mesh.target_count = COG_MORPH_MAX_TARGETS;
     mesh_anim_largest_change largest[COG_MORPH_MAX_TARGETS];
     for (int i = 0; i < COG_MORPH_MAX_TARGETS; i++) largest[i] = (mesh_anim_largest_change){1, 0};
     // It tells by those alone, before it reads a vertex or a target.
-    CHECK_EQ_UINT(0, mesh_anim_pack_targets(&face_layout, (cog_bytes){}, nullptr, largest, &kept.mesh).size);
+    const mesh_anim_morph_vertices most = {.layout = &face_layout, .own_count = mesh_anim_most_morph_vertices};
+    mesh_anim_packed_targets shared;
+    CHECK_EQ_UINT(0, mesh_anim_pack_targets(&most, nullptr, largest, &shared,
+                                            (mesh_anim_morph_mesh *const[]){&kept.mesh}, 1).size);
 }
 
 // ---- on a mesh
@@ -200,8 +270,8 @@ static void check_square(cog_mesh mesh, cog_gfx_buffer *buffer) {
     CHECK_EQ_FLOAT(40, morphs->targets[0].reach.max.y, 1e-4f);
     CHECK_EQ_STR("target/1", morphs->targets[1].name);
     CHECK_EQ_STR("HAS_MORPH_TARGETS", scene_api->mesh_get_extra(mesh)->flag);
-    CHECK(is_ready(morphs->buffer));
-    *buffer = morphs->buffer;
+    CHECK(is_ready(morphs->packed->buffer));
+    *buffer = morphs->packed->buffer;
 }
 
 static void draw_square(void) {
