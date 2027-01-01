@@ -13,6 +13,10 @@
 COG_THREADSAFE void scene_store_shadow_settings(const cog_shadow_settings *settings);
 COG_THREADSAFE cog_shadow_settings scene_load_shadow_settings(void);
 
+// given, a camera's own, each number out of the range that the setter takes as the nearest in it, and one that is none
+// as the least.
+cog_camera_shadows scene_clamp_camera_shadows(cog_camera_shadows given);
+
 // The maps the shaders' buffer has room for, suns' and then spot lights', and the lights it tells of.
 constexpr uint32_t shadow_map_count = 80, first_spot_map = 16, told_light_count = 256;
 
@@ -99,11 +103,13 @@ void scene_release_spot_maps(void);
 
 // The spot lights' maps (shadow_spots.c), the main thread's.
 
-// Draws the maps of the spot lights that camera, whose picture is of size, sees, but for those the frame has drawn for
-// another camera, and puts into values, its lights empty as yet but for suns', which light has which, and the edge they
-// are read by: their texture, 0 where none casts a shadow. In the render, outside any pass.
+// Draws the maps of the spot lights that camera, whose picture, of size, pass draws, sees and sees anything in, but
+// for those the frame has drawn for another camera, and puts into values, its lights empty as yet but for suns',
+// which light has which, and the edge they are read by: their texture, 0 where none casts a shadow. In the render,
+// outside any pass.
 cog_gfx_texture scene_draw_spot_maps(cog_scene scene, cog_entity camera, cog_size size,
-                                     const cog_shadow_settings *settings, gpu_shadows *values);
+                                     const cog_scene_pass *pass, const cog_shadow_settings *settings,
+                                     gpu_shadows *values);
 
 // Lets go of their texture where it was last drawn into for scene, which is destroyed.
 void scene_forget_spot_maps(cog_scene scene);

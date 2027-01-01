@@ -4156,17 +4156,21 @@ typedef struct cog_shadow_edge {
     float    spacing;   // texels between two, 0 to 16; 1 by default. 3 samples 1 apart cost the least but for 1
 } cog_shadow_edge;
 
-// Which shadows a camera shows, a part of cog_shadow_settings.
+// Which shadows a camera shows: the whole game's, in cog_shadow_settings, and, as a component on a camera's entity, its
+// own in their place. All zeros is a camera with none. Every number means what it says, 0 among them, but where 0 is said
+// to be something else. In a component a number out of range counts as the nearest in it; a field that a prefab's file
+// leaves out has the default here, and not the game's. In code begin from scene_api->get_shadow_settings().camera.
 typedef struct cog_camera_shadows {
     uint32_t cascades;          // the parts the sun's shadow is split into by distance, 0 to 4, each with a map: 4 by
-                                // default, 0 = the sun casts none, and nothing else here is looked at
+                                // default, 0 = the sun casts none, and nothing else here of the sun's is looked at
     float    distance;          // metres from the camera to where the sun's shadows end, cut by its far plane, 0 or
                                 // more: 500 by default, 0 = the sun casts none
     float    cascade_split;     // where each cascade ends, as a share of where the next does, above 0 and below 1: a
                                 // third by default, so 18, 55, 166 and 500 m
     float    cascade_ends[3];   // the ends themselves, in metres and rising, in place of the share: of each cascade but
                                 // the last, which ends at distance, and below that. Those past it are not looked at. All
-                                // 0 = by the share, the default
+                                // 0 = by the share, the default. In a component one that does not rise leaves its cascade
+                                // out, and one past distance ends there
     float    cascade_blend;     // the last share of a cascade over which it goes over into the next, 0 to 1; 0.1 by
                                 // default
     float    distance_fade;     // the last share of the last cascade over which the shadows end, 0 to 1; 0.1 by default
@@ -4177,7 +4181,7 @@ typedef struct cog_camera_shadows {
 // The whole game's shadows, for every scene and pipeline. What a new game has is beside each field. Every number means
 // what it says, 0 among them, but where 0 is said to be something else, and each float is finite.
 typedef struct cog_shadow_settings {
-    cog_camera_shadows camera;
+    cog_camera_shadows camera;          // for each camera without a cog_camera_shadows of its own
     cog_shadow_edge    sun_edge, spot_edge;
     uint32_t           sun_size;        // texels a side of a cascade's map, 1 to 8192; 2048
     uint32_t           spot_size;       // and of a spot light's; 1024
@@ -4643,6 +4647,7 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
     // material is blended or writes no depth. The first such light a scene has, hidden or not, has every shader that
     // receives compiled once more: a lamp to be lit later is placed as the level loads, its entity hidden.
     cog_component (*no_shadow_component)(void);   // no data: its entity casts nothing. Not those below it. It still receives
+    cog_component (*camera_shadows_component)(void);   // holds a cog_camera_shadows, on a camera's entity
     // Every field counts from the next frame drawn. Refused whole, with the last error and nothing changed, for a field
     // outside its range, for NULL, and where no shadows are registered. A struct filled from nothing is not the
     // defaults: begin from get_shadow_settings.

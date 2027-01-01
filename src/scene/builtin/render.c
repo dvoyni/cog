@@ -56,7 +56,8 @@
 // that what stands between the sun and the picture is kept however far off. What has a cog_no_shadow, or stands under
 // the shadows' smallest size in the camera's picture, is then left out, and that plane put right before the nearest of
 // what casts, before the hook's subscribers are told of it (shadows.c has it drawn). A spot light's
-// keeps its near plane, as any view's (shadow_spots.c).
+// keeps its near plane, as any view's (shadow_spots.c). The camera's own view is laid out before them, to tell whether
+// it shows anything that a light lights and that reads shadows, and is then drawn as it was laid out.
 //
 // A draw begins its gfx pass first, sets the viewport of a camera that has one, and draws with the pipeline its
 // material makes for the pass's name, its mesh's layout and the formats the pass draws into, with the pass's own
@@ -2038,6 +2039,20 @@ static bool is_casting(const look *p, const char *call) {
     return !is_sprite_or_text(p) && scene_material_desc(p->material, &desc, call) && scene_is_drawn_in_depth(&desc);
 }
 
+// Whether what is drawn by look p reads shadows, by the variant of its shader that does.
+static bool is_receiving(const look *p, const char *call) {
+    cog_material_desc desc;
+    return scene_material_desc(p->material, &desc, call) &&
+           scene_flag_is_tested(gfx_api->shader_reflection(desc.shader), scene_shadowed_flag);
+}
+
+// Whether light reaches p, by its layers and, but for a directional one, by its range.
+static bool is_lit_by(const prepared *p, const scene_light *light) {
+    if (!(p->layers & light->layers)) return false;
+    const cog_vec3 away = cog_vec3_sub(scene_find_nearest_point(p->bounds, light->position), light->position);
+    return light->kind == COG_LIGHT_DIRECTIONAL || cog_vec3_dot(away, away) < light->range * light->range;
+}
+
 // Has the view that r's nodes were just culled for see none whose entity has a cog_no_shadow, or stands under
 // smallest_size pixels large by detail, 0 for none.
 static void leave_out_shadowless(scene_render *r, const cog_scene_detail *detail, float smallest_size,
@@ -2073,6 +2088,27 @@ static float find_nearest_caster(const scene_render *r, const cog_mat4 *view, co
                                      fmaxf(z * box->min.z, z * box->max.z));
     }
     return nearest + view->m[14];
+}
+
+bool scene_shows_receiver(cog_scene scene, const cog_scene_pass *pass, const scene_light *light) {
+    static const char call[] = "scene_shows_receiver";
+    scene_render *r = scene_get_render(scene, call);
+    view v;
+    cog_rect viewport;
+    if (!r || !view_of(scene, pass, call, &v, &viewport)) return false;
+    prepare(scene, r, call);
+    cog_arena *arena = core_api->get_thread_arena();
+    const size_t start = core_api->arena_mark(arena);
+    const layout *l = layout_of(scene, r, &v, arena);
+    bool is_shown = false;
+    for (uint32_t i = 0; i < l->batch_count && !is_shown; i++) {
+        const batch *b = &l->batches[i];
+        if (!is_receiving(&r->looks[b->look], call)) continue;
+        for (uint32_t j = b->first; j < b->first + b->count && !is_shown; j++)
+            is_shown = is_lit_by(&r->nodes[l->order[j] & scene_slot_mask], light);
+    }
+    core_api->arena_reset_to(arena, start);
+    return is_shown;
 }
 
 bool scene_lay_out_casters(cog_scene scene, cog_scene_pass *pass, float reach, float smallest_size) {

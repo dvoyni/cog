@@ -6,10 +6,11 @@
 #include "core/api.h"
 
 #include <float.h>
+#include <math.h>
 #include <stddef.h>
 
 static cog_shadow_settings settings = {
-    .camera = {.cascades = 4, .distance = 500, .cascade_split = 1.f / 3, .cascade_blend = .1f, .distance_fade = .1f},
+    .camera = scene_default_camera_shadows,
     .sun_edge = {.samples = 3, .spacing = 1},
     .spot_edge = {.samples = 3, .spacing = 1},
     .sun_size = 2048,
@@ -21,6 +22,9 @@ static cog_shadow_settings settings = {
     .slope_bias = 1,
 };
 static cog_mutex lock; // of settings
+
+// The ranges of a camera's fields are those of the game's for every camera, at the same offsets.
+static_assert(offsetof(cog_shadow_settings, camera) == 0);
 
 // From least to most, as told ends a refusal.
 typedef struct number_range {
@@ -125,6 +129,22 @@ void scene_store_shadow_settings(const cog_shadow_settings *given) {
     core_api->mutex_lock(&lock);
     settings = checked;
     core_api->mutex_unlock(&lock);
+}
+
+cog_camera_shadows scene_clamp_camera_shadows(cog_camera_shadows given) {
+    for (size_t i = 0; i < sizeof number_ranges / sizeof *number_ranges; i++) {
+        const number_range *range = &number_ranges[i];
+        if (range->offset >= sizeof given) continue;
+        float *value = (float *)((char *)&given + range->offset);
+        *value = fminf(fmaxf(*value, range->least), range->most); // one that is no number has the least
+    }
+    for (size_t i = 0; i < sizeof count_ranges / sizeof *count_ranges; i++) {
+        const count_range *range = &count_ranges[i];
+        if (range->offset >= sizeof given) continue;
+        uint32_t *value = (uint32_t *)((char *)&given + range->offset);
+        *value = *value < range->least ? range->least : *value > range->most ? range->most : *value;
+    }
+    return given;
 }
 
 cog_shadow_settings scene_load_shadow_settings(void) {

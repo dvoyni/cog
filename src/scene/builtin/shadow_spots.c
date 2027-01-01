@@ -1,6 +1,6 @@
-// The spot lights that cast (architecture.md, Scene, Shadows): each that asks and that a camera sees has a layer of an
-// array, drawn by the first camera of a frame that sees it, and read by every one that does. Where more ask than there
-// is room for, the first that are seen cast.
+// The spot lights that cast (architecture.md, Scene, Shadows): each that asks and that lights a thing a camera sees has
+// a layer of an array, drawn by the first camera of a frame that sees it, and read by every one that does. Where more ask
+// than there is room for, the first that are seen cast.
 
 #include "gfx/api.h"
 #include "scene/builtin/scene.h"
@@ -83,7 +83,8 @@ static uint32_t keep_casting(const scene_lights *lights, uint32_t layers, uint32
 }
 
 cog_gfx_texture scene_draw_spot_maps(cog_scene scene, cog_entity camera_entity, cog_size size,
-                                     const cog_shadow_settings *settings, gpu_shadows *values) {
+                                     const cog_scene_pass *pass, const cog_shadow_settings *settings,
+                                     gpu_shadows *values) {
     static const char call[] = "scene_draw_shadows";
     cog_world world;
     const scene_lights *lights = scene_get_lights(scene, call);
@@ -106,11 +107,12 @@ cog_gfx_texture scene_draw_spot_maps(cog_scene scene, cog_entity camera_entity, 
     const uint32_t drawn_count = drawn.count;
     bool is_read = false;
     for (uint32_t i = 0; i < count; i++) {
+        const scene_light *light = &lights->lights[indices[i]];
         const cog_entity entity = lights->entities[indices[i]];
         const uint32_t layer = find_layer(entity);
         if (layer == drawn.count &&
-            (layer == most_spots || !add_light(scene, entity, &lights->lights[indices[i]],
-                                               scene_camera_get_detail(scene, camera_entity, size), settings, values)))
+            (layer == most_spots || !scene_shows_receiver(scene, pass, light) ||
+             !add_light(scene, entity, light, scene_camera_get_detail(scene, camera_entity, size), settings, values)))
             continue;
         // Its map's place and 1 more, and as strong as can be.
         values->lights[places[i]] = (first_spot_map + layer + 1) | 0xffffu << 16;

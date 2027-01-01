@@ -112,6 +112,16 @@ static const cog_field local_bounds_fields[] = {COG_FIELD_STRUCT(cog_local_bound
 
 static const cog_field smallest_size_fields[] = {COG_FIELD_FLOAT(cog_smallest_size, pixels)};
 
+static const cog_field camera_shadows_fields[] = {
+    COG_FIELD_UINT32(cog_camera_shadows, cascades),
+    COG_FIELD_FLOAT(cog_camera_shadows, distance),
+    COG_FIELD_FLOAT(cog_camera_shadows, cascade_split),
+    COG_FIELD_FLOAT(cog_camera_shadows, cascade_ends),
+    COG_FIELD_FLOAT(cog_camera_shadows, cascade_blend),
+    COG_FIELD_FLOAT(cog_camera_shadows, distance_fade),
+    COG_FIELD_FLOAT(cog_camera_shadows, caster_distance),
+};
+
 // ---- what scene derives
 
 static const cog_field world_transform_inspected[] = {
@@ -180,6 +190,8 @@ static const struct {
     {&scene_components.material_lods, "cog_material_lods", sizeof(cog_material_lods), {ROWS(handle_fields)}},
     {&scene_components.smallest_size, "cog_smallest_size", sizeof(cog_smallest_size), {ROWS(smallest_size_fields)}},
     {&scene_components.no_shadow, "cog_no_shadow", 0, {}},
+    {&scene_components.camera_shadows, "cog_camera_shadows", sizeof(cog_camera_shadows),
+     {ROWS(camera_shadows_fields), .default_value = &scene_default_camera_shadows}},
     {&scene_components.entity, "cog_scene_entity", sizeof(scene_gpu_entity), {}},
     {&scene_components.atlas, "cog_scene_atlas", sizeof(scene_atlas), {}},
 };
@@ -286,4 +298,8 @@ cog_component scene_smallest_size_component(void) {
 
 cog_component scene_no_shadow_component(void) {
     return scene_components.no_shadow;
+}
+
+cog_component scene_camera_shadows_component(void) {
+    return scene_components.camera_shadows;
 }
