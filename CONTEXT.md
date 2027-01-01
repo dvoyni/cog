@@ -188,6 +188,18 @@ _Avoid_: split, slice, level, which is a thing's level of detail
 A shadow's border blurred in place of a hard one, and no wider where what casts is farther off.
 _Avoid_: soft shadow, penumbra, both of which widen with the distance from what casts
 
+**Bias**:
+How far what is looked up in a shadow map is moved off the surface it lies on, so that no surface darkens itself in stripes.
+_Avoid_: offset, epsilon, peter-panning, which is what too much of it gives
+
+**Swept slice**:
+All that can darken a cascade's part of the view: what stands in that part, and what stands toward the sun from it.
+_Avoid_: shadow frustum, caster volume, the cascade's box, which its map covers and which holds more
+
+**Kept map**:
+A shadow map not drawn again in a frame, since nothing it would show has changed since it was drawn.
+_Avoid_: cached shadow, static shadow, baked shadow, which never changes
+
 ## Worlds
 
 **Prefab**:
