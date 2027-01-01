@@ -75,6 +75,8 @@ COG_THREADSAFE cog_material_lods scene_material_lods_create(cog_resource res, co
 COG_THREADSAFE cog_material_lods scene_material_lods_get(const char *id);
 COG_THREADSAFE uint32_t scene_material_lods_get_count(cog_material_lods lods);
 COG_THREADSAFE void scene_material_lods_destroy(cog_material_lods lods);
+cog_component scene_smallest_size_component(void);
+COG_THREADSAFE void scene_set_smallest_size(float pixels);
 void scene_node_set_parent(cog_world world, cog_entity node, cog_entity parent);
 void scene_node_set_parent_after(cog_world world, cog_entity node, cog_entity parent, cog_entity after);
 void scene_node_destroy_subtree(cog_world world, cog_command_buffer buffer, cog_entity node);
@@ -125,7 +127,7 @@ bool scene_is_component_derived(void *payload, cog_world world, cog_entity entit
 typedef struct scene_component_ids {
     cog_component transform, node, visibility, draw_order, mesh, material, camera, light, sprite, text, sound_emitter,
         animation_state, world_transform, bounds, sprite_data, text_data, clip, tint, local_bounds, mesh_lods,
-        material_lods;
+        material_lods, smallest_size;
     // Scene's own, which cog.h leaves out: on each entity carrying cog_transform and cog_mesh, or cog_local_bounds in
     // its place, so cog_world_transform once derived, its scene_gpu_entity, which scene_update derives after packing
     // its animations; and on each entity drawing a sprite or a text, its scene_atlas, which scene_update derives with
@@ -470,7 +472,7 @@ typedef struct scene_inspected_pass {
     uint32_t binding_count;
     const scene_inspected_draw *draws; // in the order drawn; a material skipped in the pass has none
     uint32_t draw_count;
-    const cog_entity *culled; // in its layers, but with world bounds outside its frustum
+    const cog_entity *culled; // in its layers, but with world bounds outside its frustum, or under its smallest size
     uint32_t culled_count;
 } scene_inspected_pass;
 
@@ -908,6 +910,7 @@ typedef enum scene_mirror_term {
     SCENE_MIRROR_LOCAL_BOUNDS, // cog_local_bounds, optional
     SCENE_MIRROR_MESH_LODS,    // cog_mesh_lods, optional
     SCENE_MIRROR_MATERIAL_LODS, // cog_material_lods, optional
+    SCENE_MIRROR_SMALLEST_SIZE, // cog_smallest_size, optional
 } scene_mirror_term;
 
 // What a sync uploaded to one column: the chunks copied, their entities and bytes, and the buffer updates that took.
@@ -1185,7 +1188,6 @@ typedef struct scene_entity_lods {
 
 typedef struct scene_levels {
     scene_entity_lods lods;
-    float diagonal_squared; // of the full mesh's own box
     uint32_t next;          // the next of its look's, as its look's first_levels
     uint32_t count;
     scene_level items[COG_MESH_MAX_LODS];
@@ -1196,20 +1198,26 @@ typedef struct scene_levels {
 // that has one.
 float scene_find_level_pixels(float given, float pixels_before, uint32_t triangles_before);
 
-// The look of the level that an entity of box in the world, whose largest scale there is the root of scale_squared, is
-// drawn by in a view of detail: the last whose size it stands under, or else the first. Every view asks for every entity,
-// so what it compares is squared, with no root or division, and nothing branches by what it finds.
-static inline uint32_t scene_choose_level(const scene_levels *levels, const cog_scene_detail *detail, cog_box box,
-                                          float scale_squared) {
-    // As cog_scene_detail_get_pixels has it, the distance brought to the other side.
+// What scene_set_smallest_size gave, 1 before.
+float scene_get_smallest_size(void);
+
+// What divides the square of detail's pixels at the point of box nearest to the view, as cog_scene_detail_get_pixels has
+// it: the distance there, squared, or 1 where the view is orthographic. Every view asks for every entity, so sizes are
+// compared squared, with no root, and with this on the other side, with no division.
+static inline float scene_get_distance_squared(const cog_scene_detail *detail, cog_box box) {
     const cog_vec3 away = cog_vec3_sub(scene_find_nearest_point(box, detail->position), detail->position);
     const float far = detail->is_orthographic ? 1 : cog_vec3_dot(away, away);
-    const float distance_squared = far > 1e-12f ? far : 1e-12f;
-    const float size_squared = levels->diagonal_squared * scale_squared * (detail->pixels * detail->pixels);
+    return far > 1e-12f ? far : 1e-12f;
+}
+
+// The look of the level that an entity is drawn by in a view: the last whose size it stands under, or else the first. Its
+// size in pixels, squared, is pixels_squared over distance_squared, scene_get_distance_squared's. Nothing branches by
+// what it finds.
+static inline uint32_t scene_choose_level(const scene_levels *levels, float pixels_squared, float distance_squared) {
     uint32_t look = levels->items[0].look;
     for (uint32_t i = 1; i < levels->count; i++) {
         const scene_level *level = &levels->items[i];
-        look = size_squared < level->pixels_squared * distance_squared ? level->look : look;
+        look = pixels_squared < level->pixels_squared * distance_squared ? level->look : look;
     }
     return look;
 }

@@ -252,6 +252,12 @@ typedef struct cog_local_bounds {
     cog_box box;
 } cog_local_bounds;
 
+// The size under which this entity is not drawn in a view, in place of what scene_api->set_smallest_size gave. It counts
+// for its entity alone, and not for those below it.
+typedef struct cog_smallest_size {
+    float pixels;   // 0 = drawn however small it stands
+} cog_smallest_size;
+
 // Each update moves its voice to its entity's world position, visible or not, playing or not; on an entity without
 // cog_transform the voice stays where it is. Nothing removes it, and removing it or destroying its entity leaves its
 // voice playing, for the game to stop or destroy. It is not described (see cog_component_desc): no file or tool knows
@@ -371,6 +377,7 @@ COG_STATIC_ASSERT(sizeof(cog_draw_order) == 4, "cog_draw_order's layout");
 COG_STATIC_ASSERT(sizeof(cog_clip) == 16, "cog_clip's layout");
 COG_STATIC_ASSERT(sizeof(cog_tint) == 4, "cog_tint's layout");
 COG_STATIC_ASSERT(sizeof(cog_local_bounds) == 24, "cog_local_bounds' layout");
+COG_STATIC_ASSERT(sizeof(cog_smallest_size) == 4, "cog_smallest_size's layout");
 COG_STATIC_ASSERT(sizeof(cog_mesh) == 8 && sizeof(cog_material) == 8, "cog_mesh's and cog_material's handles");
 COG_STATIC_ASSERT(sizeof(cog_mesh_lods) == 8 && sizeof(cog_material_lods) == 8, "cog_mesh_lods' and cog_material_lods' handles");
 COG_STATIC_ASSERT(sizeof(cog_mesh_lod) == 16 && offsetof(cog_mesh_lod, pixels) == 8, "cog_mesh_lod's layout");
@@ -776,6 +783,13 @@ typedef struct cog_scene_api {
     COG_THREADSAFE cog_material_lods (*material_lods_get)(const char *id);   // loads on first use; 0 if the id holds another type
     COG_THREADSAFE uint32_t (*material_lods_get_count)(cog_material_lods lods);   // 0 for one not READY, and for 0
     COG_THREADSAFE void (*material_lods_destroy)(cog_material_lods lods);
+
+    cog_component (*smallest_size_component)(void);   // holds a cog_smallest_size
+    // An entity with a mesh that stands smaller than pixels in a view is not drawn there, from the next frame drawn: 1 by
+    // default, 0 = none is left out. Its size is as a cog_mesh_lod's, but of the box it is culled by, its cog_local_bounds
+    // where it has one. Sprites, texts, and a mesh whose box has no size, are always drawn. One below 0, or not finite,
+    // is refused, setting the last error.
+    COG_THREADSAFE void (*set_smallest_size)(float pixels);
 } cog_scene_api;
 
 #define COG_SCENE_API         "cog.scene"
