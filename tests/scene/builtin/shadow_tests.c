@@ -1,10 +1,12 @@
 // Shadows that the sun casts (architecture.md, Scene, Shadows), in children stepping an offscreen cog_test_run. On
 // headless, by what the inspection hook and a subscriber of the test's own saw: when a map is drawn and bound, of which
-// light, of what, at which level of detail, and from how far before the picture, and that a cog_no_shadow takes its
-// entity out of it and out of nothing else. By pixels, a picture with shadows against the same with the sun hidden and
+// light, of what, at which level of detail, by the camera or as a game sets, and from how far before the picture, and
+// that a cog_no_shadow takes its entity out of it and out of nothing else, and the shadows' smallest size what stands
+// under it. By pixels, a picture with shadows against the same with the sun hidden and
 // with a sun that casts none: no stripes under a low sun, a thing's shadow from its foot on, one from far outside the
 // picture, a wall of one side, what is blended, a layer the camera leaves out, and what has a cog_no_shadow; and its
-// edge, hard, by more samples and by as many read one by one, and from a map of 16 bits.
+// edge, hard, by more samples and by as many read one by one, and from a map of 16 bits; then the shadow of a thing that
+// fades between two levels and of a card turned to the camera.
 
 #include "cog.h"
 #include "offscreen.h"
@@ -288,6 +290,90 @@ TEST(what_has_a_cog_no_shadow_is_in_no_map_nor_told_to_a_subscriber_but_in_every
     check_child(&child);
 }
 
+// ---- by which level, and how small
+
+// One of a side, with its middle far before the camera, under which a metre is 100 pixels large at a metre.
+static cog_entity add_before_camera(float side, float far, cog_component shape_component, const void *shape) {
+    const cog_transform place = {{0, 0, -far}, cog_quat_identity(), {side, side, side}};
+    return make_entity((const cog_component[]){scene_api->transform_component(), shape_component},
+                       (const void *const[]){&place, shape}, 2);
+}
+
+static const scene_inspected_pass *step_with_casters(cog_scene_level_choice choice, float smallest_size) {
+    cog_shadow_settings settings = scene_api->get_shadow_settings();
+    settings.level_choice = choice;
+    settings.smallest_size = smallest_size;
+    scene_api->set_shadow_settings(&settings);
+    return platform_api->test_step() ? get_map_pass() : nullptr;
+}
+
+static void choosing_casters(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    scene_inspect(true);
+    put(scene_world, scene_camera, scene_api->camera_component(),
+        &(cog_camera){.fov_y = 1.57079632679489661923f, .far_plane = 50});
+    add_sun(cog_quat_from_euler(0, -1.57079633f, 0), (cog_light){.cast_shadows = true});
+    const cog_component mesh = scene_api->mesh_component(), listed = scene_api->mesh_lods_component();
+    const cog_mesh cube = scene_api->mesh_get("cog:meshes/cube"), sphere = scene_api->mesh_get("cog:meshes/sphere");
+    const cog_mesh_lods lods =
+        scene_api->mesh_lods_create(core_api->new_resource_id(), (cog_mesh_lod[]){{sphere}, {cube, 120}}, 2);
+    // Of 346 pixels; of 115, which fades; of 49 by the box it is culled by, though its mesh is a tenth of that; of 35,
+    // which is drawn however small; and of half a pixel, which is not drawn.
+    const cog_entity near = add_before_camera(10, 10, listed, &lods), fading = add_before_camera(1, 2, listed, &lods),
+                     boxed = add_before_camera(.1f, 4, mesh, &cube), small = add_before_camera(1, 5.5f, mesh, &cube),
+                     unseen = add_before_camera(.01f, 3, mesh, &cube);
+    put(scene_world, boxed, scene_api->local_bounds_component(), &(cog_local_bounds){{{-5, -5, -5}, {5, 5, 5}}});
+    put(scene_world, small, scene_api->smallest_size_component(), &(cog_smallest_size){0});
+    // One with no mesh, as land is, has no size to go by.
+    const cog_local_bounds bounds = {{{-1, -1, -1}, {1, 1, 1}}};
+    unmeshed = add_before_camera(.1f, 4, scene_api->local_bounds_component(), &bounds);
+    // The second time for the variants that the map and the fade ask for.
+    for (int i = 0; i < 2; i++)
+        CHECK(step_until_shader_ready(gfx_api->shader_get("cog:shaders/lit")) && platform_api->test_step());
+
+    const scene_inspected_pass *map = step_with_casters(COG_SCENE_LEVEL_FADING, 0);
+    CHECK(map);
+    CHECK_EQ_UINT(2, count_instances(&map[0], fading));
+    CHECK_EQ_UINT(sphere.id, find_drawn_mesh(&map[0], near));
+    CHECK(count_instances(&map[0], boxed) && count_instances(&map[0], small));
+    CHECK(!count_instances(&map[0], unseen) && !count_instances(&map[1], unseen));
+    map = step_with_casters(COG_SCENE_LEVEL_SWITCHING, 0);
+    CHECK(map);
+    CHECK_EQ_UINT(1, count_instances(&map[0], fading));
+    CHECK_EQ_UINT(cube.id, find_drawn_mesh(&map[0], fading));
+    CHECK_EQ_UINT(sphere.id, find_drawn_mesh(&map[0], near));
+    map = step_with_casters(COG_SCENE_LEVEL_SIMPLEST, 40);
+    CHECK(map);
+    CHECK_EQ_UINT(cube.id, find_drawn_mesh(&map[0], near));
+    CHECK_EQ_UINT(1, count_instances(&map[0], fading));
+    CHECK(count_instances(&map[0], boxed) && !count_instances(&map[0], small) && !count_instances(&map[0], unseen));
+    map = step_with_casters(COG_SCENE_LEVEL_FADING, 120);
+    CHECK(map);
+    CHECK(count_instances(&map[0], near) && !count_instances(&map[0], fading) && !count_instances(&map[0], boxed));
+    CHECK(count_instances(&map[0], unmeshed));
+    // The picture has them all, as it did.
+    CHECK_EQ_UINT(2, count_instances(&map[1], fading));
+    CHECK_EQ_UINT(sphere.id, find_drawn_mesh(&map[1], near));
+    CHECK(count_instances(&map[1], boxed) && count_instances(&map[1], small));
+}
+
+BODY(choosing_casters)
+
+TEST_CHILD(chooses_casters) {
+    test_register_headless();
+    cog_shadows_register();
+    cog_hook_subscribe(COG_SCENE_DRAW_HOOK, draw_unmeshed, nullptr);
+    test_get_apis();
+    platform_api->on_render(draw_scene, nullptr);
+    run_offscreen(body_choosing_casters);
+}
+
+TEST(a_map_has_the_cameras_levels_or_one_alone_or_the_simplest_and_nothing_under_the_shadows_smallest_size) {
+    struct test_child child;
+    SPAWN(chooses_casters, &child);
+    check_child(&child);
+}
+
 // ---- by pixels
 
 typedef uint8_t picture[target_width * target_height * 4];
@@ -471,5 +557,102 @@ TEST_CHILD(casts) {
 TEST(the_suns_shadow_reaches_a_things_foot_with_no_stripes_from_outside_the_picture_and_through_no_wall) {
     struct test_child child;
     SPAWN(casts, &child);
+    check_child(&child);
+}
+
+// A cube 1 wide and long, and height high from half of 1 below its middle up, its normals upright.
+static cog_mesh make_box(float height) {
+    static const uint32_t indices[] = {0, 2, 1, 1, 2, 3, 4, 5, 6, 5, 7, 6, 0, 1, 4, 1, 5, 4,
+                                       2, 6, 3, 3, 6, 7, 0, 4, 2, 2, 4, 6, 1, 3, 5, 3, 7, 5};
+    struct {
+        cog_vec3 position, normal;
+    } vertices[8];
+    for (int i = 0; i < 8; i++)
+        vertices[i] = (typeof(vertices[0])){
+            {i & 1 ? .5f : -.5f, i & 2 ? height - .5f : -.5f, i & 4 ? .5f : -.5f}, {0, 1, 0}};
+    return scene_api->mesh_create(core_api->new_resource_id(),
+                                  (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3, COG_GFX_VERTEX_FLOAT32X3}},
+                                  COG_BYTES(vertices), COG_BYTES(indices));
+}
+
+// Checks that on the ground from least to most, a row of the picture after another, the sun's light is half there: as
+// bright on average as half of it in a target that holds sRGB, and nowhere all dark or all lit.
+static void check_half_shadowed(cog_vec3 least, cog_vec3 most) {
+    float sum = 0;
+    uint32_t count = 0;
+    for (float z = least.z; z < most.z; z += .1f)
+        for (float x = least.x; x < most.x; x += .02f) {
+            cog_vec2 pixel;
+            CHECK(scene_api->camera_get_target_pixel(scene, scene_camera, (cog_vec3){x, 0, z}, &pixel));
+            const int32_t right = (int32_t)pixel.x, down = (int32_t)pixel.y, is = pixel_in(shown, right, down)[0];
+            CHECK(is > pixel_in(hidden, right, down)[0] + 10 && is < pixel_in(uncast, right, down)[0] - 10);
+            sum += (float)is;
+            count++;
+        }
+    CHECK_EQ_FLOAT(127.5f, sum / (float)count, 6);
+}
+
+static cog_material make_card_material(const char *feature) {
+    return scene_api->material_create(core_api->new_resource_id(),
+                                      &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/lit"),
+                                                           .features = &feature,
+                                                           .feature_count = feature ? 1 : 0});
+}
+
+static void fitting(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    scene_api->set_ambient_light(scene, (cog_vec3){.05f, .05f, .05f});
+    put(scene_world, scene_camera, scene_api->camera_component(), &(cog_camera){.fov_y = .35f, .far_plane = 40});
+    *transform_of(scene_world, scene_camera) =
+        (cog_transform){{0, 6, 8}, cog_quat_from_euler(-.35f, 0, 0), {1, 1, 1}};
+    low_sun = add_sun(cog_quat_identity(), (cog_light){.intensity = 3, .layers = 3});
+    turn_sun(20);
+    const cog_material solid = make_lit(COG_GFX_BLEND_NONE);
+    const cog_quat unturned = cog_quat_identity();
+    const cog_vec3 two = {2, 2, 2};
+    add_mesh("cog:meshes/cube", (cog_vec3){0, -1, 0}, unturned, (cog_vec3){400, 2, 400}, solid, 1);
+    // The camera leaves both things out, so that their shadows alone are seen: one half way from a box into one a tenth
+    // lower, and a card.
+    constexpr float size = 143.6f;
+    const cog_mesh_lods lods = scene_api->mesh_lods_create(
+        core_api->new_resource_id(), (cog_mesh_lod[]){{make_box(1)}, {make_box(.9f), size / .9f}}, 2);
+    make_entity((const cog_component[]){scene_api->transform_component(), scene_api->mesh_lods_component(),
+                                        scene_api->material_component(), scene_api->visibility_component()},
+                (const void *const[]){&(cog_transform){{-2, 1, -6}, unturned, two}, &lods, &solid,
+                                      &(cog_visibility){true, 2}}, 4);
+    const cog_vec3 card_place = {-8, 1, -12};
+    const cog_entity card = add_mesh("cog:meshes/quad", card_place, cog_quat_from_euler(0, 1.3f, 0), two,
+                                     make_card_material("FACE_CAMERA"), 2);
+    CHECK(read_pictures());
+    // Dark all over where both levels cast, and then partly so to where neither does, neither dark again nor lit there.
+    for (float x = -2.9f; x < 3.6f; x += .05f) check_shadow((cog_vec3){x, 0, -6}, true);
+    check_half_shadowed((cog_vec3){4, 0, -6.8f}, (cog_vec3){4.3f, 0, -5.2f});
+    for (float x = 4.7f; x < 6; x += .05f) check_shadow((cog_vec3){x, 0, -6}, false);
+
+    // Against one turned by hand, and one as it was.
+    static picture turned;
+    memcpy(turned, shown, sizeof turned);
+    const cog_material plain = make_card_material(nullptr);
+    put(scene_world, card, scene_api->material_component(), &plain);
+    CHECK(settle_lit() && read_whole_target(shown));
+    CHECK(count_other_pixels(shown, turned, 2) > 1000);
+    transform_of(scene_world, card)->rotation = cog_quat_from_euler(0, atan2f(-card_place.x, 8 - card_place.z), 0);
+    CHECK(read_whole_target(shown));
+    CHECK(count_other_pixels(shown, turned, 2) < 40);
+}
+
+BODY(fitting)
+
+TEST_CHILD(fits) {
+    test_register_builtins();
+    cog_shadows_register();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_fitting);
+}
+
+TEST(a_shadow_has_no_hole_where_its_thing_fades_between_two_levels_and_is_a_cards_as_the_camera_has_it_turned) {
+    struct test_child child;
+    SPAWN(fits, &child);
     check_child(&child);
 }

@@ -45,11 +45,13 @@ static const number_range number_ranges[] = {
     {FIELD(normal_bias), WITH_NO_LIMIT},
     {FIELD(slope_bias), WITH_NO_LIMIT},
     {FIELD(constant_bias), FROM_TO(-16777216, 16777216)},
+    {FIELD(smallest_size), FROM_0},
 };
 
 static const count_range count_ranges[] = {
     {FIELD(sun_edge.samples), 1, 9},
     {FIELD(sun_size), 1, 8192},
+    {FIELD(level_choice), COG_SCENE_LEVEL_FADING, COG_SCENE_LEVEL_SIMPLEST},
 };
 
 // Whether each field of given is in its range: otherwise false, with the last error.

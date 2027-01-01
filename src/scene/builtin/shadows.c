@@ -176,13 +176,15 @@ static cog_gfx_texture draw_sun_map(const seen_camera *camera, const scene_light
         .layers = sun->layers,
         .targets.depth = {.texture = maps, .clear = {1}},
         .detail = scene_camera_get_detail(camera->scene, camera->entity, camera->size),
+        .level_choice = settings->level_choice,
         .shows_both_faces = true,
         .depth_bias = settings->constant_bias,
         .depth_bias_slope = settings->slope_bias,
     };
     shadows.sun_scene = camera->scene;
     const float caster_distance = settings->camera.caster_distance;
-    if (!scene_draw_casters(camera->scene, &pass, caster_distance ? fitted.toward + caster_distance : INFINITY))
+    if (!scene_draw_casters(camera->scene, &pass, caster_distance ? fitted.toward + caster_distance : INFINITY,
+                            settings->smallest_size))
         return (cog_gfx_texture){};
     shadows.values.maps[0] = (gpu_shadow_map){
         .from_world = cog_mat4_mul(to_uv, cog_mat4_mul(pass.projection, pass.view)),

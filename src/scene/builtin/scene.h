@@ -654,12 +654,13 @@ void scene_forget_shadows(cog_scene scene);
 void scene_release_shadows(void);
 
 // Draws what casts a shadow in pass, a pass named "depth" of a directional light's view (render.c): all that such a
-// pass draws but what has a cog_no_shadow, of which COG_SCENE_DRAW_HOOK's subscribers are not told. Its projection is
-// orthographic, its near plane at 0. A thing that stands up to reach before that, in metres, INFINITY for however far,
-// wholly or in part, is drawn: pass is given the projection with its near plane right before the nearest thing that
-// casts, before COG_SCENE_DRAW_HOOK's subscribers read it. False where nothing casts, pass left as it was and nothing
-// drawn. For shadows alone, in the render, outside any pass.
-bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass, float reach);
+// pass draws but what has a cog_no_shadow, or stands under smallest_size pixels large by pass's detail, 0 for none, of
+// which COG_SCENE_DRAW_HOOK's subscribers are not told. Its projection is orthographic, its near plane at 0. A thing
+// that stands up to reach before that, in metres, INFINITY for however far, wholly or in part, is drawn: pass is given
+// the projection with its near plane right before the nearest thing that casts, before COG_SCENE_DRAW_HOOK's
+// subscribers read it. False where nothing casts, pass left as it was and nothing drawn. For shadows alone, in the
+// render, outside any pass.
+bool scene_draw_casters(cog_scene scene, cog_scene_pass *pass, float reach, float smallest_size);
 
 // Scene's embedded resources (api.md, Resources): "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite",
 // "cog:shaders/text", "cog:shaders/clear", "cog:shaders/debug", "cog:materials/default" and the meshes
