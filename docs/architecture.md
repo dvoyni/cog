@@ -2068,6 +2068,59 @@ That a fragment stage that writes a colour may run so, with no colour target, wa
 - **Until a variant is ready its things are drawn without shadows,** and so they stay where it fails, which the log tells. Nothing vanishes.
 - **A lamp to be lit later is placed as the level loads, on a hidden entity,** its `cog_visibility` not visible, which has it off. The shaders then compile with the rest of the level, and not as the lamp is lit, when each material may stop a frame: a fade's variant took a phone about 150 ms. An intensity of 0 does not put a light out, since `cog_light` reads it as 1.
 
+**A surface that shows a shadow alone** lies on what is drawn already and darkens it where its lights are kept out: the ground in a photograph, the floor of a room seen through a phone's camera, or the painted ground of a 2D game. This is its shader whole, `shaders/shadow_alone.wgsl`, which `test-scene` runs as it stands on this page:
+
+```wgsl
+#include cog:wgsl/lighting
+
+// What the shadow is drawn in, linear, and in a how much of it there is where no light comes: under 1, since the light
+// of the sky still does.
+@group(1) @binding(0) var<uniform> shadow_color: vec4f;
+
+struct Fragment {
+    @builtin(position) position: vec4f,
+    @location(0) world_position: vec3f,
+    @location(1) normal: vec3f,
+    @location(2) @interpolate(flat) instance: u32,
+}
+
+@vertex fn vs_color(@builtin(instance_index) instance: u32, @location(0) position: vec3f,
+                    @location(1) normal: vec3f) -> Fragment {
+    let world = cog_world(instance);
+    let world_position = (world * vec4f(position, 1.0)).xyz;
+    return Fragment(scene.projection * scene.view * vec4f(world_position, 1.0), world_position,
+                    cog_normal_to_world(world, normal), instance);
+}
+
+@fragment fn fs_color(in: Fragment) -> @location(0) vec4f {
+    let normal = normalize(in.normal);
+    let layers = cog_layers(in.instance);
+    var unshadowed = 0.0;
+    var arriving = 0.0;
+    for (var i = 0u; i < scene.light_count; i++) {
+        if (lights[i].layers & layers) == 0u { continue; }
+        let light = cog_light_sample(lights[i], in.world_position);
+        let strength = dot(light.radiance, vec3f(1.0)) * dot(normal, light.direction);
+        if strength <= 0.0 { continue; }
+        unshadowed += strength;
+        arriving += strength * cog_shadow(i, in.world_position, normal);
+    }
+    // The share of the light that is kept out: none where none would come.
+    let shadow = (unshadowed - arriving) / max(unshadowed, 1e-6);
+    return vec4f(shadow_color.rgb, shadow_color.a * shadow);
+}
+```
+
+Its material blends, so the surface casts nothing itself:
+
+```json
+{"shader": "shaders/shadow_alone.wgsl", "blend": "alpha", "vars": {"shadow_color": "#00000099"}}
+```
+
+- **A flat mesh with it is laid where the ground is,** under the camera and the sun that the picture was taken with. Sprites cast nothing, so in a 2D game what stands on the ground is a flat mesh with a cutoff, or has one beside it that casts for it.
+- **Each light counts by how much of it comes there,** so a lamp that casts none makes the sun's shadow paler. A light that is to do neither shares no layer with the surface.
+- **With no shadows it draws nothing that is seen,** in a pipeline that does not ask for them and in a game that registers none.
+
 **A map is kept while nothing in it changes,** decided in [shadows: whether a map is drawn again when nothing in it moved](https://github.com/dvoyni/cog/issues/2486):
 
 - **Each frame cog makes one number of all that a map would show,** and where it is the one the map was drawn by, draws nothing. The light's own view is compared first, so the number is not made where that has changed: a sun's map goes with the camera, and while a camera moves only the spot lights' are kept.
@@ -2135,8 +2188,9 @@ scene_api->draw(scene, &pass);
 ```
 
 - **It picks the lights, draws the maps that have changed and makes the pass read them:** it fills bindings 4 to 7 of group 2, a buffer, the two textures and a sampler, and has the pass take the shadowed variants. 0 to 3 stay the pipeline's own. cog's forward pipeline is made of the same call.
-- **A camera's pass is drawn before the call is made for the next,** since they share the maps.
-- **A pass that has one of 4 to 7 set is refused,** with the last error. In a scene that never had a light that asks, and where no shadows are registered, the pass is left as it is.
+- **The pass has its camera and its targets before the call,** `size` being the targets', and its `detail` and `level_choice` where it gives them: what it shows is laid out first, as `scene_api->draw` then draws it, to find which lights light anything in it, and the maps show the levels that it does. So has it its own bindings, which the maps' passes get too: a shader that declares one is not drawn without it, in a map neither. A spot light's map is drawn once in a frame for all cameras, with the bindings of one of them, so the pipelines of a scene's cameras give the same ones, or a thing whose shader wants one may cast no shadow.
+- **A camera's pass is drawn before the call is made for the next,** since they share the maps, so a pass is made anew for each. What a pipeline draws between the two is its own affair, and a pass may be drawn several times.
+- **A pass of another camera, or of matrices of its own, is refused,** with the last error: a shader finds a light's shadow by the light's place in `lights`, which a pass lists by what its own view sees, and the cascades lie along the camera's view. So are a pass that has one of 4 to 7 set, and one that names no targets yet, or targets of another size. In a scene that never had a light that asks the pass is left as it is, and where no shadows are registered the call does nothing.
 - **A pipeline that does not call it works as before,** with `lit`, terrain and a game's shader, all lit.
 - **One that draws its own way** has the same in its own passes: matrices of a light, `camera_get_detail`'s measure, the name `depth`, and `shows_both_faces`, `depth_bias` and `depth_bias_slope` in `cog_scene_pass`, which any pass may set.
 

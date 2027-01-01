@@ -116,9 +116,10 @@ fn cog_read_cascades(first: u32, light: u32, position: vec3f, normal: vec3f) -> 
 }
 //#endif
 
-// How much of the light at place light in lights reaches position, from 0, in shadow, to 1, lit. normal: the surface's,
-// of length 1, in the world. 1 for a light that casts none, and in any pass without shadows. It says nothing of the
-// light's range, its cone or its layers. It may stand in a loop or a branch, and in the fragment stage alone.
+// How much of the light at place light in lights reaches position, from 0, in shadow, to 1, lit: with its cascade, its
+// edge, its bias and its fades. normal: the surface's, of length 1, in the world. 1 for a light that casts none, and in
+// any pass without shadows. It says nothing of the light's range, its cone or its layers. It may stand in a loop or a
+// branch, and in the fragment stage alone.
 fn cog_shadow(light: u32, position: vec3f, normal: vec3f) -> f32 {
 //#if IS_SHADOWED
     if light >= 256u { return 1.0; }

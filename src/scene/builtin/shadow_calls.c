@@ -47,8 +47,7 @@ cog_shadow_settings scene_get_shadow_settings(void) {
 }
 
 void scene_draw_shadows(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass) {
-    const scene_lights *lights = scene_get_lights(scene, "scene_draw_shadows");
-    if (lights && lights->has_asked_for_shadows && hooks.draw) hooks.draw(scene, camera, size, pass);
+    if (hooks.draw) hooks.draw(scene, camera, size, pass);
 }
 
 void scene_forget_shadows(cog_scene scene) {

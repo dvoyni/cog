@@ -154,11 +154,11 @@ static uint32_t find_brightest_suns(const scene_lights *lights, const seen_camer
     return count;
 }
 
-// Draws the map of sun for cascade, a part of what camera sees, of what casts up to caster_distance before it, 0 for
-// however far, into the layer of maps at place, and puts it into the buffer's maps there. Where nothing casts
-// into it none is drawn, what is put there has all lit, and it is false.
-static bool draw_cascade(const seen_camera *camera, const scene_light *sun, const scene_view_slice *cascade,
-                         float caster_distance, cog_gfx_texture maps, uint32_t place) {
+// Draws the map of sun for cascade, a part of what camera sees, whose picture the pass picture draws, of what casts up to
+// caster_distance before it, 0 for however far, into the layer of maps at place, and puts it into the buffer's maps
+// there. Where nothing casts into it none is drawn, what is put there has all lit, and it is false.
+static bool draw_cascade(const seen_camera *camera, const cog_scene_pass *picture, const scene_light *sun,
+                         const scene_view_slice *cascade, float caster_distance, cog_gfx_texture maps, uint32_t place) {
     const cog_shadow_settings *settings = &shadows.settings;
     // One more for the whole texels.
     const float border = scene_find_map_border(settings->sun_edge, settings->normal_bias) + 1;
@@ -169,12 +169,13 @@ static bool draw_cascade(const seen_camera *camera, const scene_light *sun, cons
         .projection = fitted.projection,
         .layers = sun->layers,
         .targets.depth = {.texture = maps, .layer = place, .clear = {1}},
-        .detail = scene_camera_get_detail(camera->scene, camera->entity, camera->size),
+        .detail = scene_get_picture_detail(camera->scene, picture, camera->size),
         .level_choice = settings->level_choice,
         .shows_both_faces = true,
         .depth_bias = settings->constant_bias,
         .depth_bias_slope = settings->slope_bias,
     };
+    scene_give_own_bindings(&pass, picture);
     // By a matrix of zeros every point is lit, whatever the layer holds.
     shadows.values.maps[place] = (gpu_shadow_map){};
     // What darkens its edge may stand beside it by the border, and by a corner of the samples that much across.
@@ -232,8 +233,8 @@ static cog_gfx_texture draw_suns(cog_scene scene, cog_entity entity, cog_size si
         const uint32_t first = i * layers;
         bool is_drawn = false;
         for (uint32_t c = 0; c < count; c++)
-            is_drawn |= draw_cascade(&camera, &lights->lights[suns[i].index], &cascades[i][c], shown->caster_distance,
-                                     maps, first + c);
+            is_drawn |= draw_cascade(&camera, pass, &lights->lights[suns[i].index], &cascades[i][c],
+                                     shown->caster_distance, maps, first + c);
         if (!is_drawn) continue;
         // Its first map's place and 1 more, and as strong as can be.
         values->lights[suns[i].place] = (first + 1) | 0xffffu << 16;
@@ -251,8 +252,56 @@ static cog_gfx_texture draw_suns(cog_scene scene, cog_entity entity, cog_size si
     return maps;
 }
 
-// Draws the maps that camera's picture reads, and has pass, its colour pass, read them.
+// Whether pass, drawn into targets of size, can be given the shadows that camera shows, failing call with why if not, but
+// for scene 0 and camera 0.
+static bool can_give_shadows(cog_scene scene, cog_entity camera, cog_size size, const cog_scene_pass *pass) {
+    static const char call[] = "scene_api->draw_shadows";
+    cog_world world;
+    if (!gfx_api->rendering()) {
+        core_api->fail_at_call(call, "valid only inside the render callback");
+        return false;
+    }
+    const cog_gfx_targets begun = gfx_api->pass_targets();
+    if (begun.depth != COG_GFX_FORMAT_NONE || scene_targets_have_color(&begun)) {
+        core_api->fail_at_call(call, "valid only outside passes: end the pass first");
+        return false;
+    }
+    if (!scene_camera_of(scene, camera, "camera", &world, call)) return false;
+    if (!pass) {
+        core_api->fail_at_call(call, "pass is NULL");
+        return false;
+    }
+    if (pass->binding_count > 8) {
+        core_api->fail_at_call(call, "pass->binding_count is %u, more than its 8 bindings", pass->binding_count);
+        return false;
+    }
+    for (uint32_t i = 4; i < pass->binding_count; i++) {
+        const cog_gfx_bind *bind = &pass->bindings[i];
+        if (!bind->buffer.id && !bind->texture.id && !bind->sampler.id && !bind->data.ptr) continue;
+        core_api->fail_at_call(call, "pass->bindings[%u] is set, and 4 to 7 are for the shadows: make a pass anew for "
+                                     "each call", i);
+        return false;
+    }
+    // Which lights the pass lists, and in which order, follows its view.
+    if (!cog_entity_equal(pass->camera, camera)) {
+        core_api->fail_at_call(call, "pass->camera is not camera, whose shadows are drawn");
+        return false;
+    }
+    // One whose size is not known yet draws nothing.
+    cog_size drawn;
+    if (scene_get_targets_size(&pass->targets, &drawn) && (drawn.w != size.w || drawn.h != size.h)) {
+        core_api->fail_at_call(call, "size is %d by %d, and that of pass->targets %d by %d", size.w, size.h, drawn.w,
+                               drawn.h);
+        return false;
+    }
+    return true;
+}
+
+// Draws the maps that camera's picture reads, and has pass, its colour pass, read them, once a light of scene's has asked.
 static void draw_shadows(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass) {
+    if (!can_give_shadows(scene, camera, size, pass) ||
+        !scene_get_lights(scene, "scene_api->draw_shadows")->has_asked_for_shadows)
+        return;
     const uint64_t frame = platform_api->loop_frames();
     if (shadows.settings_frame != frame) {
         const cog_camera_shadows before = shadows.settings.camera;

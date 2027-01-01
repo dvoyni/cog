@@ -8,6 +8,7 @@
 #include "cog.h"
 
 #include <stdint.h>
+#include <string.h>
 
 // What a game has set of them, or the defaults (shadow_settings.c), from any thread.
 COG_THREADSAFE void scene_store_shadow_settings(const cog_shadow_settings *settings);
@@ -54,6 +55,21 @@ typedef struct scene_view_slice {
     float from, to;               // metres along it
     float spread;                 // half its width and half its height there, each squared, added
 } scene_view_slice;
+
+// The measure by which picture, a pass of its camera's into targets of size, chooses levels: its own where it gives one.
+static inline cog_scene_detail scene_get_picture_detail(cog_scene scene, const cog_scene_pass *picture, cog_size size) {
+    if (!picture->detail.pixels) return scene_camera_get_detail(scene, picture->camera, size);
+    cog_scene_detail detail = picture->detail;
+    if (!detail.camera.index) detail.camera = picture->camera;
+    return detail;
+}
+
+// Gives map, a light's pass, bindings 0 to 3 of picture, the pipeline's own, since gfx refuses a draw whose shader declares
+// one that is not set, whatever entry point it draws by.
+static inline void scene_give_own_bindings(cog_scene_pass *map, const cog_scene_pass *picture) {
+    map->binding_count = picture->binding_count < 4 ? picture->binding_count : 4;
+    memcpy(map->bindings, picture->bindings, map->binding_count * sizeof *map->bindings);
+}
 
 // Whether shadows gives its cascades' ends, and not a share to find them by.
 bool scene_has_cascade_ends(const cog_camera_shadows *shadows);

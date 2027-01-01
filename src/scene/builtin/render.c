@@ -1704,6 +1704,13 @@ static cog_size targets_size(const cog_gfx_pass *targets, const char *call) {
     return texture_size(targets->depth.texture, targets->depth.mip, call);
 }
 
+bool scene_get_targets_size(const cog_gfx_pass *targets, cog_size *size) {
+    bool is_empty = !targets->depth.texture.id;
+    for (int i = 0; i < 4; i++) is_empty &= !targets->color[i].texture.id;
+    *size = targets_size(targets, nullptr);
+    return is_empty || size->w > 0;
+}
+
 // The part of pass's targets its view draws in, in target pixels: viewport, as view_of gives it, or all of them where
 // that is zero.
 static cog_rect drawn_area(const cog_scene_pass *pass, cog_rect viewport, const char *call) {
