@@ -3040,8 +3040,9 @@ The loader of glTF models, `.glb` and `.gltf`. It is no api and no plugin: one p
 // Registers the loader of glTF 2.0 models with core, for "*.gltf" and "*.glb": each a prefab, had by
 // ecs_api->prefab_get, with its meshes, materials and the images inside it under sub-ids, "hero.glb#mesh/3/0",
 // "hero.glb#material/2" and "hero.glb#image/3", with its skeletons, its skins and its motions, "hero.glb#skeleton/0",
-// "hero.glb#skin/0" and "hero.glb#motion/Walk", and with its lights, a cog_light each, their intensities times the
-// "light_scale" of its traits, 1/683 where they have none. cog_plugin_register_builtins_3d calls it.
+// "hero.glb#skin/0" and "hero.glb#motion/Walk", with the lists of its levels of detail, "hero.glb#mesh_lods/3/0" and
+// "hero.glb#material_lods/3/0", and with its lights, a cog_light each, their intensities times the "light_scale" of its
+// traits, 1/683 where they have none. cog_plugin_register_builtins_3d calls it.
 // It needs core registered before it, and ecs, scene and gfx by the time a model loads. Without mesh_anim a model's
 // bones are plain nodes, and its meshes have no morph targets. Images are read by the decoders the game registers. See
 // architecture.md, Models.

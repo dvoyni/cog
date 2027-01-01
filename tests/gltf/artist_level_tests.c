@@ -1,6 +1,7 @@
 // The levels of detail that an artist made in a model's file (architecture.md, Models, Levels in a file, and those cog
-// makes): which objects are levels of which by their names, what becomes of the model's tree and its meshes, at what
-// sizes they take over, where a level's vertices stand, and what is warned of. Each body is a child's, on headless.
+// makes): which objects are levels of which by their names, what becomes of the model's tree, its meshes and its
+// materials, at what sizes they take over, where a level's vertices stand, and what is warned of. Each body is a
+// child's, on headless.
 
 #include "gltf/good_files.h"
 #include "run.h"
@@ -16,11 +17,12 @@
 
 // ---- running
 
-static const char *file_text; // of the model loaded, whatever its id
+static const char *file_text, *traits_text; // of the model loaded, whatever its id; the latter NULL for none
 
 static cog_bytes get_file(const char *path) {
     if (strstr(path, "data.bin")) return get_levels_data();
-    return strstr(path, ".traits") ? (cog_bytes){} : (cog_bytes){file_text, strlen(file_text)};
+    const char *text = strstr(path, ".traits") ? traits_text : file_text;
+    return text ? (cog_bytes){text, strlen(text)} : (cog_bytes){};
 }
 
 static char logged[1024];
@@ -41,7 +43,8 @@ typedef struct made_mesh {
 
 static made_mesh made_meshes[32];
 static uint32_t made_count; // atomically, since threads make them
-static char lists[512];     // those made: of each its id, then each level's mesh and triangles and its size
+static char lists[512]; // those made: of each its id, then each level's mesh, triangles and size, or its material
+static char featured_materials[64]; // those made with features, each with its first
 
 static const cog_scene_api *wrapped_scene;
 static const cog_mesh_anim_api *wrapped_mesh_anim;
@@ -95,12 +98,30 @@ static cog_mesh_lods create_mesh_lods(cog_resource res, const cog_mesh_lod *lods
     return wrapped_scene->mesh_lods_create(res, lods, count);
 }
 
+static cog_material_lods create_material_lods(cog_resource res, const cog_material *materials, uint32_t count) {
+    size_t used = strlen(lists);
+    used += (size_t)snprintf(lists + used, sizeof lists - used, "%s%s:", used ? "; " : "", get_part(res.id));
+    for (uint32_t i = 0; i < count; i++)
+        used += (size_t)snprintf(lists + used, sizeof lists - used, " %s", get_part(materials[i].id));
+    return wrapped_scene->material_lods_create(res, materials, count);
+}
+
+static cog_material create_material(cog_resource res, const cog_material_desc *desc) {
+    const size_t used = strlen(featured_materials);
+    if (desc->feature_count)
+        snprintf(featured_materials + used, sizeof featured_materials - used, "%s %s;", get_part(res.id),
+                 desc->features[0]);
+    return wrapped_scene->material_create(res, desc);
+}
+
 static void *wrap_scene(void *, const void *current, uint32_t *) {
     static cog_scene_api api;
     wrapped_scene = current;
     api = *wrapped_scene;
     api.mesh_create = create_mesh;
     api.mesh_lods_create = create_mesh_lods;
+    api.material_lods_create = create_material_lods;
+    api.material_create = create_material;
     return &api;
 }
 
@@ -115,7 +136,7 @@ static void *wrap_mesh_anim(void *, const void *current, uint32_t *) {
 // Loads text to its end as the file of that id. Gives {0} where it fails.
 static cog_prefab load(const char *id, const char *text) {
     file_text = text;
-    *logged = *lists = '\0';
+    *logged = *lists = *featured_materials = '\0';
     made_count = 0;
     const cog_prefab prefab = ecs_api->prefab_get(id);
     while (core_api->get_resource_state(id) == COG_RESOURCE_PENDING && platform_api->test_step()) {}
@@ -171,7 +192,7 @@ static_assert(sizeof data == 204);
     ", \"type\": \"" type "\"}"
 #define ZEROS(count) "{\"componentType\": 5125, \"count\": " count ", \"type\": \"SCALAR\"}"
 #define FILE_OF(meshes, fields)                                                                                        \
-    "{\"asset\": {\"version\": \"2.0\"}, \"meshes\": [" meshes "], \"materials\": [{}, {}, {}], "                      \
+    "{\"asset\": {\"version\": \"2.0\"}, \"meshes\": [" meshes "], \"materials\": [{}, {}, {\"name\": \"Card\"}], "    \
     "\"accessors\": [" VECTORS("0", "3", "VEC3") ", " VECTORS("36", "3", "VEC3") ", " VECTORS("72", "3", "VEC4") ", "  \
     "{\"bufferView\": 1, \"componentType\": 5122, \"normalized\": true, \"count\": 3, \"type\": \"VEC3\"}, "           \
     "{\"bufferView\": 0, \"byteOffset\": 144, \"componentType\": 5123, \"count\": 3, \"type\": \"SCALAR\"}, "          \
@@ -181,8 +202,9 @@ static_assert(sizeof data == 204);
     "{\"buffer\": 0, \"byteOffset\": 120, \"byteLength\": 24, \"byteStride\": 8}], "                                   \
     "\"buffers\": [{\"byteLength\": 204, \"uri\": \"data.bin\"}], " fields "}"
 
-#define PART(indices, material)                                                                                        \
-    "{\"attributes\": {\"POSITION\": 0}, \"indices\": " indices ", \"material\": " material "}"
+#define PART(indices, material) PART_AT("0", indices, material)
+#define PART_AT(positions, indices, material)                                                                          \
+    "{\"attributes\": {\"POSITION\": " positions "}, \"indices\": " indices ", \"material\": " material "}"
 #define MESH(parts) "{\"primitives\": [" parts "]}"
 
 // Meshes of 400, 100, 16, 4 and 100 triangles, then of two parts of 200, and of fewer, in another order, of one of
@@ -245,7 +267,8 @@ static const struct {
            NODE("Oak_LOD3", WITH(8))),
      "-(mesh_lods/5/0 mesh_lods/5/1)",
      "mesh_lods/5/0: mesh/5/0(200) mesh_lods/5/0/1(100)<70 0<35 mesh_lods/5/0/3(4)<7; "
-     "mesh_lods/5/1: mesh/5/1(200) mesh_lods/5/1/1(16)<70 mesh_lods/5/1/2(4)<35 0<7", ""},
+     "mesh_lods/5/1: mesh/5/1(200) mesh_lods/5/1/1(16)<70 mesh_lods/5/1/2(4)<35 0<7; "
+     "material_lods/5/0: material/0 material/0 material/0 material/2", ""},
     // What is warned of.
     {NODES(NODE("Tree_LOD0", WITH(1)) ", " NODE("Tree_LOD1", WITH(0)) ", " NODE("Tree_LOD2", WITH(3) AT(1.5)) ", "
            NODE("Tree_LOD2.001", WITH(3)) ", " NODE("Tree_LOD2.002", WITH(2))),
@@ -351,6 +374,62 @@ TEST(what_a_skin_bends_is_no_level_by_its_name) {
     CHECK_CHILD_PASSED(loads_skinned_levels);
 }
 
+// ---- parts
+
+static void check_floats(const float *expected, const float *actual, uint32_t count) {
+    for (uint32_t i = 0; i < count; i++) CHECK_EQ_FLOAT(expected[i], actual[i], 1e-5f);
+}
+
+// A tree of a trunk and of larger leaves, then a card of another material for both, turned by the model's traits, then
+// three parts for the two places.
+static const char tree_text[] = FILE_OF(
+    MESH(PART("12", "0") ", " PART_AT("5", "12", "1")) ", " MESH(PART("10", "2")) ", "
+    MESH(PART("11", "2") ", {\"attributes\": {\"POSITION\": 0}, \"indices\": 11}, " PART("11", "2")),
+    "\"nodes\": [" NODE("Tree_LOD0", WITH(0)) ", " NODE("Tree_LOD1", WITH(1)) ", " NODE("Tree_LOD2", WITH(2)) "]");
+
+static void check_parts(void) {
+    traits_text = "{\"materials\": {\"Card\": {\"features\": [\"FACE_CAMERA\"]}}}";
+    const cog_prefab prefab = load("tree.gltf", tree_text);
+    CHECK(prefab.id);
+    // The trunk's box is by the root of 2/3 as large as the tree's, and so are its sizes.
+    CHECK_EQ_STR("mesh_lods/0/0: mesh/0/0(200) mesh_lods/0/0/1(16)<57.1548 mesh_lods/0/0/2(4)<11.431; "
+                 "mesh_lods/0/1: mesh/0/1(200) 0<70 mesh_lods/0/1/2(4)<14; "
+                 "material_lods/0/0: material/0 material/2 material/2; "
+                 "material_lods/0/1: material/1 material/1 material/default", lists);
+    CHECK_EQ_STR("material/2 FACE_CAMERA;", featured_materials);
+    CHECK_EQ_STR("\"tree.gltf\": nodes[2] \"Tree_LOD2\" has more materials than nodes[0], whose level of detail it is, "
+                 "has places for, so what has them is left out: meshes[2].primitives[2], the first of 1", logged);
+    // An entity with a list of materials has it in the place of its own.
+    const cog_world world = ecs_api->world_create();
+    scene_api->create(world);
+    cog_entity root;
+    const cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
+    CHECK(ecs_api->command_buffer_instantiate_prefab(
+        buffer, &(cog_prefab_copies){.prefab = prefab, .count = 1, .roots = &root}));
+    ecs_api->world_submit(world, buffer);
+    ecs_api->world_drain_buffers(world);
+    const cog_entity trunk = scene_api->node_get_first_child(world, root);
+    const cog_material_lods *materials = ecs_api->entity_read(world, trunk, scene_api->material_lods_component());
+    CHECK(materials);
+    CHECK_EQ_STR("material_lods/0/0", get_part(materials->id));
+    CHECK(!ecs_api->entity_read(world, trunk, scene_api->material_component())); // scene gives it at an update
+    // Each part is measured where the whole tree is nearest to a camera: by its own box the trunk, which reaches less
+    // far, would go before the leaves do.
+    for (cog_entity part = trunk; part.index; part = scene_api->node_get_next_sibling(world, part)) {
+        const cog_local_bounds *bounds = ecs_api->entity_read(world, part, scene_api->local_bounds_component());
+        CHECK(bounds);
+        check_floats((float[]){0, 0, 0, 1, 1, 1}, &bounds->box.min.x, 6);
+    }
+}
+
+TEST_CHILD(loads_levels_of_parts) {
+    run(check_parts);
+}
+
+TEST(a_card_takes_a_missing_parts_place_with_its_material_and_all_parts_change_at_one_distance) {
+    CHECK_CHILD_PASSED(loads_levels_of_parts);
+}
+
 // ---- where a level stands
 
 #define ALL_OF "\"attributes\": {\"POSITION\": 0, \"NORMAL\": 1, \"TANGENT\": 2}"
@@ -370,10 +449,6 @@ static const char placed_text[] = FILE_OF(
     NODE("Flag_LOD3", WITH(3) AT(10) ", \"scale\": [-2, 2, 2]") "], "
     "\"animations\": [{\"name\": \"Wave\", \"samplers\": [{\"input\": 6, \"output\": 7}], "
     "\"channels\": [" CHANNEL("1") ", " CHANNEL("2") "]}]");
-
-static void check_floats(const float *expected, const float *actual, uint32_t count) {
-    for (uint32_t i = 0; i < count; i++) CHECK_EQ_FLOAT(expected[i], actual[i], 1e-5f);
-}
 
 static void check_level(const char *id, const float vertices[3][10], const uint32_t indices[3]) {
     const made_mesh *made = find_made(id);
