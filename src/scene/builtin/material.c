@@ -1095,6 +1095,16 @@ bool scene_material_has_ready_bindings(cog_material material, const char *call) 
     return m->has_ready_bindings = true;
 }
 
+uint64_t scene_material_mix_bindings(cog_material material, uint64_t number, const char *call) {
+    struct material *m = scene_find_ready(material.id, &material_type, call);
+    for (uint32_t i = 0; m && i < m->binding_count; i++) {
+        if (m->bindings[i].slot < 0) continue;
+        const cog_gfx_bind bind = find_drawn_bind(&m->bindings[i]);
+        number = scene_mix_bind(number, &bind);
+    }
+    return number;
+}
+
 void scene_material_set_group_1(cog_material material, const char *call) {
     struct material *m = scene_find_ready(material.id, &material_type, call);
     if (!m) return;

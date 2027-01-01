@@ -6,6 +6,7 @@
 #include "gfx/api.h"
 #include "platform/api.h"
 #include "scene/api.h"
+#include "scene/content_number.h"
 #include "scene/nearest_point.h"
 #include "terrain/builtin/terrain.h"
 #include "cog.h"
@@ -105,6 +106,7 @@ typedef struct patch_choice {
     uint32_t plane_count;
     uint32_t *numbers; // where the patches chosen go; NULL = they are only counted
     uint32_t count;
+    bool is_sliding; // whether a vertex of one may be on its way to the next level
 } patch_choice;
 
 // How far off the shader may draw a vertex, since it puts a terrain at a whole grid step, a hundredth of one off at
@@ -144,16 +146,20 @@ static bool has_left_level(const patch_choice *choice, cog_box box, uint32_t lev
     return get_square_pixels(choice, level, nearest) <= 0.99f * least_square_pixels;
 }
 
-// Whether every vertex of a patch of level stays in its box as it slides. It does until it slides past the level whose
-// one square is as large as the patch, so this asks whether such a square, at the box's farthest point, is still too
-// large on the screen for that to begin. It is not in a tiny picture, or at a detail far below 1.
-static bool is_kept_in_box(const patch_choice *choice, cog_box box, uint32_t level) {
+// Whether no vertex in box has begun to slide off level's grid: whether a square of it, at the box's farthest point, is
+// still too large on the screen for that.
+static bool is_on_level(const patch_choice *choice, cog_box box, uint32_t level) {
     const cog_vec3 view = choice->detail.position;
     const cog_vec3 farthest = {view.x - box.min.x > box.max.x - view.x ? box.min.x : box.max.x,
                                view.y - box.min.y > box.max.y - view.y ? box.min.y : box.max.y,
                                view.z - box.min.z > box.max.z - view.z ? box.min.z : box.max.z};
-    const uint32_t patch_level = level + (uint32_t)__builtin_ctz(choice->terrain->patch_squares);
-    return get_square_pixels(choice, patch_level, farthest) * slide_start * 0.99f >= least_square_pixels;
+    return get_square_pixels(choice, level, farthest) * slide_start * 0.99f >= least_square_pixels;
+}
+
+// Whether every vertex of a patch of level stays in its box as it slides. It does until it slides past the level whose
+// one square is as large as the patch. It does not in a tiny picture, or at a detail far below 1.
+static bool is_kept_in_box(const patch_choice *choice, cog_box box, uint32_t level) {
+    return is_on_level(choice, box, level + (uint32_t)__builtin_ctz(choice->terrain->patch_squares));
 }
 
 // The range that the vertices of the patch at x, z of level stand in. In a terrain with holes one on a hole's mark has
@@ -182,7 +188,11 @@ static void choose_patches(patch_choice *choice, uint32_t x, uint32_t z, uint32_
         {(float)(x + 1) * side, terrain_get_metres(terrain, range.greatest), (float)(z + 1) * side}};
     if (crossed && is_out_of_view(choice, box, &crossed) && is_kept_in_box(choice, box, level)) return;
     if (!level || has_left_level(choice, box, level - 1)) {
-        if (choice->numbers) choice->numbers[choice->count] = make_number(x, z, level);
+        if (choice->numbers) {
+            choice->numbers[choice->count] = make_number(x, z, level);
+            choice->is_sliding = choice->is_sliding || (level + 1 < terrain_count_mips(terrain) &&
+                                                        !is_on_level(choice, box, level));
+        }
         choice->count++;
         return;
     }
@@ -220,6 +230,14 @@ static void draw_terrain(const cog_scene_draw_data *draw, uint32_t place, const 
     metric_count(&patches_drawn, choice.count);
     choice.count = 0;
     choose_patches(&choice, 0, 0, largest, all_planes);
+    // By how large things stand in the view too where a vertex slides by it.
+    uint64_t version = terrain->drawn_change_count;
+    if (choice.is_sliding) {
+        const float measure[] = {draw->detail.position.x, draw->detail.position.y, draw->detail.position.z,
+                                 draw->detail.pixels};
+        version = scene_mix_bytes(version, measure, sizeof measure);
+    }
+    draw->versions[place] = version;
 }
 
 // Has the GPU's copies made of what the world shows in chunks, once a frame however many views it is drawn in. Those

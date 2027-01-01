@@ -10,6 +10,8 @@
 // written. Where the buffer is too small one of more room takes its place, with all the CPU wrote in the frame, and the
 // hook is called for the vertices of the views before too, whoever asked in this one, since it may draw them; the views
 // drawn before keep theirs.
+//
+// Each thing's joints' matrices have a content number too, made as a shadow's map that they are in first asks.
 
 #include "gfx/api.h"
 #include "scene/builtin/scene.h"
@@ -32,13 +34,14 @@ uint64_t scene_uploaded_joint_matrices_get(void) {
 void scene_moved_begin_frame(scene_moved *moved) {
     moved->step_count = 1;
     moved->written_count = moved->uploaded_run = moved->run_count = 0;
-    moved->has_vertices = false;
+    moved->has_vertices = moved->is_asked = false;
 }
 
 void scene_moved_free(scene_moved *moved) {
     const cog_core_api *core = core_api;
     core->free(moved->given);
     core->free(moved->written);
+    core->free(moved->written_numbers);
     core->free(moved->runs);
     gfx_api->buffer_destroy(moved->buffer);
 }
@@ -57,7 +60,12 @@ void *scene_make_room(void *items, uint32_t *capacity, uint32_t count, size_t si
 // Room for count steps that the CPU writes, giving in *place where they go in the buffer.
 static cog_joint_matrix *add_written(scene_moved *moved, uint32_t count, uint32_t *place) {
     const uint32_t first = moved->written_count, end = first + count;
+    uint32_t capacity = moved->written_capacity;
+    moved->written_numbers =
+        scene_make_room(moved->written_numbers, &capacity, end, sizeof *moved->written_numbers);
     moved->written = scene_make_room(moved->written, &moved->written_capacity, end, sizeof *moved->written);
+    memset(&moved->written_numbers[first], 0, count * sizeof *moved->written_numbers);
+    moved->written_numbers[first] = 1;
     // The last run goes on where it is not uploaded yet and nothing else was given a place since.
     const scene_moved_run *last = moved->run_count > moved->uploaded_run ? &moved->runs[moved->run_count - 1] : nullptr;
     if (!last || last->place + (first - last->first) != moved->step_count) {
@@ -96,6 +104,34 @@ uint32_t scene_moved_add_places(scene_moved *moved, scene_moved_places places) {
     // They take a step, so that everything the CPU writes is of one size, and the rest of it is never read.
     memcpy(add_written(moved, 1, &place), &places, sizeof places);
     return place * vertices_a_step | 1u << 31;
+}
+
+// The number of the step that place leads to, NULL where the CPU wrote none there.
+static uint64_t *find_written_number(const scene_moved *moved, uint32_t place) {
+    uint32_t first = 0, end = moved->run_count; // the last run that begins at place or before is among those
+    while (end - first > 1) {
+        const uint32_t middle = (first + end) / 2;
+        *(moved->runs[middle].place <= place ? &first : &end) = middle;
+    }
+    if (first == end || place < moved->runs[first].place) return nullptr;
+    const uint32_t step = moved->runs[first].first + (place - moved->runs[first].place);
+    return step < moved->written_count ? &moved->written_numbers[step] : nullptr;
+}
+
+void scene_moved_mark_joints(scene_moved *moved, uint32_t first_joint) {
+    uint64_t *number = find_written_number(moved, first_joint);
+    if (number && !*number) *number = 1;
+}
+
+uint64_t scene_moved_get_joints_number(scene_moved *moved, uint32_t first_joint) {
+    uint64_t *number = find_written_number(moved, first_joint);
+    if (!number) return 0;
+    if (*number > 1) return *number;
+    const size_t first = (size_t)(number - moved->written_numbers);
+    size_t end = first + 1;
+    while (end < moved->written_count && !moved->written_numbers[end]) end++;
+    // Never one of the two that say where it begins.
+    return *number = scene_mix_bytes(0, &moved->written[first], (end - first) * sizeof *moved->written) | 2;
 }
 
 void scene_moved_upload(cog_scene scene, scene_moved *moved) {

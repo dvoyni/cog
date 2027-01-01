@@ -3,6 +3,7 @@
 #ifndef COG_SCENE_H
 #define COG_SCENE_H
 
+#include "scene/content_number.h"
 #include "scene/linear_color.h"
 #include "scene/nearest_point.h"
 #include "ecs/api.h"
@@ -438,6 +439,8 @@ typedef struct scene_moved {
     scene_moved_entity *given; // each entity's, by its slot in the mirror; NULL where the hook has no subscribers
     uint32_t step_count;       // given a place in the frame, the first, nobody's, among them
     cog_joint_matrix *written; // what the CPU writes in the frame, matrices and places, a step each
+    uint64_t *written_numbers; // for each of those, 0 for one that goes on what is before it, 1 where a thing's begin,
+                               // and there, once asked for, the content number of all of that
     uint32_t written_count, written_capacity;
     scene_moved_run *runs;
     uint32_t run_count, run_capacity, uploaded_run; // those before uploaded_run have gone up
@@ -452,6 +455,12 @@ typedef struct scene_moved {
 void scene_moved_begin_frame(scene_moved *moved);
 
 void scene_moved_free(scene_moved *moved);
+
+// Tells moved that a thing's joints' matrices begin at first_joint.
+void scene_moved_mark_joints(scene_moved *moved, uint32_t first_joint);
+
+// The content number of the joints' matrices that begin at first_joint, marked, up to where another thing's begin.
+uint64_t scene_moved_get_joints_number(scene_moved *moved, uint32_t first_joint);
 
 // The number of an instance given places, moved vertices' among them, which leads cog:wgsl/moved to a copy of them in
 // the buffer, so before the upload. That of one given no vertices is its first_joint alone.
@@ -680,15 +689,25 @@ bool scene_get_targets_size(const cog_gfx_pass *targets, cog_size *size);
 void scene_forget_shadows(cog_scene scene);
 void scene_release_shadows(void);
 
+typedef enum scene_map_content {
+    SCENE_MAP_EMPTY,    // nothing casts
+    SCENE_MAP_KEPT,     // the map shows it all already
+    SCENE_MAP_LAID_OUT, // it is to be drawn
+} scene_map_content;
+
 // Lays out what casts a shadow for pass, a pass named "depth" of a light's view (render.c), by which scene_draw then draws
 // it, in any texture: all that such a pass draws but what has a cog_no_shadow, or stands under smallest_size pixels large
 // by pass's detail, which is set, 0 for none, of which COG_SCENE_DRAW_HOOK's subscribers are not told. It is culled by
 // swept, or for NULL by the frustum of its matrices. A directional light's projection is orthographic, its near plane
 // at 0. What swept leaves may stand before that, and so pass is given the projection with its near plane right before
 // the nearest of what casts that stands before the map, by its box, before COG_SCENE_DRAW_HOOK's subscribers read it. A
-// spot light's is a perspective one, which stays as it is. False where nothing casts, pass left as it was. For shadows
-// alone, in the render, outside any pass.
-bool scene_lay_out_casters(cog_scene scene, cog_scene_pass *pass, const scene_frustum *swept, float smallest_size);
+// spot light's is a perspective one, which stays as it is. Where nothing casts pass is left as it was.
+// Where number is given it has the content number of what the map holds, drawn by the same view, or 0 for none, and is
+// given that of what it is to show, drawn into depth's format by the pipelines there are: where the two are one nothing
+// is laid out. 0 again where that cannot be told: for a thing of a game's own shader, one whose id does not begin with
+// "cog:", and while what something binds is not ready. For shadows alone, in the render, outside any pass.
+scene_map_content scene_lay_out_casters(cog_scene scene, cog_scene_pass *pass, const scene_frustum *swept,
+                                        float smallest_size, cog_gfx_format depth, uint64_t *number);
 
 // Asks for the pipelines that scene_draw would draw pass with, one of depth alone that it has just drawn, into a target
 // of depth's format and by pass's bias: false while one that no other stands in for is still compiled. One that failed is
@@ -894,6 +913,15 @@ bool scene_material_ready(cog_material material, cog_component *instance_compone
 // slot's default is drawn in its place. Each is asked about only until all are, and again once one is set or the
 // device was lost. A stale handle fails call. The render callback's, or a gather's, one thread at a time.
 bool scene_material_has_ready_bindings(cog_material material, const char *call);
+
+// number with all that material, a ready one, binds, its vars among it, after it. The render callback's.
+uint64_t scene_material_mix_bindings(cog_material material, uint64_t number, const char *call);
+
+// number with bind after it, its data by its bytes.
+static inline uint64_t scene_mix_bind(uint64_t number, const cog_gfx_bind *bind) {
+    const uint64_t numbers[] = {bind->buffer.id, bind->offset, bind->size, bind->texture.id, bind->sampler.id};
+    return scene_mix_bytes(scene_mix_bytes(number, numbers, sizeof numbers), bind->data.ptr, bind->data.size);
+}
 
 // The instance components every material made so far names, each once, in the order first named: up to capacity of
 // them into components, giving how many there are. From any thread.

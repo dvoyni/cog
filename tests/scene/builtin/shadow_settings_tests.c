@@ -245,6 +245,7 @@ static void check_drawn_by(cog_gfx_format depth, float constant_bias, float slop
 }
 
 static void changing_maps(void) {
+    redraw_every_map();
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     scene_inspect(true);
     const cog_camera camera = {.fov_y = 1, .far_plane = 400};

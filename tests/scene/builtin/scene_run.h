@@ -227,6 +227,17 @@ static inline bool settle_embedded(const char *id, const cog_resource_type *type
     "}\n"
     "@fragment fn fs_color(in: Out) -> @location(0) vec4f { return instances[cog_slot(in.i)]; }\n";
 
+static inline cog_light *write_light(cog_entity light) {
+    return ecs_api->entity_write(scene_world, light, scene_api->light_component());
+}
+
+// Has each shadow's map drawn in every frame, for a test that looks at the passes that draw them.
+static inline void redraw_every_map(void) {
+    cog_shadow_settings settings = scene_api->get_shadow_settings();
+    settings.always_redraw = true;
+    scene_api->set_shadow_settings(&settings);
+}
+
 // The passes the last frame that drew any drew, read through scene's inspection hook, failing the test unless there
 // are count.
 static inline const scene_inspected_pass *passes_drawn(uint32_t count) {

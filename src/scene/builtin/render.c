@@ -249,14 +249,15 @@ typedef struct layout {
 } layout;
 
 // What a view shows, as COG_SCENE_DRAW_HOOK's subscribers are told of it, a row for each entity, and two for one that
-// fades, one after the other: the entity, what the row draws, its place among the render's seen nodes, and where its
-// joints' matrices and its moved vertices begin.
+// fades, one after the other: the entity, what the row draws, its place among the render's seen nodes, where its
+// joints' matrices and its moved vertices begin, and the number of what was written for it to the GPU.
 typedef struct told_view {
     cog_entity *entities;
     cog_mesh *meshes;
     cog_material *materials;
     uint32_t *seen;
     uint32_t *first_joints, *first_vertices; // in one block at first_joints
+    uint64_t *versions;
     uint32_t count, capacity;
 } told_view;
 
@@ -368,6 +369,7 @@ void scene_render_free(scene_render *r) {
     core->free(r->told.materials);
     core->free(r->told.seen);
     core->free(r->told.first_joints);
+    core->free(r->told.versions);
     scene_drawing_list_free(&r->drawings);
     scene_moved_free(&r->moved);
     gfx_api->buffer_destroy(r->zeros);
@@ -1603,6 +1605,7 @@ static void reserve_told(told_view *told, uint32_t count) {
     told->seen = core->realloc(told->seen, told->capacity * sizeof *told->seen);
     told->first_joints = core->realloc(told->first_joints, told->capacity * 2 * sizeof *told->first_joints);
     told->first_vertices = told->first_joints + told->capacity;
+    told->versions = core->realloc(told->versions, told->capacity * sizeof *told->versions);
 }
 
 // Adds to r's told a row of what is at place among its seen nodes, where a view shows it.
@@ -1618,6 +1621,7 @@ static void add_told(scene_render *r, uint32_t place) {
     told->seen[row] = place;
     told->first_joints[row] = r->moved.given[slot].first_joint;
     told->first_vertices[row] = 0;
+    told->versions[row] = 0;
 }
 
 // Calls COG_SCENE_DRAW_HOOK's subscribers, where there are any, with the entities l's view, culled to frustum, shows
@@ -1627,10 +1631,10 @@ static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, c
                                   cog_arena *arena) {
     l->has_moved = l->has_numbers = false;
     l->repeated_count = 0;
-    if (!r->draw_hook.id) return;
     told_view *told = &r->told;
-    reserve_told(told, r->count + l->second_count);
     told->count = 0;
+    if (!r->draw_hook.id) return;
+    reserve_told(told, r->count + l->second_count);
     for (uint32_t i = 0; i < r->count; i++) {
         add_told(r, i);
         if (r->seen_nodes[i].share) add_told(r, r->count + i);
@@ -1643,7 +1647,7 @@ static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, c
     cog_hook_trigger(r->draw_hook,
                      &(cog_scene_draw_data){scene, told->entities, told->count, told->meshes, told->materials,
                                             told->first_joints, told->first_vertices, l->v.view, l->v.projection,
-                                            l->v.detail, planes, frustum->count});
+                                            l->v.detail, planes, frustum->count, told->versions});
     r->calling_draw_subscribers = false;
     for (uint32_t i = 0; i < told->count; i++) {
         const uint32_t place = told->seen[i];
@@ -1655,7 +1659,9 @@ static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, c
             if (written.first_joint == given->first_joint) written.first_joint = told->first_joints[i];
             written.first_vertices[1] = told->first_vertices[i];
         }
+        const bool has_new_joints = written.first_joint && written.first_joint != given->first_joint;
         *given = written;
+        if (has_new_joints) scene_moved_mark_joints(&r->moved, written.first_joint);
         l->has_moved |= (written.first_joint | written.first_vertices[0] | written.first_vertices[1]) != 0;
     }
     if (r->drawings.count) apply_drawings(r, l, arena);
@@ -1675,10 +1681,8 @@ static layout *add_layout(scene_render *r, const view *v, const scene_frustum *f
     return l;
 }
 
-// Lays out and uploads l, the last that r, scene's, culled to frustum, COG_SCENE_DRAW_HOOK's subscribers called first.
-static void finish_layout(cog_scene scene, scene_render *r, layout *l, const scene_frustum *frustum,
-                          cog_arena *arena) {
-    call_draw_subscribers(scene, r, l, frustum, arena);
+// Lays out and uploads l, the last that r, scene's, culled, for which COG_SCENE_DRAW_HOOK's subscribers were called.
+static void finish_layout(cog_scene scene, scene_render *r, layout *l, cog_arena *arena) {
     lay_out(r, l);
     if (l->batch_count) l->buffer = upload(r, l, arena);
     scene_moved_upload(scene, &r->moved);
@@ -1690,7 +1694,8 @@ static const layout *layout_of(cog_scene scene, scene_render *r, const view *v, 
         if (is_same_view(&r->layouts[i].v, v)) return &r->layouts[i];
     const scene_frustum frustum = scene_frustum_of(cog_mat4_mul(v->projection, v->view));
     layout *l = add_layout(r, v, &frustum);
-    finish_layout(scene, r, l, &frustum, arena);
+    call_draw_subscribers(scene, r, l, &frustum, arena);
+    finish_layout(scene, r, l, arena);
     return l;
 }
 
@@ -2053,6 +2058,13 @@ static bool is_casting(const look *p, const char *call) {
     return !is_sprite_or_text(p) && scene_material_desc(p->material, &desc, call) && scene_is_drawn_in_depth(&desc);
 }
 
+// For each of r's looks, whether what it draws casts a shadow. Calling its subscribers may add looks.
+static const bool *list_casting(const scene_render *r, cog_arena *arena, const char *call) {
+    bool *casting = COG_ARENA_ALLOC_ARRAY(arena, bool, r->look_count);
+    for (uint32_t i = 0; i < r->look_count; i++) casting[i] = is_casting(&r->looks[i], call);
+    return casting;
+}
+
 // Whether what is drawn by look p reads shadows, by the variant of its shader that does.
 static bool is_receiving(const look *p, const char *call) {
     cog_material_desc desc;
@@ -2085,12 +2097,11 @@ static void leave_out_shadowless(scene_render *r, const cog_scene_detail *detail
     }
 }
 
-// How far before v, toward what it looks away from, the nearest of what casts among r's seen nodes reaches: -INFINITY
-// where nothing casts. Of each box no more counts than what stands before an orthographic view's square picture, since
-// land reaches kilometres past it. Of a perspective view it tells only whether anything casts.
-static float find_nearest_caster(const scene_render *r, const view *v, cog_arena *arena, const char *call) {
-    bool *casting = COG_ARENA_ALLOC_ARRAY(arena, bool, r->look_count);
-    for (uint32_t i = 0; i < r->look_count; i++) casting[i] = is_casting(&r->looks[i], call);
+// How far before v, toward what it looks away from, the nearest of what casts among r's seen nodes, by casting, which
+// has each look's, reaches: -INFINITY where nothing casts. Of each box no more counts than what stands before an
+// orthographic view's square picture, since land reaches kilometres past it. Of a perspective view it tells only
+// whether anything casts.
+static float find_nearest_caster(const scene_render *r, const view *v, const bool *casting) {
     float nearest = -INFINITY;
     for (uint32_t i = 0; i < r->count; i++) {
         const seen_node *seen = &r->seen_nodes[i], *second = seen->share ? seen + r->count : seen;
@@ -2188,21 +2199,146 @@ bool scene_find_receivers(cog_scene scene, const cog_scene_pass *pass, const sce
     return nearest <= farthest;
 }
 
-bool scene_lay_out_casters(cog_scene scene, cog_scene_pass *pass, const scene_frustum *swept, float smallest_size) {
+// Whether all that given, NULL for nothing, binds can be drawn with. A stale handle fails the draw that binds it.
+static bool is_given_ready(const scene_given *given) {
+    for (uint32_t i = 0; given && i < given->binding_count; i++) {
+        const cog_gfx_bind *bind = &given->bindings[i];
+        const uint64_t id = bind->texture.id ? bind->texture.id : bind->buffer.id;
+        const cog_gfx_resource kind = bind->texture.id ? COG_GFX_RESOURCE_TEXTURE : COG_GFX_RESOURCE_BUFFER;
+        if (id && !scene_find_ready(id, gfx_resource_type_get(kind), nullptr)) return false;
+    }
+    return true;
+}
+
+// What of a look is in a map: its content number, which each of its things goes on from, apart for those that fade, 0
+// until one is met.
+typedef struct numbered_look {
+    uint64_t number, fading_number;
+    bool has_cutoff;
+} numbered_look;
+
+// A map's content number in the making.
+typedef struct map_numbering {
+    scene_render *render;
+    const layout *l; // its render's last, its view culled and its subscribers called
+    const cog_scene_pass *pass;
+    cog_gfx_targets targets;
+    const cog_world_head *world;
+    const bool *casting;  // for each of the render's looks
+    numbered_look *looks; // beside them
+    uint64_t sum;
+    const char *call;
+} map_numbering;
+
+// The content number of look p, whose material is desc, as the map has those of it that fade or not: 0 where it cannot
+// be told (see scene_lay_out_casters).
+static uint64_t make_look_number(const map_numbering *n, const look *p, const cog_material_desc *desc,
+                                 bool is_fading) {
+    const char *shader = core_api->resource_id_of(desc->shader.id);
+    if (!shader || strncmp(shader, "cog:", 4) || !scene_material_has_ready_bindings(p->material, n->call) ||
+        !is_given_ready(p->given))
+        return 0;
+    const scene_mesh *mesh = p->drawn;
+    const cog_gfx_pipeline pipeline =
+        scene_material_pipeline(p->material, n->pass, mesh, p->mirrored, is_fading,
+                                p->given ? p->given->flags : (scene_flag_names){}, &n->targets, n->call).pipeline;
+    // Until its pipeline is ready nothing is drawn.
+    const uint64_t pipeline_state = pipeline.id ? gfx_api->pipeline_get_state(pipeline) : COG_RESOURCE_PENDING;
+    const uint64_t numbers[] = {p->material.id,     mesh->vertices.id, mesh->indices.id, mesh->vertex_count,
+                                mesh->index_count, mesh->first_index, pipeline.id,      pipeline_state};
+    uint64_t number = scene_mix_bytes(1, numbers, sizeof numbers);
+    // Without a cutoff none of a material's values changes what is solid.
+    if (desc->alpha_cutoff != 0) number = scene_material_mix_bindings(p->material, number, n->call);
+    const cog_vec4 detail = pack_detail(&n->l->v.detail); // the camera's, which a card turns to
+    for (uint32_t i = 0; i < desc->feature_count; i++)
+        if (!strcmp(desc->features[i], "FACE_CAMERA")) number = scene_mix_bytes(number, &detail, sizeof detail);
+    if (!p->given) return number;
+    for (uint32_t i = 0; i < p->given->binding_count; i++) number = scene_mix_bind(number, &p->given->bindings[i]);
+    return scene_mix_bytes(number, p->given->flags.text, p->given->flags.size);
+}
+
+// The look of a thing seen as seen, where n's map has it, NULL where it does not.
+static numbered_look *find_numbered_look(const map_numbering *n, const seen_node *seen) {
+    return seen->visibility >= OPAQUE && n->casting[seen->look] ? &n->looks[seen->look] : nullptr;
+}
+
+// Makes the number of the look of a thing seen as seen, where n's map has it: false where that cannot be told.
+static bool number_look(const map_numbering *n, const seen_node *seen) {
+    numbered_look *of = find_numbered_look(n, seen);
+    uint64_t *number = !of ? nullptr : seen->share ? &of->fading_number : &of->number;
+    if (!number || *number) return true;
+    const look *p = &n->render->looks[seen->look];
+    cog_material_desc desc;
+    if (!scene_material_desc(p->material, &desc, n->call)) return false;
+    of->has_cutoff = desc.alpha_cutoff != 0;
+    return *number = make_look_number(n, p, &desc, seen->share);
+}
+
+// Adds to n's sum the thing in slot, seen as seen, whose look has its number, where n's map has it.
+static void add_to_number(map_numbering *n, const seen_node *seen, uint32_t slot) {
+    const numbered_look *of = find_numbered_look(n, seen);
+    if (!of) return;
+    scene_render *r = n->render;
+    const cog_record *record = cog_world_record(n->world, r->nodes[slot].entity);
+    uint64_t number = scene_mix_number(seen->share ? of->fading_number : of->number, seen->share);
+    const cog_world_transform *stands = cog_record_value(record, scene_components.world_transform);
+    if (stands) number = scene_mix_bytes(number, stands, sizeof *stands);
+    const cog_tint *tint = of->has_cutoff ? cog_record_value(record, scene_components.tint) : nullptr;
+    if (tint) number = scene_mix_bytes(number, tint, sizeof *tint);
+    if (r->looks[seen->look].numbered) {
+        const uint32_t row = get_drawing_row(r, slot | (uint32_t)seen->share << scene_share_shift);
+        const scene_drawing *drawing = scene_drawing_list_get(&r->drawings, row);
+        number = scene_mix_bytes(number, &r->drawings.numbers[drawing->first_number],
+                                 drawing->count * sizeof *r->drawings.numbers);
+    } else if (n->l->has_moved && r->moved.given[slot].first_joint) {
+        number = scene_mix_number(number, scene_moved_get_joints_number(&r->moved, r->moved.given[slot].first_joint));
+    }
+    n->sum += number;
+}
+
+// The content number of what l, r's last, its view culled and its subscribers called, shows in the map that pass draws
+// into a target of depth's format, 0 where it cannot be told (see scene_lay_out_casters). What each thing adds is
+// summed up, so that the order they are drawn in, which a map does not show, makes no other.
+static uint64_t make_map_number(scene_render *r, const layout *l, const cog_scene_pass *pass, cog_gfx_format depth,
+                                cog_arena *arena, const char *call) {
+    map_numbering n = {.render = r, .l = l, .pass = pass, .targets = {.depth = depth, .samples = 1},
+                       .world = ecs_api->world_head(r->world, call), .casting = list_casting(r, arena, call),
+                       .looks = COG_ARENA_ALLOC_ARRAY(arena, numbered_look, r->look_count), .call = call};
+    memset(n.looks, 0, r->look_count * sizeof *n.looks);
+    // The looks first, so that one that cannot be told spares looking at each thing.
+    for (uint32_t i = 0; i < r->count; i++) {
+        const seen_node *seen = &r->seen_nodes[i];
+        if (!number_look(&n, seen) || (seen->share && !number_look(&n, seen + r->count))) return 0;
+    }
+    for (uint32_t i = 0; i < r->count; i++) {
+        const seen_node *seen = &r->seen_nodes[i];
+        add_to_number(&n, seen, r->ordered[i]);
+        if (seen->share) add_to_number(&n, seen + r->count, r->ordered[i]);
+    }
+    // One after the other, so that two small ones that go up at once do not change places.
+    for (uint32_t i = 0; i < r->told.count; i++)
+        if (r->told.versions[i])
+            n.sum += scene_mix_number(scene_mix_number(1, r->told.entities[i].index), r->told.versions[i]);
+    // How deep the map is, which hangs on what stands before it.
+    return scene_mix_bytes(n.sum, &l->v.projection, sizeof l->v.projection) | 1;
+}
+
+scene_map_content scene_lay_out_casters(cog_scene scene, cog_scene_pass *pass, const scene_frustum *swept,
+                                        float smallest_size, cog_gfx_format depth, uint64_t *number) {
     static const char call[] = "scene_lay_out_casters";
     scene_render *r = scene_get_render(scene, call);
     view v;
     cog_rect viewport;
-    if (!r || !view_of(scene, pass, call, &v, &viewport)) return false;
+    if (!r || !view_of(scene, pass, call, &v, &viewport)) return SCENE_MAP_EMPTY;
     prepare(scene, r, call);
     const scene_frustum frustum = swept ? *swept : scene_frustum_of(cog_mat4_mul(v.projection, v.view));
     cog_arena *arena = core_api->get_thread_arena();
     const size_t start = core_api->arena_mark(arena);
     layout *l = add_layout(r, &v, &frustum);
     leave_out_shadowless(r, &v.detail, smallest_size, call);
-    const float nearest = find_nearest_caster(r, &v, arena, call);
-    const bool is_drawn = nearest > -INFINITY;
-    if (is_drawn) {
+    const float nearest = find_nearest_caster(r, &v, list_casting(r, arena, call));
+    scene_map_content content = nearest > -INFINITY ? SCENE_MAP_LAID_OUT : SCENE_MAP_EMPTY;
+    if (content) {
         if (pass->projection.m[15]) { // orthographic
             // A thousandth nearer, for what rounding takes, and before the far one wherever that thing is.
             const float far = -1 / pass->projection.m[10],
@@ -2211,12 +2347,18 @@ bool scene_lay_out_casters(cog_scene scene, cog_scene_pass *pass, const scene_fr
             pass->projection.m[14] = near / (near - far);
             l->v.projection = pass->projection;
         }
-        finish_layout(scene, r, l, &frustum, arena);
-    } else {
-        r->layout_count--;
+        call_draw_subscribers(scene, r, l, &frustum, arena);
+        const uint64_t shown = number ? make_map_number(r, l, pass, depth, arena, call) : 0;
+        if (shown && shown == *number) content = SCENE_MAP_KEPT;
+        if (number) *number = shown;
     }
+    // What its subscribers gave goes up with the next view that is drawn.
+    if (content == SCENE_MAP_LAID_OUT)
+        finish_layout(scene, r, l, arena);
+    else
+        r->layout_count--;
     core_api->arena_reset_to(arena, start);
-    return is_drawn;
+    return content;
 }
 
 bool scene_make_pipelines(cog_scene scene, const cog_scene_pass *pass, cog_gfx_format depth) {

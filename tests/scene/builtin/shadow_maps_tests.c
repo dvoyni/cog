@@ -127,6 +127,7 @@ static void changing(void) {
     CHANGE(level_choice, COG_SCENE_LEVEL_SIMPLEST);
     CHANGE(smallest_size, 1);
     CHANGE(unused_time, .1f);
+    CHANGE(always_redraw, true);
     cog_camera_shadows own = settings.camera;
     own.cascades = 3;
     own.cascade_ends[1] = 30;

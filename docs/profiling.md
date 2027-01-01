@@ -94,6 +94,7 @@ Then cog's own share of the update and the render:
 | `cog.gfx.writes`, `cog.gfx.written_bytes` | Writes to the GPU, and their bytes | What changes each frame is sent each frame. Change less, or smaller things |
 | `cog.gfx.pipelines_made` | Pipelines made in this frame | Each makes one long frame, the first time a material or a mesh's kind is drawn. Draw it once while you load |
 | `cog.scene.drawn` | Entities drawn after culling, once for each camera | Hide what cannot be seen, and give a camera only the layers it needs |
+| `cog.scene.shadow_maps`, `cog.scene.shadow_maps_kept` | Shadow maps drawn, and those kept since nothing in them changed | A map is drawn again while anything in it moves, fades between levels or has a shader of your own. Give such a thing a `cog_no_shadow`, or a layer the light does not share |
 | `cog.ecs.entities` | Entities alive, in all worlds | Growing without end: something is made and never destroyed |
 | `cog.ecs.commands` | Entities made, destroyed or given a component or a value by command buffers | A value that changes each frame is written in place, in a query's chunks, not by a command |
 | `cog.mesh_anim.characters`, `cog.mesh_anim.joints` | Characters posed, and their joints | Only those in view that play are posed, and those you ask for a joint or hang a thing on, seen or not. Show fewer, or give those of a crowd fewer joints |

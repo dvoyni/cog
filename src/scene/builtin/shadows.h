@@ -120,10 +120,11 @@ scene_cone_sphere scene_fit_cone_sphere(const scene_light *light);
 
 typedef enum scene_map_kind { SCENE_SUN_MAPS, SCENE_SPOT_MAPS } scene_map_kind;
 
-// The maps of kind, at least layers of them, 1 or more, of the size and the depth that settings gives, made by the first
-// call, and again for others, for more layers, after a device loss and once let go of: another id then, and nothing is
-// in them. The render callback's.
-cog_gfx_texture scene_get_maps(scene_map_kind kind, const cog_shadow_settings *settings, uint32_t layers);
+// The maps of kind, at least layers of them, 1 or more, of which taken are used in the frame so far, of the size and
+// the depth that settings gives, made by the first call, and again for others, for more layers, after a device loss and
+// once let go of: another id then, and nothing is in them. The render callback's.
+cog_gfx_texture scene_get_maps(scene_map_kind kind, const cog_shadow_settings *settings, uint32_t layers,
+                               uint32_t taken);
 
 // Shadows' between_updates: lets go of the maps of each kind that have had layers to spare for the settings'
 // unused_time, all of them or some. Where some are still asked for they are so made again, as many as are.
@@ -136,9 +137,26 @@ void scene_release_maps(void);
 // those that maps are drawn by in it, which stay the old ones until the pipelines of new ones are ready.
 void scene_hold_map_traits(cog_shadow_settings *settings);
 
-// Draws pass, a map's, laid out by scene_lay_out_casters, and asks for the pipelines that it is to have where those
-// three were set to others.
-void scene_draw_map(cog_scene scene, const cog_scene_pass *pass);
+// Lays out the map at place, whose pass has its target, by scene_lay_out_casters, unless it holds what it is to show
+// already, and gives the content number of that, 0 where none was made.
+scene_map_content scene_lay_out_map(cog_scene scene, cog_scene_pass *pass, const scene_frustum *swept,
+                                    const cog_shadow_settings *settings, uint32_t place, uint64_t *number);
+
+// Draws pass, that of the map at place, which scene_lay_out_map laid out and gave number for, and asks for the
+// pipelines that it is to have where those three were set to others.
+void scene_draw_map(cog_scene scene, const cog_scene_pass *pass, uint32_t place, uint64_t number);
+
+// What each map holds (shadow_kept.c), by its place, the main thread's.
+
+// Whether the map at place, in pass's target, was last drawn by the view that pass has before it is laid out, so that
+// it may be kept: the content number of what it holds is then in *number, 0 where none was made.
+bool scene_find_held_number(uint32_t place, const cog_scene_pass *pass, uint64_t *number);
+
+// Takes the map at place as drawn by pass, its content number number, 0 for none, and counts it.
+void scene_hold_map(uint32_t place, const cog_scene_pass *pass, uint64_t number);
+
+// Counts one that a picture reads and that is not drawn.
+void scene_count_kept_map(void);
 
 // The spot lights' maps (shadow_spots.c), the main thread's.
 
@@ -149,6 +167,10 @@ void scene_draw_map(cog_scene scene, const cog_scene_pass *pass);
 cog_gfx_texture scene_draw_spot_maps(cog_scene scene, cog_entity camera, cog_size size,
                                      const cog_scene_pass *pass, const cog_shadow_settings *settings,
                                      gpu_shadows *values);
+
+// Has the lights that cast take their layers anew, the first ones, since their maps are gone: those of lights that no
+// longer cast may lie between.
+void scene_forget_spot_layers(void);
 
 // Forgets the cameras and the lights of scene, which is destroyed.
 void scene_forget_spot_picks(cog_scene scene);
