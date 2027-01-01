@@ -1887,17 +1887,17 @@ What a game sets on a phone: no fade, or one of 0.1; `scene_api->set_detail(0.5f
 
 ### What levels cost
 
-What the researches [lod: what levels save and cost, on a desktop, a phone and in the browser](https://github.com/dvoyni/cog/issues/2428) and [lod: what simplifying real models gives, how good, how small and how fast, and which come out badly](https://github.com/dvoyni/cog/issues/2427) measured, with no cog around it, and what cog's own is held to. What it takes, and what it gave, is measured by `zig build bench-lods` (`bench/lods/`), whose `README.md` says how to read it. The load is one camera and three shadow views at 1080p, a fifth of the props dense. The small Radeon is a desktop processor's own, and the phone a moto g06 with a Mali-G52 MC2.
+What levels of detail are held to, and what they gave. The limits come from the researches [lod: what levels save and cost, on a desktop, a phone and in the browser](https://github.com/dvoyni/cog/issues/2428) and [lod: what simplifying real models gives, how good, how small and how fast, and which come out badly](https://github.com/dvoyni/cog/issues/2427). It is measured by `zig build bench-lods` (`bench/lods/`), whose `README.md` says how to read it. The load is one camera and three shadow views at 1080p, a fifth of the props dense. The small Radeon is a desktop processor's own, and the phone a moto g06 with a Mali-G52 MC2.
 
-| GPU, a whole frame | At most | The research, no fade | Without levels |
-|---|---|---|---|
-| 10,000 props, the small Radeon | 14 ms | 4.3 ms | 48.4 ms |
-| 2000 props, Chromium on it | 6 ms | 2.0 | 10.4 |
-| 1000 characters, the small Radeon | 10 ms | 6.2 | 35.9 |
-| 100 characters, Chromium on it | 5 ms | 2.9 | 5.4 |
-| 2000 props, the phone | half of what they take without levels | 19.7 | 170 |
+| A whole frame, at most | GPU | Processor |
+|---|---|---|
+| 10,000 props, the small Radeon | 14 ms | 4 ms |
+| 2000 props, Chromium on it | 6 | 2 |
+| 1000 characters, the small Radeon | 10 | |
+| 100 characters, Chromium on it | 5 | |
+| 2000 props, the phone | half of what they take without levels | |
 
-What cog's own gave, by the same benchmark, each time the median, everything by the defaults but where it says otherwise:
+What it gave, each time the median, everything by the defaults but where it says otherwise:
 
 | A whole frame | GPU | Processor | No fade | By a phone's settings | No levels |
 |---|---|---|---|---|---|
@@ -1909,14 +1909,13 @@ What cog's own gave, by the same benchmark, each time the median, everything by 
 | 100 characters, the phone | 27.9 | 4.0 | 23.9 | 15.4 | 49.0 |
 
 - **All of these are within their limits,** the phone's props at 45 % of what they take without levels. How it was measured, and what a game does there, is below, under On a phone. A browser does not tell the GPU's time, so there a whole frame by the clock stands for it, which is never shorter. The props are of 124 kinds, 100 of packs and 24 dense, of one material. Of the 9161 that the camera's view of the 10,000 draws 264 fade between two levels, and 303 more are there only since they fade out under a pixel; of the 941 characters 140 fade.
-- **Choosing** alone, where every level is the same mesh, took 0.21 ms more for those 10,000 in four views on one thread, within its 0.3. What else levels bring is draws and rows, and with it the whole is over: 0.11 more for 350 draws more where levels switch, 0.14 for the 509 draws and 670 rows of those that fade, and 0.03 for what fades out under a pixel, 0.50 in all. Chromium took 0.05 more for 2000 to choose, and 0.43 in all. The phone took 0.4 more for 2000 to choose, twice its 0.2, and 2.0 in all. Reading what each kind is drawn with takes 0.05 less than it did, with levels or without.
+- **Choosing** alone, where every level is the same mesh, took 0.21 ms more for those 10,000 in four views on one thread, within the 0.3 it is held to. The draws and rows that levels bring come on top: 0.11 more for 350 draws more where levels switch, 0.14 for the 509 draws and 670 rows of those that fade, and 0.03 for what fades out under a pixel, 0.50 in all, which the owner accepted. Chromium took 0.05 more for 2000 to choose, and 0.43 in all. The phone took 0.4 more for 2000 to choose, twice the 0.2 it is held to there, and 2.0 in all. Reading what each kind is drawn with takes 0.05 less than it did, with levels or without.
 - **Opaque draws by mesh** instead of front to back were as many, and took the small Radeon as long for the 10,000 and 8 % less for 300 near things, 5 and 10 % less in Chromium, and the phone's GPU 4 and 5 % more and its processor no less, so cog keeps its order.
 - **A copy of the vertices for each level** instead of one for all took as long everywhere, to 3 %.
 - **Props that hold 60 frames a second,** to a thirtieth or so: on the small Radeon about 22,000 by the defaults and 32,000 by a phone's settings, to 800 m; to 400 m in Chromium on it 17,000 and 27,000, and on the phone 340 and 500.
 - **The first time a material fades** one frame is longer, as the variant of its shader that fades is made: 20 ms on the small Radeon, with a driver that has not kept it, and 150 on the phone, whose driver keeps none. Chromium makes it beside the page, in some 30 frames, of which none took over 1 ms.
 - **A far crowd with morph targets:** 1000 skinned bodies of 3025 vertices and 8 targets, two of them on, from 3 to 100 m, took the small Radeon 10.2 ms with no levels, of which the targets were 1.9, and 1.7 with them, of which they were 0.2. `mesh_anim` took 0.05 to 0.1 ms longer on one thread, as a quarter of them fade and so are bent twice.
-- **It may take more than the research did,** since the levels cog makes keep more triangles, and what fades is drawn twice. The processor has at most 4 ms for the 10,000 and 2 for the 2000 in Chromium.
-- **Choosing** took 0.23 to 0.28 ms more for 10,000 things in four views on one thread of a desktop, and 0.15 for 2000 on the phone. It is held to 0.3 and 0.2, with levels or without. As first built it took 0.1 to 0.16 there for 10 and 100 kinds of mesh, 0.25 with the draws that the levels of 100 kinds add, and 0.02 to 0.04 with no levels. What switches at once takes about 0.02 more for each camera, to keep its level. Drawing in two rows what fades added 0.03 to 0.04 with no levels, and as much with levels where nothing fades. The default zone adds 0.07 more for 10 kinds, 0.17 for 100 and 0.38 for 500, mostly for the rows and draws it adds. What gets too small and fades adds 0.05, 0.07 and 0.14 to that, and as much with no levels, where a good part of a field stands at about a pixel, since it is then drawn for longer. Three lights' views that go by their camera take 0.03, 0.14 and 0.42 more than by their own measure in that zone. Where they switch they take 0.06, 0.17 and 0.39 less than that, and by the simplest level 0.08, 0.27 and 0.66.
+- **More kinds of mesh cost more,** mostly for their draws. Over 10, 100 and 500 kinds of 10,000 things the default fade adds 0.07, 0.17 and 0.38 ms to four views, and shadows by the simplest level save 0.08, 0.27 and 0.66. Where levels switch at once, keeping them takes about 0.02 for each camera.
 - **More meshes are more draws,** about 10 µs of the phone's processor for each and 0.5 to 0.8 of this desktop's, and a material of its own for each level is dearer than a mesh.
 - **Triangles drawn:** of 10,000 props from 4 to 800 m away, free packs' draw 36 % of what they did with the levels cog makes, dense ones 10 %, packs' foliage 34 % and dense foliage 22 %.
 - **What free packs gain,** their models strewn over the view at 1080p in one colour pass, with the levels cog makes and its default fade. Each is 470 to 90 pixels large near, 90 to 23 in the middle and 23 to 6 far:
@@ -1931,11 +1930,41 @@ What cog's own gave, by the same benchmark, each time the median, everything by 
   Near, low-poly packs gain next to nothing, as pixels take the time there, the characters a third and scanned models half. In the middle the four take 0.8, 0.5, 0.1 and 0.2 of their time without. An RTX 4070 SUPER takes 0.5, 0.4, 0.2 and 0.2 of its own far away, 2.2 ms for 11.1 with the scanned ones.
 - **A level saves nothing more past about 128 pixels a triangle,** and at 32 costs 1.2 to 1.3 times the least, at 4 2.4 to 4.3 times and at 1 4 to 12 times.
 - **Memory:** the levels cog makes add about 30 % to a mesh's vertices and indices, and at most about as much again as its targets take. A face of 7056 vertices and 52 targets, as `bench/faces/` makes it, goes from 0.94 to 0.97 MB of targets, 3.5 % more, and a body of 3025 vertices and 8 targets that each move all from 345 to 362 KB, 5 %, since their levels share one copy of 248 and 150 vertices.
-- **Loading:** levels for 100,000 triangles take 34 to 43 ms of one thread natively, shared by the workers where they are in several meshes, and 53 to 97 in Chromium, the most where they are in many small ones, so with the default budget of 4 ms a frame a model is ready at most about 0.4 s later there; it is held to 0.6. `bench-lods`, whose meshes simplify less well, gave 50 to 80 ms natively and 75 to 130 in Chromium, so 0.54 s later at most. One mesh is one step, and one of 100,000 stops a frame on the web for 53 ms by the first and 75 to 90 by the second. A face of 8228 vertices and 52 targets stops one for 27 there, 18 more than without levels. Khronos' 190 files, eight at once, take 4 ms more each at the middle, and ScatterPlant, the slowest to gain, 0.24 s. Of its characters, each loaded alone, BrainStem's 61,666 triangles take 5 ms more, and CesiumMan, RiggedFigure and Fox at most 1.
-- **On the web** a 2D game with scene grows by at most 8 KB in gzip, raised from 4 while it was built, of which the fade takes 2.6, 1.5 of them reckoned to be its noise, and `FACE_CAMERA` 0.4, and one that loads models by more for the levels it makes.
-- **Making levels** adds nothing on the web to a game that makes none and loads no model, minimal's 356.8 KB in gzip being the same to the byte, 13.8 KB to one that calls `cog_mesh_lods_make` alone, and as much to one that loads models, whether it calls it or not. Of those meshoptimizer's simplifying and ordering are 9.8 and 9.1, and the rest is cog's choice of levels, their shared buffers and the list that owns them. Levels for meshes with targets add 1.1 KB to a game that loads models with `mesh_anim`, 3.8 to one without it, which carries the packing unused, and 40 bytes to a 2D one, for the shader's part.
-- **A scene with no levels** pays for the choice alone: its entities are listed, drawn and uploaded as before.
+- **Loading:** levels for 100,000 triangles take 50 to 80 ms of one thread natively, shared by the workers where they are in several meshes, and 75 to 130 in Chromium, the most where they are in many small ones. So with the default budget of 4 ms a frame a model is ready at most 0.54 s later there; it is held to 0.6. One mesh is one step, and one of 100,000 stops a frame on the web for 75 to 90 ms. A face of 8228 vertices and 52 targets stops one for 27 there, 18 more than without levels. Khronos' 190 files, eight at once, take 4 ms more each at the middle, and ScatterPlant, the slowest to gain, 0.24 s. Of its characters, each loaded alone, BrainStem's 61,666 triangles take 5 ms more, and CesiumMan, RiggedFigure and Fox at most 1.
+- **A scene with no levels** pays for the choice alone: its entities are listed, drawn and uploaded as before. A 2D game's frame takes 3 to 5 % longer on the small Radeon and a desktop's processor: 0.02 ms of 0.52 for the 10,000 sprites of `bench-sprites`, and 0.05 to 0.08 of 1.7 for the 4008 elements of `bench-ui`'s list, about 2 ns for each sprite in gathering and culling. Their updates take as long as before.
 - **While profiling is on,** `cog.gfx.triangles` tells how many a frame drew (see cog's metrics, in Profiling).
+
+**On the web they weigh,** in ReleaseSmall by `gzip -9`, against the commit before them, `0c43e377`, in bytes. What every game with scene gains is told by `minimal`, 353,687 before, and the rest by `models`, 450,525 before. Where a part could be left out alone it was, and the others are what the example grew by as they landed:
+
+| Part | Bytes in gzip |
+|---|---|
+| in every game with scene, together | 8183 |
+| the fade: its noise, 32 × 32 numbers | 1793 |
+| the fade: the rest of its shader | 154 |
+| the fade: two rows for what fades, and the shader's variant | 903 |
+| lists of meshes and of materials, and what an entity is given of them | 2241 |
+| choosing among them | 978 |
+| levels kept by a margin where they switch at once | 489 |
+| meshes that share buffers | 317 |
+| what is too small, and its fade | 296 |
+| `FACE_CAMERA` | 281 |
+| each look found once a frame | 189 |
+| `cog.gfx.triangles` | 54 |
+| what lies between these | 488 |
+| in a game that calls `cog_plugin_register_builtins_3d()`, beside those | 27,425 |
+| levels that cog makes, together | 14,951 |
+| of them meshoptimizer: simplifying 7.6 KB, the order of triangles and vertices, and equal vertices found | 9293 |
+| of them levels of skinned meshes | 960 |
+| of them levels of meshes with targets, whose packing `mesh_anim` has too | 1023 |
+| an artist's levels, together | 11,807 |
+| of them those of one part, told by their names, matched and placed | 6003 |
+| of them those of several parts, and a card in their place | 698 |
+| of them `lod_pixels`, and skins joined into one, 2.0 KB for the joining | 5106 |
+| `mesh_anim`: the level each view shows, and targets under a pixel not moved | 519 |
+| what lies between these | 148 |
+
+- **A 2D game is held to 8192,** which the owner raised from 4096 while it was built. A reworded message moves it by 20 either way, and the owner accepted 8196, as it was first counted. The other 2D examples gained 7970 to 8572, `sprites` the most.
+- **A game without the 3D builtins carries no simplifier,** native or on the web, which `zig build check-plugins` checks. One that calls `cog_mesh_lods_make` alone gains 13.8 KB. One that loads models without `mesh_anim` gains 3.8 for levels of meshes with targets, whose packing it carries unused.
 
 On a phone, as advice for a game. The moto g06 drew 1920 × 1080 into a picture, its screen off, on USB power, the battery at 27 to 28 °C before and after each run, its GPU at 33 to 48 and its thermal status 0. Each figure is the median of three runs, within 3 % of each other but for a few of the GPU's counts, within 7, the search's 327 to 343 by the defaults, and choosing:
 
@@ -2441,7 +2470,7 @@ Decided in [gltf: Khronos' models compared by eye with their screenshots](https:
   0.8 of the unpacking is its SIMD, which every browser cog runs in has: vertices unpack about 3 times as fast with it, 129 600 of 12 bytes in 0.5 ms and not 1.9 in Node on a desktop, and indices the same.
 - **A game without the loader** pays for what `lit` learned with it, 1.4 KB in gzip: its emissive and occlusion textures 0.6, a material's alpha cutoff 0.4, `cog_tint` 0.3 and the sky and the ground that metals reflect 0.2.
 - **A frame pays nothing for it:** what a model made is drawn as what a game made is.
-- **Simpler levels** are on top of all these: 13.8 KB in gzip for their making, 0.9 of them for what joints bend (see What levels cost, in Scene), and for those of meshes with morph targets 1.1 in a game with `mesh_anim` and 3.8 in one without it, which carries their packing unused.
+- **Simpler levels** are on top of all these, in gzip: 15.0 KB for those that cog makes, and 11.8 for an artist's, part by part in What levels cost, in Scene.
 
 ## Skeletal animation
 
