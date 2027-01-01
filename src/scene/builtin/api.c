@@ -90,6 +90,11 @@ static const cog_scene_api api = {
     .mesh_create_with_extra = scene_mesh_create_with_extra,
     .mesh_get_extra = scene_mesh_get_extra,
     .moved_vertices_add = scene_moved_vertices_add,
+    .mesh_lods_component = scene_mesh_lods_component,
+    .mesh_lods_create = scene_mesh_lods_create,
+    .mesh_lods_get = scene_mesh_lods_get,
+    .mesh_lods_get_count = scene_mesh_lods_get_count,
+    .mesh_lods_destroy = scene_mesh_lods_destroy,
 };
 
 // cog's scene, in the place of whatever is there.

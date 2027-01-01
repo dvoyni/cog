@@ -38,7 +38,7 @@ static const cog_visibility visibility_default = {.visible = true, .layers = 1};
 
 static const cog_field draw_order_fields[] = {COG_FIELD_INT32(cog_draw_order, order)};
 
-// cog_mesh and cog_material are bare handles, each whole a field named as its own is.
+// cog_mesh, cog_material and cog_mesh_lods are bare handles, each whole a field named as its own is.
 typedef struct mesh_handle {
     cog_mesh id;
 } mesh_handle;
@@ -47,8 +47,13 @@ typedef struct material_handle {
     cog_material id;
 } material_handle;
 
+typedef struct mesh_lods_handle {
+    cog_mesh_lods id;
+} mesh_lods_handle;
+
 static const cog_field mesh_fields[] = {COG_FIELD_RESOURCE(mesh_handle, id)};
 static const cog_field material_fields[] = {COG_FIELD_RESOURCE(material_handle, id)};
+static const cog_field mesh_lods_fields[] = {COG_FIELD_RESOURCE(mesh_lods_handle, id)};
 
 static const cog_field camera_fields[] = {
     COG_FIELD_ENUM(cog_camera, projection, "perspective", "orthographic"),
@@ -178,6 +183,7 @@ static const struct {
     {&scene_components.clip, "cog_clip", sizeof(cog_clip), {ROWS(clip_fields)}},
     {&scene_components.tint, "cog_tint", sizeof(cog_tint), {ROWS(tint_fields), .default_value = &tint_default}},
     {&scene_components.local_bounds, "cog_local_bounds", sizeof(cog_local_bounds), {ROWS(local_bounds_fields)}},
+    {&scene_components.mesh_lods, "cog_mesh_lods", sizeof(cog_mesh_lods), {ROWS(mesh_lods_fields)}},
     {&scene_components.entity, "cog_scene_entity", sizeof(scene_gpu_entity), {}},
     {&scene_components.atlas, "cog_scene_atlas", sizeof(scene_atlas), {}},
 };
@@ -268,4 +274,8 @@ cog_component scene_tint_component(void) {
 
 cog_component scene_local_bounds_component(void) {
     return scene_components.local_bounds;
+}
+
+cog_component scene_mesh_lods_component(void) {
+    return scene_components.mesh_lods;
 }

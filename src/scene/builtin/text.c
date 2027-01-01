@@ -392,7 +392,7 @@ static bool derive(scene_texts *system, const cog_world_head *world, cog_command
     if (!has.atlas || memcmp(has.atlas, &atlas, sizeof atlas)) changes |= SCENE_ATLAS_CHANGES;
     if (changes)
         scene_give(&system->giving, buffer, world, entity,
-                   (const void *const[]){&data, &glyphs->mesh, &material, &atlas}, changes);
+                   (const void *const[]){&data, &glyphs->mesh, &material, &atlas}, changes, true);
     return false;
 }
 
