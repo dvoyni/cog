@@ -934,7 +934,8 @@ static bool create_mesh_with_levels(model *model, cog_mesh handle, uint32_t mesh
     made_levels *made = &model->made_levels[primitive - model->file.primitives];
     gltf_mesh_levels levels;
     const bool has_levels = gltf_mesh_levels_make(layout, vertices, indices, targets, target_count,
-                                                  has_visible_order(model, primitive->material), &levels);
+                                                  has_visible_order(model, primitive->material),
+                                                  &gltf_default_mesh_lods_settings, &levels);
     made->has_lost_area = levels.has_lost_area && levels.parts[levels.count - 1].index_count / 3 >= least_large;
     if (!has_levels) return false;
     cog_mesh_extra extras[GLTF_MESH_MAX_LEVELS];

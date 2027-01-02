@@ -1,8 +1,9 @@
 // The simpler levels that cog makes of a mesh (gltf/mesh_levels.h; architecture.md, Models, Levels in a file, and those
 // cog makes): which a round, textured mesh gets, how far off they are, its buffers and their order; its seams, a shut
-// mouth's among them; what gets none, and quickly; what is weighed beside the shape; a straight arm's, bent by its
-// joints, and a flat sheet's, waved by its targets. Then, in a child on headless, the list that cog_mesh_lods_make
-// gives of them, by what a view draws at each size, one of the mesh alone, one refused, and its meshes gone with it.
+// mouth's among them; what gets none, and quickly; what each setting changes, and which are refused; what is weighed
+// beside the shape; a straight arm's, bent by its joints, and a flat sheet's, waved by its targets. Then, in a child on
+// headless, the list that cog_mesh_lods_make gives of them, by what a view draws at each size, one of the mesh alone,
+// one refused, and its meshes gone with it.
 
 #include "gltf/mesh_levels.h"
 #include "cog.h"
@@ -63,10 +64,14 @@ static void make_ball(void) {
     }
 }
 
-static bool make_levels(gltf_mesh_levels *levels) {
+static bool make_levels_by(const cog_mesh_lods_settings *settings, gltf_mesh_levels *levels) {
     return gltf_mesh_levels_make(full_layout, (cog_bytes){vertices, vertex_count * sizeof *vertices},
-                                 (cog_bytes){indices, index_count * sizeof *indices}, nullptr, 0, false,
+                                 (cog_bytes){indices, index_count * sizeof *indices}, nullptr, 0, false, settings,
                                  levels);
+}
+
+static bool make_levels(gltf_mesh_levels *levels) {
+    return make_levels_by(&gltf_default_mesh_lods_settings, levels);
 }
 
 // How many triangles each level has, the mesh's own first, 0 past the last.
@@ -74,13 +79,17 @@ typedef struct triangle_counts {
     uint32_t of[GLTF_MESH_MAX_LEVELS];
 } triangle_counts;
 
-static triangle_counts count_triangles(void) {
+static triangle_counts count_triangles_by(const cog_mesh_lods_settings *settings) {
     gltf_mesh_levels levels;
     triangle_counts counts = {{index_count / 3}};
-    if (!make_levels(&levels)) return counts;
+    if (!make_levels_by(settings, &levels)) return counts;
     for (uint32_t i = 0; i < levels.count; i++) counts.of[i] = levels.parts[i].index_count / 3;
     gltf_mesh_levels_free(&levels);
     return counts;
+}
+
+static triangle_counts count_triangles(void) {
+    return count_triangles_by(&gltf_default_mesh_lods_settings);
 }
 
 // How many vertices a GPU that keeps the last 16 works out for a triangle of a part.
@@ -198,7 +207,8 @@ TEST(a_shut_mouth_that_a_target_opens_has_no_triangle_across_it_at_any_level) {
     const cog_morph_target opened = {.positions = COG_BYTES(moved)};
     gltf_mesh_levels levels;
     CHECK(gltf_mesh_levels_make(full_layout, (cog_bytes){vertices, vertex_count * sizeof *vertices},
-                                (cog_bytes){indices, index_count * sizeof *indices}, &opened, 1, false, &levels));
+                                (cog_bytes){indices, index_count * sizeof *indices}, &opened, 1, false,
+                                &gltf_default_mesh_lods_settings, &levels));
     for (uint32_t level = 1; level < levels.count; level++) {
         const scene_shared_mesh *part = &levels.parts[level];
         const uint32_t *triangles = (const uint32_t *)levels.indices.ptr + part->first_index;
@@ -233,9 +243,54 @@ TEST(from_100_triangles_a_flat_mesh_gets_one_level_and_no_second_that_saves_noth
     CHECK_EQ_UINT(0, counts.of[1]);
 }
 
-TEST(a_tree_that_would_go_bald_keeps_its_full_mesh) {
-    make_grid(5, 5); // its trunk, which alone would be simpler
-    for (uint32_t i = 0; i < 240; i++) { // its leaves, together two fifths of its area, each too thin for a level
+TEST(a_mesh_has_as_many_levels_as_errors_at_most_each_from_1_over_its_own) {
+    make_ball();
+    cog_mesh_lods_settings settings = gltf_default_mesh_lods_settings;
+    settings.error_count = 2;
+    settings.errors[0] = 0.004f;
+    settings.errors[1] = 0.04f;
+    gltf_mesh_levels levels;
+    CHECK(make_levels_by(&settings, &levels));
+    CHECK_EQ_UINT(3, levels.count);
+    CHECK_EQ_FLOAT(250, levels.pixels[1], 0.01f);
+    CHECK_EQ_FLOAT(25, levels.pixels[2], 0.01f);
+    gltf_mesh_levels_free(&levels);
+
+    // None is skipped, so together they take far more than the mesh does.
+    settings = (cog_mesh_lods_settings){.errors = {0.0001f, 0.0002f, 0.0003f, 0.0004f, 0.0005f, 0.01f, 0.05f},
+                                        .error_count = 7, .most_triangles_kept = 1};
+    CHECK(make_levels_by(&settings, &levels));
+    CHECK_EQ_UINT(8, levels.count);
+    CHECK(levels.indices.size > 4 * index_count * sizeof *indices);
+    CHECK_EQ_FLOAT(20, levels.pixels[7], 0.01f);
+    gltf_mesh_levels_free(&levels);
+}
+
+TEST(a_mesh_gets_levels_from_the_fewest_triangles_set) {
+    make_grid(10, 5);
+    cog_mesh_lods_settings settings = gltf_default_mesh_lods_settings;
+    settings.least_triangles = 101;
+    CHECK_EQ_UINT(0, count_triangles_by(&settings).of[1]);
+    make_grid(2, 1);
+    settings.least_triangles = 4;
+    CHECK_EQ_UINT(2, count_triangles_by(&settings).of[1]);
+}
+
+TEST(a_level_is_skipped_by_the_part_of_the_last_ones_triangles_set) {
+    make_ball();
+    const triangle_counts usual = count_triangles();
+    cog_mesh_lods_settings settings = gltf_default_mesh_lods_settings;
+    settings.most_triangles_kept = 0.2f;
+    const triangle_counts fewer = count_triangles_by(&settings);
+    CHECK(usual.of[1] > usual.of[0] / 5);
+    CHECK(fewer.of[1] > 0);
+    for (uint32_t i = 1; i < GLTF_MESH_MAX_LEVELS && fewer.of[i]; i++) CHECK(fewer.of[i] <= fewer.of[i - 1] / 5);
+}
+
+// A trunk, which alone would be simpler, and leaves, together two fifths of its area, each too thin for a level.
+static void make_tree(void) {
+    make_grid(5, 5);
+    for (uint32_t i = 0; i < 240; i++) {
         const float x = 6 + (float)(i % 20) * 0.7f, y = (float)(i / 20) * 1.6f;
         const cog_vec3 corners[3] = {{x, y, 0}, {x + 0.1f, y, 0}, {x, y + 1.5f, 0}};
         for (uint32_t c = 0; c < 3; c++) {
@@ -243,9 +298,18 @@ TEST(a_tree_that_would_go_bald_keeps_its_full_mesh) {
             indices[index_count++] = vertex_count++;
         }
     }
+}
+
+TEST(a_tree_that_would_go_bald_keeps_its_full_mesh_unless_so_little_area_may_be_kept) {
+    make_tree();
     gltf_mesh_levels levels;
     CHECK(!make_levels(&levels));
     CHECK(levels.has_lost_area);
+    cog_mesh_lods_settings settings = gltf_default_mesh_lods_settings;
+    settings.least_area_kept = 0.5f;
+    CHECK(make_levels_by(&settings, &levels));
+    CHECK(!levels.has_lost_area);
+    gltf_mesh_levels_free(&levels);
 }
 
 TEST(thousands_of_triangles_at_one_place_get_no_levels_which_would_take_too_long) {
@@ -291,7 +355,8 @@ TEST(a_mesh_with_no_indices_is_joined_first_and_one_with_a_position_that_is_no_n
     static vertex corners[600];
     for (uint32_t i = 0; i < index_count; i++) corners[i] = vertices[indices[i]];
     gltf_mesh_levels levels;
-    CHECK(gltf_mesh_levels_make(full_layout, COG_BYTES(corners), (cog_bytes){}, nullptr, 0, false, &levels));
+    CHECK(gltf_mesh_levels_make(full_layout, COG_BYTES(corners), (cog_bytes){}, nullptr, 0, false,
+                                &gltf_default_mesh_lods_settings, &levels));
     CHECK_EQ_UINT(600, levels.parts[0].index_count);
     const uint32_t *all = levels.indices.ptr;
     for (uint32_t i = 0; i < 600; i++) CHECK_EQ_UINT(i, all[i]);
@@ -302,10 +367,12 @@ TEST(a_mesh_with_no_indices_is_joined_first_and_one_with_a_position_that_is_no_n
     gltf_mesh_levels_free(&levels);
 
     corners[7].normal.x = NAN; // as an exporter writes for a triangle of no area
-    CHECK(gltf_mesh_levels_make(full_layout, COG_BYTES(corners), (cog_bytes){}, nullptr, 0, false, &levels));
+    CHECK(gltf_mesh_levels_make(full_layout, COG_BYTES(corners), (cog_bytes){}, nullptr, 0, false,
+                                &gltf_default_mesh_lods_settings, &levels));
     gltf_mesh_levels_free(&levels);
     corners[7].position.x = NAN;
-    CHECK(!gltf_mesh_levels_make(full_layout, COG_BYTES(corners), (cog_bytes){}, nullptr, 0, false, &levels));
+    CHECK(!gltf_mesh_levels_make(full_layout, COG_BYTES(corners), (cog_bytes){}, nullptr, 0, false,
+                                &gltf_default_mesh_lods_settings, &levels));
 }
 
 // ---- what joints bend
@@ -380,7 +447,8 @@ TEST(a_straight_arms_levels_bend_at_its_elbow_as_far_off_as_their_sizes_say) {
     }
     gltf_mesh_levels levels;
     CHECK(gltf_mesh_levels_make(arm_layout, (cog_bytes){arm, sizeof arm},
-                                (cog_bytes){indices, index_count * sizeof *indices}, nullptr, 0, false, &levels));
+                                (cog_bytes){indices, index_count * sizeof *indices}, nullptr, 0, false,
+                                &gltf_default_mesh_lods_settings, &levels));
     CHECK(levels.count >= 3);
     const cog_quat bent = cog_quat_from_axis_angle((cog_vec3){0, 0, 1}, 0.5f); // radians
     static cog_vec3 shared[2 * sizeof arm / sizeof *arm]; // the full mesh's vertices, then its levels', bent
@@ -404,7 +472,8 @@ TEST(a_flat_sheets_levels_keep_the_waves_of_its_targets_even_of_two_that_undo_ea
     const cog_morph_target targets[] = {{.positions = COG_BYTES(raised)}, {.positions = COG_BYTES(lowered)}};
     gltf_mesh_levels levels;
     CHECK(gltf_mesh_levels_make(full_layout, (cog_bytes){vertices, vertex_count * sizeof *vertices},
-                                (cog_bytes){indices, index_count * sizeof *indices}, targets, 2, false, &levels));
+                                (cog_bytes){indices, index_count * sizeof *indices}, targets, 2, false,
+                                &gltf_default_mesh_lods_settings, &levels));
     static cog_vec3 waved[2 * sizeof raised / sizeof *raised]; // the sheet's vertices, then its levels', raised
     const uint32_t shared_count = (uint32_t)(levels.vertices.size / sizeof *vertices);
     CHECK(shared_count <= sizeof waved / sizeof *waved);
@@ -419,10 +488,14 @@ TEST(a_flat_sheets_levels_keep_the_waves_of_its_targets_even_of_two_that_undo_ea
 
 // ---- the list, through scene's api
 
-static cog_mesh_lods make_lods(void) {
+static cog_mesh_lods make_lods_by(const cog_mesh_lods_settings *settings) {
     return cog_mesh_lods_make(core_api->new_resource_id(), full_layout,
                               (cog_bytes){vertices, vertex_count * sizeof *vertices},
-                              (cog_bytes){indices, index_count * sizeof *indices});
+                              (cog_bytes){indices, index_count * sizeof *indices}, settings);
+}
+
+static cog_mesh_lods make_lods(void) {
+    return make_lods_by(nullptr);
 }
 
 TEST(a_mesh_that_gets_no_levels_is_a_list_of_one_and_what_is_no_mesh_is_refused) {
@@ -435,6 +508,44 @@ TEST(a_mesh_that_gets_no_levels_is_a_list_of_one_and_what_is_no_mesh_is_refused)
     indices[9] = vertex_count;
     EXPECT_ERROR("scene_api->mesh_create: indices[9] is 121, past the 121 vertices");
     CHECK_EQ_UINT(0, make_lods().id);
+}
+
+TEST(no_errors_make_a_list_of_the_mesh_alone) {
+    make_grid(10, 10);
+    cog_mesh_lods_settings settings = gltf_default_mesh_lods_settings;
+    settings.error_count = 0;
+    const cog_mesh_lods alone = make_lods_by(&settings);
+    CHECK_EQ_UINT(1, scene_api->mesh_lods_get_count(alone));
+    scene_api->mesh_lods_destroy(alone);
+}
+
+static void check_refused(cog_mesh_lods_settings settings, const char *error) {
+    EXPECT_ERROR(error);
+    CHECK_EQ_UINT(0, make_lods_by(&settings).id);
+    CHECK_EQ_STR(error, core_api->get_last_error());
+}
+
+TEST(settings_out_of_their_range_are_refused_but_not_the_errors_past_their_count) {
+    make_grid(10, 10);
+    check_refused((cog_mesh_lods_settings){.error_count = 8},
+                  "cog_mesh_lods_make: settings->error_count is 8, not from 0 to 7");
+    check_refused((cog_mesh_lods_settings){.error_count = 1},
+                  "cog_mesh_lods_make: settings->errors[0] is 0, not above 0 and below 1");
+    check_refused((cog_mesh_lods_settings){.errors = {0.5f, 1}, .error_count = 2},
+                  "cog_mesh_lods_make: settings->errors[1] is 1, not above 0 and below 1");
+    check_refused((cog_mesh_lods_settings){.errors = {0.01f, 0.02f, 0.02f}, .error_count = 3},
+                  "cog_mesh_lods_make: settings->errors[2] is 0.02, not above 0.02, the one before it");
+    check_refused((cog_mesh_lods_settings){.most_triangles_kept = 1.5f},
+                  "cog_mesh_lods_make: settings->most_triangles_kept is 1.5, not from 0 to 1");
+    check_refused((cog_mesh_lods_settings){.least_area_kept = -1},
+                  "cog_mesh_lods_make: settings->least_area_kept is -1, not from 0 to 1");
+    cog_mesh_lods_settings unread = {.errors = {0.01f, NAN}, .error_count = 2, .most_triangles_kept = 1};
+    EXPECT_ERROR("cog_mesh_lods_make: settings->errors[1] is ");
+    CHECK_EQ_UINT(0, make_lods_by(&unread).id);
+    unread.error_count = 1;
+    const cog_mesh_lods lods = make_lods_by(&unread);
+    CHECK_EQ_UINT(2, scene_api->mesh_lods_get_count(lods));
+    scene_api->mesh_lods_destroy(lods);
 }
 
 static cog_mesh drawn; // by the last view: 0 = nothing

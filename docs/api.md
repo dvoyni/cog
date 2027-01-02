@@ -3743,6 +3743,24 @@ typedef struct cog_mesh_lod {
 
 #define COG_MESH_MAX_LODS 8   // in a list, the full mesh among them
 
+// How cog makes the simpler levels of a mesh, each from the one before: for cog_mesh_lods_make, cog_morph_mesh_lods_make
+// and the loader of models. The defaults are beside each field, and NULL to those two; a struct filled from nothing is
+// not the defaults, so fill all, or begin from cog_gltf_loader_get_settings().mesh_lods.
+typedef struct cog_mesh_lods_settings {
+    float    errors[7];            // how far each level is off, as a part of the diagonal of the mesh's box, each above 0 and
+                                   // below 1 and above the one before: it takes over where that is a pixel, at 1 over it.
+                                   // Those past error_count are not looked at; 0.005, 0.01, 0.02, 0.05, 0.1
+    uint32_t error_count;          // 0 to 7, 0 = no simpler level; 5
+    uint32_t least_triangles;      // a mesh with fewer gets none; 100
+    float    most_triangles_kept;  // a level with more than this part of the last kept one's triangles is skipped, 0 to 1;
+                                   // 0.6
+    float    least_area_kept;      // a level with less than this part of the mesh's area is refused, and no more are made,
+                                   // 0 to 1; 0.8
+} cog_mesh_lods_settings;
+
+COG_STATIC_ASSERT(sizeof(cog_mesh_lods_settings) == 44 && offsetof(cog_mesh_lods_settings, error_count) == 28,
+                  "cog_mesh_lods_settings' layout");
+
 // A value of a shader's, by its name there, as scene_api->material_set_var takes it.
 typedef struct cog_material_var {
     const char  *name;
@@ -4731,17 +4749,16 @@ void cog_material_loader_register(void);
 // its lights cast none, and the first that asks is logged, once, with what to call.
 void cog_shadows_register(void);
 
-// A list whose first level is the mesh scene_api->mesh_create would make of the same arguments, and the rest made from
-// it: up to 5 simpler ones, off by 0.5, 1, 2, 5 and 10 % of its box's diagonal, each taking over where that is a pixel.
-// They share its buffers and go with the list. A mesh of under 100 triangles, or one that loses over a fifth of its area
-// as it is simplified, as leaves and hair do, has fewer, or none, and the list is then of the mesh alone. It is worked
-// out in the call, about 1 ms for 1000 triangles natively. Each level's triangles are in an order of cog's, so a mesh
-// whose own order shows, a blended one, is better given levels of the game's. What joints bend is made so that it still
-// bends, but its sizes go by its box as it is stored: one that its skin draws much larger or smaller is better stored as
-// large as it is drawn. Refused as mesh_create is; scene_api->mesh_update refuses its meshes. Needs scene and gfx
-// registered. A static or web game that does not call it, and registers no loader of models, carries nothing of what
-// makes them.
-COG_THREADSAFE cog_mesh_lods cog_mesh_lods_make(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices);
+// A list whose first level is the mesh scene_api->mesh_create would make of the same arguments, and the rest made from it
+// by settings, NULL = the defaults of a cog_mesh_lods_settings. They share its buffers and go with the list. A mesh of too
+// few triangles, or one that loses too much of its area as it is simplified, as leaves and hair do, has fewer, or none, and
+// the list is then of the mesh alone. It is worked out in the call, about 1 ms for 1000 triangles natively. Each level's
+// triangles are in an order of cog's, so a mesh whose own order shows, a blended one, is better given levels of the game's.
+// What joints bend is made so that it still bends, but its sizes go by its box as it is stored: one that its skin draws
+// much larger or smaller is better stored as large as it is drawn. Refused as mesh_create is, and, with 0 and the last
+// error, for settings out of their range; scene_api->mesh_update refuses its meshes. Needs scene and gfx registered. A
+// static or web game that does not call it, and registers no loader of models, carries nothing of what makes them.
+COG_THREADSAFE cog_mesh_lods cog_mesh_lods_make(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, const cog_mesh_lods_settings *settings);
 ```
 
 **Requires:** core, ecs, gfx, platform, audio. **Uses if present:** none.
@@ -5080,10 +5097,10 @@ void cog_mesh_anim_builtin_register(void);
 
 // cog_mesh_lods_make for a mesh with targets: its first level is what mesh_anim_api->morph_mesh_create would make of the
 // same arguments, and each simpler one has the same targets, by their names, over its own vertices. Refused as that one
-// is. Needs scene, gfx and mesh_anim registered, and with a mesh_anim of the game's in the place of cog's gives a list of
-// the mesh alone. A static or web game that does not call it, and registers no loader of models, carries nothing of what
-// makes levels.
-COG_THREADSAFE cog_mesh_lods cog_morph_mesh_lods_make(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, const cog_morph_target *targets, uint32_t target_count);
+// is, and for settings as cog_mesh_lods_make is. Needs scene, gfx and mesh_anim registered, and with a mesh_anim of the
+// game's in the place of cog's gives a list of the mesh alone. A static or web game that does not call it, and registers
+// no loader of models, carries nothing of what makes levels.
+COG_THREADSAFE cog_mesh_lods cog_morph_mesh_lods_make(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, const cog_morph_target *targets, uint32_t target_count, const cog_mesh_lods_settings *settings);
 ```
 
 **Requires:** core, platform, ecs, scene. **Uses if present:** none.

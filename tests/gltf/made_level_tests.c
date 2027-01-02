@@ -306,7 +306,7 @@ static void check_own_mesh_anim(void) {
     for (size_t i = 0; i < sizeof indices / sizeof *indices; i++) indices[i] = (&data.indices[0][0][0][0])[i];
     const cog_mesh_lods alone =
         cog_morph_mesh_lods_make(core_api->new_resource_id(), (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}},
-                                 COG_BYTES(data.positions), COG_BYTES(indices), &target, 1);
+                                 COG_BYTES(data.positions), COG_BYTES(indices), &target, 1, nullptr);
     CHECK_EQ_UINT(1, scene_api->mesh_lods_get_count(alone));
 }
 
