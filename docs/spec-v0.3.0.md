@@ -1,8 +1,8 @@
 # cog v0.3.0 spec
 
 What v0.3.0 builds, framed for implementation: 3D, so that a small 3D game can ship on cog, and what it stands on.
-- Behaviour is in [architecture.md](architecture.md). For prefabs and JSON that is [Described components](architecture.md#described-components), [Prefabs](architecture.md#prefabs) and [A prefab's file](architecture.md#a-prefabs-file) in its ECS, [JSON](architecture.md#json), and what [Resources](architecture.md#resources), [Scene](architecture.md#scene), [UI](architecture.md#ui) and [The binding](architecture.md#the-binding) say of them. For glTF it is [Models](architecture.md#models), and what [Composition](architecture.md#composition), [Jobs](architecture.md#jobs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene) and [Resources](architecture.md#resources) say of it. For a world's save it is [A world's save](architecture.md#a-worlds-save) and, for what a module derived, the next sibling and the spawn time, [Described components](architecture.md#described-components). For an agent's tools over a world it is [cog's tools](architecture.md#cogs-tools), under A world, [Offering a tool](architecture.md#offering-a-tool) and, for one component read or written by itself, [A prefab's file](architecture.md#a-prefabs-file). For skeletal animation it is [Skeletal animation](architecture.md#skeletal-animation), and what [Hooks](architecture.md#hooks), [Scene](architecture.md#scene) and [Skeletons, skins and clips](architecture.md#skeletons-skins-and-clips), under Models, say of it. For terrain it is [Terrain](architecture.md#terrain), and what [Composition](architecture.md#composition), [Files](architecture.md#files), [Decoders](architecture.md#decoders), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene), [A shader of the game's own](architecture.md#a-shader-of-the-games-own) and [Resources](architecture.md#resources) say of it and of what it brought. For morph targets it is [Morph targets](architecture.md#morph-targets), and what [Scene](architecture.md#scene), under Morphing, and [Models](architecture.md#models) say of them. For levels of detail it is [Levels of detail](architecture.md#levels-of-detail) and the rest of [Scene](architecture.md#scene), and [Levels in a file, and those cog makes](architecture.md#levels-in-a-file-and-those-cog-makes), under Models. For shadows it is [Shadows](architecture.md#shadows) and the rest of [Scene](architecture.md#scene). For settings it is [Settings a game changes](architecture.md#settings-a-game-changes), and what [Scene](architecture.md#scene), [Models](architecture.md#models), [Skeletal animation](architecture.md#skeletal-animation), [Morph targets](architecture.md#morph-targets), [Terrain](architecture.md#terrain) and [Resources](architecture.md#resources) say of each.
-- The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. The [API surface](#the-api-surface) below is what each map adds to it, and until a map's tickets land, what api.md will hold. That of prefabs and JSON, that of glTF, that of saves, that of an agent's tools over a world and that of skeletal animation are built, and api.md has them, as it has those of terrain, of morph targets, of levels of detail and of shadows. That of settings is being built.
+- Behaviour is in [architecture.md](architecture.md). For prefabs and JSON that is [Described components](architecture.md#described-components), [Prefabs](architecture.md#prefabs) and [A prefab's file](architecture.md#a-prefabs-file) in its ECS, [JSON](architecture.md#json), and what [Resources](architecture.md#resources), [Scene](architecture.md#scene), [UI](architecture.md#ui) and [The binding](architecture.md#the-binding) say of them. For glTF it is [Models](architecture.md#models), and what [Composition](architecture.md#composition), [Jobs](architecture.md#jobs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene) and [Resources](architecture.md#resources) say of it. For a world's save it is [A world's save](architecture.md#a-worlds-save) and, for what a module derived, the next sibling and the spawn time, [Described components](architecture.md#described-components). For an agent's tools over a world it is [cog's tools](architecture.md#cogs-tools), under A world, [Offering a tool](architecture.md#offering-a-tool) and, for one component read or written by itself, [A prefab's file](architecture.md#a-prefabs-file). For skeletal animation it is [Skeletal animation](architecture.md#skeletal-animation), and what [Hooks](architecture.md#hooks), [Scene](architecture.md#scene) and [Skeletons, skins and clips](architecture.md#skeletons-skins-and-clips), under Models, say of it. For terrain it is [Terrain](architecture.md#terrain), and what [Composition](architecture.md#composition), [Files](architecture.md#files), [Decoders](architecture.md#decoders), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene), [A shader of the game's own](architecture.md#a-shader-of-the-games-own) and [Resources](architecture.md#resources) say of it and of what it brought. For morph targets it is [Morph targets](architecture.md#morph-targets), and what [Scene](architecture.md#scene), under Morphing, and [Models](architecture.md#models) say of them. For levels of detail it is [Levels of detail](architecture.md#levels-of-detail) and the rest of [Scene](architecture.md#scene), and [Levels in a file, and those cog makes](architecture.md#levels-in-a-file-and-those-cog-makes), under Models. For shadows it is [Shadows](architecture.md#shadows) and the rest of [Scene](architecture.md#scene). For settings it is [Settings a game changes](architecture.md#settings-a-game-changes), and what [Scene](architecture.md#scene), [Models](architecture.md#models), [Skeletal animation](architecture.md#skeletal-animation), [Morph targets](architecture.md#morph-targets), [Terrain](architecture.md#terrain) and [Resources](architecture.md#resources) say of each. For fog it is [Fog](architecture.md#fog) and the rest of [Scene](architecture.md#scene), and what [Terrain](architecture.md#terrain) and [What an artist ticks in Blender](architecture.md#what-an-artist-ticks-in-blender) say of it.
+- The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. The [API surface](#the-api-surface) below is what each map adds to it, and until a map's tickets land, what api.md will hold. That of prefabs and JSON, that of glTF, that of saves, that of an agent's tools over a world and that of skeletal animation are built, and api.md has them, as it has those of terrain, of morph targets, of levels of detail, of shadows and of settings. That of fog is being built.
 - v0.3.0 is made of maps, one a feature, as the [Roadmap](architecture.md#roadmap) lists them. Each map's docs ticket adds its part under every heading below, beside those there, and its stories go on from the last number. Here so far:
   - **prefabs and JSON,** every decision of the map [cog: prefabs, a set of entities kept as a value and put into a world as often as a game asks](https://github.com/dvoyni/cog/issues/2116) and of [json: one reader for glTF, prefabs, localization and MCP, vendored or cog's own, and where it lives](https://github.com/dvoyni/cog/issues/2131).
   - **glTF models,** every decision of the map [cog: glTF models, a file's meshes, materials and nodes loaded and put into a world](https://github.com/dvoyni/cog/issues/2115).
@@ -14,6 +14,7 @@ What v0.3.0 builds, framed for implementation: 3D, so that a small 3D game can s
   - **levels of detail,** every decision of the map [cog: levels of detail, a mesh drawn simpler the smaller it stands on the screen](https://github.com/dvoyni/cog/issues/2123).
   - **shadows,** every decision of the map [cog: shadows in the forward pipeline, from the sun and from spot lights](https://github.com/dvoyni/cog/issues/2119).
   - **settings,** every decision of [cog: what v0.3.0's 3D decides by a number, as settings a game can change](https://github.com/dvoyni/cog/issues/2525), which stands alone, under no map: what the parts above decided by a fixed number, and a card that faces the camera fully.
+  - **fog,** every decision of the map [cog: fog, a scene fading into a colour with distance](https://github.com/dvoyni/cog/issues/2122).
 - This spec restates none of the behaviour. It adds:
   - the user stories;
   - the API surface api.md is built to;
@@ -105,6 +106,12 @@ cog cannot see inside a component: it is bytes. So nothing of cog's can write a 
 - How sharply a terrain's grounds meet compiles a shader for each value, so a game cannot try values as it runs.
 - A card turns about the upright axis alone, so smoke seen from above is a line.
 
+**Fog.** A world ends where its camera stops looking.
+- Land has an edge, and what lies past the far plane is cut off in a straight line.
+- A far hill is as strong in colour as a near one, so a wide place looks small.
+- A valley in the morning, smoke over a marsh and the green under water cannot be had.
+- A game that writes fog itself writes `lit`, terrain's and the sprites' shaders anew, turns sparks into grey squares as it mixes them, and has a line where the land meets the background.
+
 ## Solution
 
 **Prefabs.** A game describes its components' fields once, in a table, as cog's own are. It then keeps any set of entities as a prefab, made by the commands that make living ones, in code, by a loader, or in a JSON file, and one command puts any number of copies into a world, each pointing at its own parts.
@@ -195,6 +202,14 @@ cog cannot see inside a component: it is bytes. So nothing of cog's can write a 
 - How grounds meet and are laid is set by the material's vars, which compile nothing.
 - `FACE_CAMERA_FULLY` has a card face the camera from above and below too.
 - A game that sets nothing looks as it did.
+
+**Fog.** A camera's entity is given `cog_fog`, and what it sees fades with distance.
+- It is set by the distance at which half is hidden, so its three forms can be tried one after another.
+- It may lie low, in a valley or on the ground, with the hills standing out of it.
+- Meshes, land, sprites and texts take it, each blending in its own way, and the background with them, so nothing has an edge.
+- A beacon takes less by its material, and a name over a head none.
+- A sky, a shader and a pipeline of the game's own have it by a line each.
+- Every number changes while the game runs. A camera without it pays nothing.
 
 ## User Stories
 
@@ -513,6 +528,25 @@ Settings:
 245. As a game developer, I want a wrong number refused with its name, and nothing changed by it.
 246. As a game developer who sets nothing, I want my game to look as it did.
 
+Fog:
+
+247. As a game developer, I want a camera to have fog by one component with good numbers in it, and nothing else to write.
+248. As a player, I want the land's edge and the far plane's cut hidden, and far hills paler than near ones.
+249. As a game developer, I want to say how thick fog is by the distance at which half of a thing is hidden, whatever its form.
+250. As a game developer, I want fog in a valley or on the ground, with hills and towers out of it, and no jump as the camera goes through it.
+251. As a player, I want the land to go over into the background with no line.
+252. As a player, I want glass, sparks, stains, sprites and words to fade as they should, and no spark to turn into a grey square.
+253. As a game developer, I want a beacon to shine through the fog, and a name over a head to stay readable.
+254. As an artist, I want to say so for a thing made in Blender, by its material.
+255. As a game developer, I want another fog as the camera goes under water, and to change any number while the game runs with no stop.
+256. As a game developer, I want fog that comes on in the middle of a game to hide no thing for a moment, and a way to have no frame stop for it.
+257. As a game developer, I want a minimap or a second camera over the same world with no fog, or another.
+258. As a game developer, I want a game seen from above, by an orthographic camera, to have fog too.
+259. As a shader author, I want my shader to take fog by one line, a cheap way for what lies in many layers, and a line for a sky.
+260. As an author of a render pipeline, I want my passes to have their camera's fog with nothing to do, and to say which of them is the picture.
+261. As a game developer, I want fog's numbers in a prefab's file, a save and an agent's tools, and to read the real ones for a page of options.
+262. As a game developer of a 2D game, I want to pay nothing for it.
+
 ## Implementation Decisions
 
 architecture.md holds every decision. The list below frames the build and says where to read.
@@ -520,7 +554,7 @@ architecture.md holds every decision. The list below frames the build and says w
 - **The contract:**
   - [api.md](api.md) is the headers under `include/cog/`, a section each. Each ticket changes api.md, the headers and the stubs together, for the functions it adds, as AGENTS.md requires and `zig build check-headers` checks.
   - [architecture.md](architecture.md) is the behaviour each function's tests check.
-- **Modules:** two are added, `mesh_anim`, with skeletal animation, and `terrain`, with terrain (both below); prefabs, saves, an agent's tools, glTF, morph targets, levels of detail, shadows and settings add none. Descriptions and prefabs are ecs's, and part of every game with ecs. The code of prefabs' files is ecs's too, each of its three functions in an object file of its own, and so is that of a world's save, with its two, and `cog_component_write_json`. An agent's tools over a world are in `src/ecs/mcp.c`, as each module's are in its own. JSON stays plain functions, `src/json/`.
+- **Modules:** two are added, `mesh_anim`, with skeletal animation, and `terrain`, with terrain (both below); prefabs, saves, an agent's tools, glTF, morph targets, levels of detail, shadows, settings and fog add none. Descriptions and prefabs are ecs's, and part of every game with ecs. The code of prefabs' files is ecs's too, each of its three functions in an object file of its own, and so is that of a world's save, with its two, and `cog_component_write_json`. An agent's tools over a world are in `src/ecs/mcp.c`, as each module's are in its own. JSON stays plain functions, `src/json/`.
 - **ecs stays generic.** It names no scene, no tree, no component of another module's and no type of gfx's. The parent is a field a description marks, a resource any handle of core's, and a text in a file a form its field's row points at.
 - **Described components** are [Described components](architecture.md#described-components), from [ecs: a component's fields described, so an agent's tools can read and write a world and a game can save one](https://github.com/dvoyni/cog/issues/1995), on the research [ecs: how a component's fields can be described, from C, Zig and Go, and what each way costs](https://github.com/dvoyni/cog/issues/2143).
 - **Prefabs** are [Prefabs](architecture.md#prefabs), from:
@@ -614,6 +648,14 @@ architecture.md holds every decision. The list below frames the build and says w
   - on the researches [shadows: how other engines draw them from the sun and from spot lights, and what their users complain of](https://github.com/dvoyni/cog/issues/2478), [shadows: what drawing and reading them costs, on a desktop, a phone and in the browser](https://github.com/dvoyni/cog/issues/2479) and [shadows: what WebGPU and cog's gfx allow, and what is missing](https://github.com/dvoyni/cog/issues/2480).
 
   A later one of these wins over an earlier: both faces cast, a smallest size for shadows is a setting, and of the biases only the one along the normal is a number in the buffer.
+
+- **Fog** is [Fog](architecture.md#fog), in Scene after shadows, from:
+  - what a game sets, what a shader calls, the background and a thing that takes less: [fog: what a game may set, where, and how a thing takes less of it](https://github.com/dvoyni/cog/issues/2520), whose correction, at its end, wins over all the others;
+  - how it looks, its forms and its defaults: [fog: its forms, height and the glow toward the sun, judged by eye](https://github.com/dvoyni/cog/issues/2519);
+  - what proves it, and its limits: [fog: what proves it, its limits, the tests and its weight](https://github.com/dvoyni/cog/issues/2521);
+  - on the research [fog: what it costs, on and off, on a desktop, a phone and in the browser](https://github.com/dvoyni/cog/issues/2518).
+
+  A later one of these wins over an earlier: there is no glow toward the sun and no noise against rings, sprites and texts pass one number from their corners, and how much a material takes is a var and not a feature with a value.
 
 Settled as the docs were written, where the decisions left them open, each with the ticket that built it. For prefabs:
 
@@ -915,6 +957,60 @@ Where new code goes, where two tickets built at once would choose apart. AGENTS.
 | `cog_mesh_anim_settings`: the same as terrain's | `src/mesh_anim/builtin/settings.c`; `box.c`, `skin_box.c` and `morph_draw.c` read it | [mesh_anim: how the boxes of moving characters are made, and which morph targets are too small to show, set by the game](https://github.com/dvoyni/cog/issues/2533) |
 | a card fully turned | `src/scene/builtin/wgsl/face_camera.wgsl`, beside `cog_face_camera` | [scene: a card that faces the camera fully, from above and below too](https://github.com/dvoyni/cog/issues/2534) |
 | tests | `tests/scene/builtin/detail_settings_tests.c`, `tests/gltf/settings_tests.c`, `tests/terrain/builtin/settings_tests.c`, `tests/mesh_anim/builtin/settings_tests.c`; `tests/gltf/mesh_lods_tests.c`, `tests/terrain/builtin/ground_tests.c` and `tests/scene/builtin/card_tests.c` for the rest | the ticket whose code each tests |
+
+For fog, each with the ticket that builds it. What the decisions left open, and why it is settled so:
+
+| What | Ticket |
+|---|---|
+| **The flags are `IS_FOGGED` and `IS_FOGGED_BY_HEIGHT`,** the second given beside the first where `thinning` is above 0, and, beside the first alone, `IS_BLENDED_PREMULTIPLIED`, `IS_BLENDED_ADD` and `IS_BLENDED_MULTIPLY`. Not `HAS_FOG`, which a material's texture named `fog` would set. Alpha needs none, since it mixes as what does not blend does. So a material has one more variant for each kind of fog it is seen in, and no more for its blending | [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536), [scene: sprites and texts in fog, and each blending fading in its own way](https://github.com/dvoyni/cog/issues/2538), [scene: fog by height](https://github.com/dvoyni/cog/issues/2539) |
+| **All are tested in `cog:wgsl/fog`,** so a shader that does not include it has no second variant. cog's own shaders have their calls, and the world's place or the number that they pass from stage to stage for it, under `//#if IS_FOGGED` too, so that without fog their entry points are word for word what they are today, which a test compares | [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536), [scene: sprites and texts in fog, and each blending fading in its own way](https://github.com/dvoyni/cog/issues/2538), [terrain: land in fog](https://github.com/dvoyni/cog/issues/2542) |
+| **`NO_FOG` is tested there too,** as `IS_FOGGED & !NO_FOG`, and so is a feature of every shader with the include. Scene gives a material that has it neither flag of fog nor of blending, so it is compiled once | [scene: `out_of_fog` and `NO_FOG`, things that take less fog or none](https://github.com/dvoyni/cog/issues/2540) |
+| **A pass named `depth` is given no fog,** a camera's own among them, since where it runs `fs_color` it does so for what that discards | [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536) |
+| **Fog's numbers lie in `CogScene` after `up`,** from byte 188 to 236, as the surface below has them. `up` was added since the research counted 80 free bytes, and 68 were left; `lights` stays at 256. They are zeros in a view with no fog. What can be worked out once a view is, so a shader gets rates and not the distance, and no shader of a game's reads them by itself | [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536), [scene: fog by height](https://github.com/dvoyni/cog/issues/2539) |
+| **One formula for the three forms, with no branch:** over `m`, metres past `start`, `min(m * rates.x, 1) + 1 - exp(-m * (rates.y + m * rates.z))`, times `most_cover`, where of the three rates those of the other forms are 0. With `h` as `half_distance` less `start` they are `0.5 / h` for linear, `ln 2 / h` for exponential and `ln 2 / h²` for squared. `h` is a millimetre at least, so a `half_distance` that is not past `start` is a wall | [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536) |
+| **A number is brought into its range as a view is laid out,** not in the component, which stays as the game wrote it. One not finite counts as its default and not as the least, as in `cog_camera_shadows` it does | [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536) |
+| **An orthographic camera's distance is counted from its own place,** along its view, and what is behind that has none. Not from its near plane, which is 1000 m behind it by default, so that `start` and `half_distance` would mean nothing that a game can see. Each pixel's way then begins on the camera's plane, straight behind it, and height is summed along that | [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536), [scene: fog by height](https://github.com/dvoyni/cog/issues/2539) |
+| **The sum by height** is `m` times the mean of the density on the whole way from the camera, `start` not cut off it. It is worked out from the lower end of the way, as the code below has it, so that no two near-equal numbers are taken from each other: what lies below `level` counts as full, and what lies above by `(1 - exp(-x)) / x`, for which `1 - x / 2` stands where `x` is under 0.01. A way that climbs less than a millimetre counts as climbing one. Tried in 32-bit numbers against exact ones, at 300 000 places for each, it is off by 0.0004 at most where `thinning` is a metre or more, by 0.004 from 0.1 m and by 0.03 from a centimetre, with no step as the view turns level. The prototype's formula changed over to another at a slope of 0.05, which shows | [scene: fog by height](https://github.com/dvoyni/cog/issues/2539) |
+| **A `thinning` above 0 and under a centimetre counts as one,** since below that the sum loses its figures, and by eye it is an edge either way | [scene: fog by height](https://github.com/dvoyni/cog/issues/2539) |
+| **With a fall of 0 the sum gives 1,** so the variant by height draws fog with none right. So what has that variant alone, as `thinning` goes to 0, is drawn by it with nothing wrong, until the other is ready | [scene: fog by height](https://github.com/dvoyni/cog/issues/2539) |
+| **Which variant is drawn.** A thing may want shadows, fog of a kind and a fade at once. Tried in this order, each as its fading variant first where the thing fades, and doubles passed over: all it wants; the same shadows with the other kind of fog; no shadows with the fog it wants; no shadows with the other kind; its shadows without fog; neither. The first that is ready is drawn. Only the first is asked for. Each of the rest is looked at where something asked for it before, and is asked for only once all before it have failed, so nothing is compiled only to stand in. This is what shadows' rule becomes, with two more choices | [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536), [scene: fog by height](https://github.com/dvoyni/cog/issues/2539) |
+| **So as fog comes on** a thing keeps its shadows and has no fog for that while; as a light first casts in fog it keeps its fog; and as `thinning` leaves 0 it keeps even fog. Where fog alone and shadows alone are both there, fog is drawn, since a thing with none stands out more. A thing never drawn before is not there until its variant is, as with any new material. A failure is logged once for a material, with what it is drawn without | [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536) |
+| **A camera with `most_cover` 0 is given the flags all the same,** all zeros among them, which is how a game compiles ahead. It pays for fog and sees none, and one that is to pay nothing has no component | [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536) |
+| **The plain clear is the fog at the far plane straight ahead,** worked out on the processor by the same formula, mixed linear into the clear's own colour, its alpha kept. At the picture's middle it is exact, and for an orthographic camera everywhere. Towards the sides a perspective one's far plane is farther, so there thin fog of another colour than the clear's is a little too weak; a `clear_color` of the fog's colour is right everywhere, and the docs say so. So the test in thin fog has a plane of the clear's colour, read at the picture's middle | [scene: the background takes the fog, in the forward pipeline and in a game's own](https://github.com/dvoyni/cog/issues/2537) |
+| **The background's triangle is drawn first,** right after the clear, before what is opaque, with no depth test and no depth written. Drawn after what is opaque it would save the pixels that are hidden, but it would have to tell them by depth, and a sky, which by the docs writes none, would be painted over, as would all in a pass that keeps another camera's depth. It costs the whole screen once: by estimate 0.25 to 0.35 ms on the small Radeon, which with the land's 0.35 may pass the limit of 0.5 by height. [fog: rows in `bench-terrain`, what it costs, natively, on the web and on Android](https://github.com/dvoyni/cog/issues/2544) measures it, and what is over goes back to the owner | [scene: fog by height](https://github.com/dvoyni/cog/issues/2539) |
+| **It is drawn into the pass's first colour target alone.** A pipeline writes every colour target of its pass, so in a pass with several it is drawn in a gfx pass of its own before, over the first, which the pass then keeps | [scene: fog by height](https://github.com/dvoyni/cog/issues/2539) |
+| **With a viewport that leaves part of the target out,** the forward pipeline paints the viewport by `cog:shaders/clear` as today, in the fogged colour. In a game's pass, whose clear covers the whole target, the target is cleared to the pass's own colour and the viewport painted after | [scene: the background takes the fog, in the forward pipeline and in a game's own](https://github.com/dvoyni/cog/issues/2537), [scene: fog by height](https://github.com/dvoyni/cog/issues/2539) |
+| **The background takes the clear of the pass,** its first target's, and not the camera's `clear_color`, which in the forward pipeline are one. With `fogs_background` and a target that is kept, no camera, a camera with no fog or `keep_clear_color` nothing happens, and nothing is logged, so a pipeline sets it for every camera | [scene: the background takes the fog, in the forward pipeline and in a game's own](https://github.com/dvoyni/cog/issues/2537) |
+| **`out_of_fog` lies where nothing moves:** in `CogLitMaterial` after `occlusion_strength`, at byte 44, which was padding, so the struct stays 48 bytes; in `CogGroundMaterial` after `triplanar_sharpness`, at 1032 of 1040. `CogUnlitMaterial` has no room and goes from 16 bytes to 32. Games bind those 16 whole today, so scene lengthens data that ends before the shader's uniform does with zeros, for `unlit` as for any shader, as a var set on it has it do already | [scene: `out_of_fog` and `NO_FOG`, things that take less fog or none](https://github.com/dvoyni/cog/issues/2540), [terrain: land in fog](https://github.com/dvoyni/cog/issues/2542) |
+| **The shader holds `out_of_fog` to 0 to 1,** since a var is never refused, and multiplies `cog_fog_get` by what is left of 1. So `lit`, `unlit` and terrain call the two functions and not `cog_fog` | [scene: `out_of_fog` and `NO_FOG`, things that take less fog or none](https://github.com/dvoyni/cog/issues/2540), [terrain: land in fog](https://github.com/dvoyni/cog/issues/2542) |
+| **`cog_fog_far` takes the far plane and not a great distance,** so a sky, the background and the land's last metre agree. Under a perspective camera the place is where the way meets the far plane, and under an orthographic one the place straight ahead of the camera's own, whatever the direction. There a sky by height calls `cog_fog` with the place on the far plane | [scene: a sky and a game's own shader in fog, by the docs' two shaders](https://github.com/dvoyni/cog/issues/2541) |
+| The names the decisions left open: `COG_FOG_SQUARED`, `COG_FOG_EXPONENTIAL`, `COG_FOG_LINEAR`, `fog_component`, the flags, and `CogScene`'s `fog_*`. Those they gave stay | each |
+
+The sum by height, as it was tried, where `metres` is what is past `start`, `climb` how much higher the place is than where its way began, and `height` how far it is above `level`:
+
+```wgsl
+let low = min(height, height - climb);
+let rise = max(abs(climb), 1e-3);
+let below = clamp(-low, 0.0, rise);
+let above = rise - below;
+let x = scene.fog_fall * above;
+let part = select(1.0 - x * 0.5, (1.0 - exp(-x)) / max(x, 0.01), x > 0.01);
+let full_metres = metres * (below + above * exp(-scene.fog_fall * max(low, 0.0)) * part) / rise;
+```
+
+Where new code goes, where two tickets built at once would choose apart. AGENTS.md and architecture.md's [Repository](architecture.md#repository) name a file with the ticket that adds it:
+
+| What | Where | Ticket |
+|---|---|---|
+| the defaults, the ranges, a view's numbers, the far plane's fog on the processor, and the background, its colour and its pipeline | `src/scene/builtin/fog.c`, declared in `scene.h` | [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536), [scene: the background takes the fog, in the forward pipeline and in a game's own](https://github.com/dvoyni/cog/issues/2537), [scene: fog by height](https://github.com/dvoyni/cog/issues/2539) |
+| the component and its description | `src/scene/builtin/components.c` | [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536) |
+| `cog:wgsl/fog` | `src/scene/builtin/wgsl/fog.wgsl` | [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536) |
+| the background's triangle, which calls `cog_fog_far` | `src/scene/builtin/wgsl/fog_background.wgsl` | [scene: fog by height](https://github.com/dvoyni/cog/issues/2539) |
+| the flags, and the order of what stands in | `src/scene/builtin/variants.c` and `material.c` | [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536), [scene: sprites and texts in fog, and each blending fading in its own way](https://github.com/dvoyni/cog/issues/2538) |
+| where a view's numbers are written, and where a pass has its background | `src/scene/builtin/render.c`, by calls into `fog.c` | [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536), [scene: the background takes the fog, in the forward pipeline and in a game's own](https://github.com/dvoyni/cog/issues/2537) |
+| terrain's call and its var | `src/terrain/builtin/wgsl/terrain_shader.wgsl`, `ground.wgsl` | [terrain: land in fog](https://github.com/dvoyni/cog/issues/2542) |
+| tests | `tests/scene/builtin/fog_tests.c`, `tests/scene/builtin/fog_shader_tests.c` for the docs' two shaders, `tests/terrain/builtin/fog_tests.c` | the ticket whose code each tests |
+| the example and the benchmark | `examples/terrain/`; `bench/terrain/` | [terrain: the example's `Fog` button, haze, mist and none, and the fog under the sea](https://github.com/dvoyni/cog/issues/2543), [fog: rows in `bench-terrain`, what it costs, natively, on the web and on Android](https://github.com/dvoyni/cog/issues/2544) |
 
 ### The API surface
 
@@ -3391,6 +3487,119 @@ fn cog_face_camera_fully(world: mat4x4f, normal: vec3f) -> mat4x4f
 
 **For Zig** nothing is new but the calls.
 
+For fog. No version moves for it: scene's 2.0.0 is v0.3.0's own.
+
+**The component,** in `cog/plugins/scene.h`, after `cog_camera`, with [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536):
+
+```c
+// How fog grows with distance.
+typedef enum cog_fog_form {
+    COG_FOG_SQUARED,       // what is near stays clear, and then it comes quickly
+    COG_FOG_EXPONENTIAL,   // thick from the first step, and long in closing
+    COG_FOG_LINEAR,        // as much with every metre, and all at twice half_distance, less start
+} cog_fog_form;
+
+// A component on a camera's entity: what it sees fades into color with distance. A camera without one has no fog. Every
+// number means what it says, 0 among them, so one of all zeros is a camera with none: in code begin from
+// scene_api->get_default_fog(). A number out of its range counts as the nearest in it, and one not finite as its default. A
+// field that a prefab's file leaves out has the default, which is beside each. All may change at every frame: a shader is
+// compiled for it only as a camera first has fog, and as thinning goes from 0 or to it.
+typedef struct cog_fog {
+    cog_fog_form form;         // COG_FOG_SQUARED
+    float     half_distance;   // metres from the camera at which a thing is half hidden, above 0; 250. Of an orthographic
+                               // camera, here and below, metres along its view from its own place
+    float     start;           // metres from the camera before which there is no fog, 0 or more; 0
+    float     most_cover;      // the most of a thing that fog covers, 0 to 1; 1, and 0 = no fog
+    cog_color color;           // its alpha is not looked at; {188, 203, 220, 255}, a pale blue
+    float     level;           // the height, in the world's Y, up to which fog is full; 0
+    float     thinning;        // metres above level over which fog halves, 0 or more; 0 = the same at every height
+    bool      keep_clear_color;   // the background takes no fog; false
+} cog_fog;
+
+COG_STATIC_ASSERT(sizeof(cog_fog) == 32 && offsetof(cog_fog, color) == 16 && offsetof(cog_fog, keep_clear_color) == 28,
+                  "cog_fog's layout");
+```
+
+Its name in a file is `"cog_fog"`, with every field described, `form` by the names `"squared"`, `"exponential"` and `"linear"`. `level` and `thinning` are there from the first ticket and do nothing before [scene: fog by height](https://github.com/dvoyni/cog/issues/2539), as `keep_clear_color` does before [scene: the background takes the fog, in the forward pipeline and in a game's own](https://github.com/dvoyni/cog/issues/2537).
+
+**In `cog_scene_pass`,** at its end, with [scene: the background takes the fog, in the forward pipeline and in a game's own](https://github.com/dvoyni/cog/issues/2537):
+
+```c
+    bool  fogs_background;    // where its camera has cog_fog, what the first colour target is cleared to takes the fog of
+                              // the camera's far plane, over the camera's viewport. Nothing where that target is not
+                              // cleared, where the fog has keep_clear_color, and in a pass with no camera
+```
+
+A pass's comment says too that it has its camera's fog, and that one with matrices of its own, or named `depth`, has none.
+
+**In `cog_scene_api`,** at its end, after `material_set_struct_defaults`, with [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536):
+
+```c
+    cog_component (*fog_component)(void);              // cog_fog's, on a camera's entity
+    COG_THREADSAFE cog_fog (*get_default_fog)(void);   // the defaults beside cog_fog's fields
+```
+
+**For shaders,** `cog:wgsl/fog`, which includes `cog:wgsl/scene`. `cog_fog` with [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536), `cog_fog_get` and `cog_fog_mix` with [scene: sprites and texts in fog, and each blending fading in its own way](https://github.com/dvoyni/cog/issues/2538), `cog_fog_far` with [scene: fog by height](https://github.com/dvoyni/cog/issues/2539), whose background calls it, and proved for a sky by [scene: a sky and a game's own shader in fog, by the docs' two shaders](https://github.com/dvoyni/cog/issues/2541):
+
+```wgsl
+// color, linear, in the fog of the pass's camera at world_position, its alpha as it was: color itself where there is no
+// fog. Called last in the fragment stage, after the light and what glows.
+fn cog_fog(color: vec4f, world_position: vec3f) -> vec4f
+
+// How much fog there is at world_position, 0 to 1, and 0 where there is none. In either stage: in the vertex one, and
+// passed on, it costs far less, and is right for what is small in the picture or faces the camera.
+fn cog_fog_get(world_position: vec3f) -> f32
+
+// color, linear, in so much fog, its alpha as it was, by how the material blends: to the fog's colour where it does not or
+// by its alpha, to nothing where it adds and to white where it multiplies. In the fragment stage.
+fn cog_fog_mix(color: vec4f, fog: f32) -> vec4f
+
+// color, linear, in the fog of what stands at the camera's far plane that way, for a sky. direction is from the camera, in
+// the world, of any length. Under an orthographic camera it is the fog straight ahead of it.
+fn cog_fog_far(color: vec4f, direction: vec3f) -> vec4f
+```
+
+What `cog_fog_mix` gives of a colour `c` and fog `f`, `F` being the fog's colour:
+
+| The material's `blend` | The colour | The flag |
+|---|---|---|
+| none, alpha | `mix(c.rgb, F, f)` | |
+| premultiplied | `mix(c.rgb, F * c.a, f)` | `IS_BLENDED_PREMULTIPLIED` |
+| add | `c.rgb * (1 - f)` | `IS_BLENDED_ADD` |
+| multiply | `mix(c.rgb, vec3f(1), f)` | `IS_BLENDED_MULTIPLY` |
+
+**`CogScene`** gains at its end, all with [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536), zeros where the view has no fog:
+
+```wgsl
+    fog_start: f32,      // metres, at byte 188
+    fog_color: vec3f,    // linear
+    fog_most: f32,       // most_cover
+    fog_rates: vec3f,    // linear's, exponential's and squared's, 0 but for the form there is
+    fog_far: f32,        // the far plane, in the view's own units
+    fog_level: f32,      // metres, in the world's Y
+    fog_fall: f32,       // ln 2 over thinning; 0 = the same at every height
+    fog_along: f32,      // 0 under a perspective camera; under an orthographic one the metres in one of the view's units
+```
+
+It is 240 bytes then, and `lights` stays at 256. A shader reads none of them by itself.
+
+**Features and vars,** with [scene: `out_of_fog` and `NO_FOG`, things that take less fog or none](https://github.com/dvoyni/cog/issues/2540), terrain's with [terrain: land in fog](https://github.com/dvoyni/cog/issues/2542):
+
+| Name | What | Of |
+|---|---|---|
+| `NO_FOG` | a feature: the material takes no fog | every shader over `cog:wgsl/fog` |
+| `out_of_fog` | a var, an `f32`, 0 to 1: 0, the default, takes all the fog, 1 none | `lit`, `unlit` and terrain, the last field of `CogLitMaterial`, `CogUnlitMaterial` and `CogGroundMaterial` |
+
+**Flags that scene gives,** beside those of [Scene](architecture.md#scene), Materials:
+
+| Flag | Where | Ticket |
+|---|---|---|
+| `IS_FOGGED` | the pass's camera has `cog_fog`, its name is not `depth`, and the material has no `NO_FOG` | [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536) |
+| `IS_FOGGED_BY_HEIGHT` | beside it, where `thinning` is above 0 | [scene: fog by height](https://github.com/dvoyni/cog/issues/2539) |
+| `IS_BLENDED_PREMULTIPLIED`, `IS_BLENDED_ADD`, `IS_BLENDED_MULTIPLY` | beside `IS_FOGGED`, by the material's `blend` | [scene: sprites and texts in fog, and each blending fading in its own way](https://github.com/dvoyni/cog/issues/2538) |
+
+**For Zig** nothing is new, an agent reaches `cog_fog` as any component, and there is no new metric.
+
 ### Build order
 
 The tickets' blocking edges, each step once those it names are there. For prefabs and JSON, on the map's branch:
@@ -3535,6 +3744,16 @@ For settings, after shadows:
 1. **The docs,** [settings: the decisions in architecture.md, spec-v0.3.0.md and AGENTS.md, done first](https://github.com/dvoyni/cog/issues/2526).
 2. **With the docs alone,** side by side: [scene: levels of detail set by one struct, which can be read back](https://github.com/dvoyni/cog/issues/2527); [scene, mesh_anim: how the levels cog makes of a mesh are made, chosen by the game](https://github.com/dvoyni/cog/issues/2528); [terrain: how fine land is drawn and where its colour picture begins, set by the game](https://github.com/dvoyni/cog/issues/2531); [terrain: how sharply grounds meet, and from which sides they are laid, as vars of the material](https://github.com/dvoyni/cog/issues/2532); [mesh_anim: how the boxes of moving characters are made, and which morph targets are too small to show, set by the game](https://github.com/dvoyni/cog/issues/2533); and [scene: a card that faces the camera fully, from above and below too](https://github.com/dvoyni/cog/issues/2534).
 3. **Once how levels are made can be given:** [gltf: one struct for how models load, and how their levels are made, for one model too](https://github.com/dvoyni/cog/issues/2529), then [gltf: lamps with no range, clear glass, light's scale and curves, set for the game or one model](https://github.com/dvoyni/cog/issues/2530).
+
+For fog, on the map's branch, after settings:
+
+1. **The docs,** [fog: the decisions in architecture.md, spec-v0.3.0.md and the Roadmap](https://github.com/dvoyni/cog/issues/2535).
+2. **The first fog,** [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536), with the docs alone.
+3. **Once there is fog,** side by side: [scene: the background takes the fog, in the forward pipeline and in a game's own](https://github.com/dvoyni/cog/issues/2537) and [scene: sprites and texts in fog, and each blending fading in its own way](https://github.com/dvoyni/cog/issues/2538).
+4. **Then,** side by side: [scene: fog by height](https://github.com/dvoyni/cog/issues/2539), once the background and the blendings are there, and [scene: `out_of_fog` and `NO_FOG`, things that take less fog or none](https://github.com/dvoyni/cog/issues/2540), once sprites and texts are.
+5. **Once there is height and a thing can take less,** side by side: [scene: a sky and a game's own shader in fog, by the docs' two shaders](https://github.com/dvoyni/cog/issues/2541) and [terrain: land in fog](https://github.com/dvoyni/cog/issues/2542).
+6. **Once land takes it,** side by side: [terrain: the example's `Fog` button, haze, mist and none, and the fog under the sea](https://github.com/dvoyni/cog/issues/2543) and [fog: rows in `bench-terrain`, what it costs, natively, on the web and on Android](https://github.com/dvoyni/cog/issues/2544).
+7. **Last,** [fog: on the owner's phone, its weight on the web, and the owner's look](https://github.com/dvoyni/cog/issues/2545), after all of those.
 
 ### The proof
 
@@ -3706,6 +3925,37 @@ For settings:
 - **Khronos' models and the damaged files,** by `zig build check-models` and `zig build fuzz-gltf`, with the tickets of the loader.
 - **The `terrain` example** lets the colour picture's distances be tried.
 
+For fog:
+
+- **The benchmark,** rows in `bench/terrain/`, `zig build bench-terrain`, run by hand outside the suite, natively, on the web with `-Dtarget=wasm32-wasi` and on an Android device. What fog adds to the GPU's time, the median, at 1920 × 1080, is at most:
+
+  | | Fog | Fog by height |
+  |---|---|---|
+  | The land, on the small Radeon, and in Chromium on it | 0.3 ms | 0.5 ms |
+  | 40 sprites over the whole screen, the same two | 3 ms | 3 ms |
+  | The land with no textures, on the phone | 2.5 ms | 3.5 ms |
+  | 16 sprites over the whole screen, on the phone | 4 ms | 4 ms |
+  | No fog | nothing | |
+
+  - The phone's are worked out by the count of pixels from what the research measured at other sizes. Its land has no textures, since with them it takes 146 ms at 1640 × 720, and fog is lost in it.
+  - The last is told by the other rows of `bench-terrain` and by `bench-sprites`, run before and after, and by a test that compares the shaders' text.
+  - It measures too, with no limit, how long a frame stops for each material, and for terrain, as fog comes on in the middle of a game.
+  - What is over a limit goes back to the owner with its numbers. They go into [What fog costs](architecture.md#what-fog-costs).
+- **The example,** `examples/terrain`, `zig build run-terrain`, gains a button, `Fog`, with three looks:
+
+  | | |
+  |---|---|
+  | Haze, from the start | thin fog in the sky's colour, half hidden at about 900 m, which hides the line where the sea ends. The default 250 m would hide most of the island, of 512 m, from the air |
+  | Mist | by height, on the sea and the beach, the mountain standing out of it |
+  | None | as it looks today |
+
+  Under the sea the camera's fog becomes the water's, and back. All of fog's shaders are compiled by the time the land is shown.
+- **The owner's Android phone,** a moto g06: the lines above, and whether a `most_cover` of 0 from the start keeps its frames from stopping.
+- **The weight on the web,** in ReleaseSmall by `gzip -9`: at most 2.5 KB for every game with scene, 2D and 3D, over the whole map, or it goes back to the owner.
+- **By eye:** pictures of the example on Linux, in Chromium, on macOS and in the Windows machine, by who builds it; the owner once on a desktop and once on the phone. Safari, Firefox and iPhones are written down as not seen.
+- **By hand,** items in the checklist's part on terrain.
+- **Zig** has nothing new to call by itself.
+
 ## Testing Decisions
 
 As [Testing](architecture.md#testing), and AGENTS.md for which tests a change runs.
@@ -3794,6 +4044,13 @@ As [Testing](architecture.md#testing), and AGENTS.md for which tests a change ru
   2. **By pixels,** few: terrain with no crack at the smallest and the largest `slide` and with `square_pixels` small and large, where its colour picture begins and is alone, each of the ground's vars changed from a file and from code, a target kept and skipped, and a card fully turned seen from above, from below, from the side and by a camera that is rolled.
   3. **`zig build check-plugins`:** a program that calls neither function that makes levels, and loads no model, holds nothing of what makes them.
 - **What is not tested** of it by the suite: the defaults' table written out again, and any time.
+
+- **The seams** for fog, highest first. Each test is well under a second, all run on the web too:
+  1. **`tests/scene/` with no GPU,** through the api and scene's private header: each shader's text with no fog is what it was; a prefab's file with none of `cog_fog`'s fields gives the same as `get_default_fog`; a number out of its range and one not finite; the sum by height against one added up in small steps; and which variant is drawn while others are not ready, or fail, with shadows and a fade beside it.
+  2. **By a few pixels each,** there: every form at known distances, `start`, `most_cover` and a `cog_fog` of all zeros, which gives none; every blending; height from above, from below and from inside; an orthographic camera; two cameras over one world, one with fog; `out_of_fog` at 0, a half and 1 and the feature `NO_FOG`; sprites and texts; the background, and a sky, meeting the land at the far plane with no line, with height on; a thing drawn without fog until its shader is ready; a pipeline of the test's own with `fogs_background`, and a pass with matrices of its own, which has none; and the docs' two shaders, run as they stand on the page.
+  3. **`tests/terrain/`** for land, by cog's shader and by one of a game's own.
+  4. **The `terrain` example's smoke runs.**
+- **What is not tested** of it by the suite: how it looks over a real landscape, and any time.
 
 ## Out of Scope
 
@@ -3893,15 +4150,21 @@ As [Testing](architecture.md#testing), and AGENTS.md for which tests a change ru
   - a struct for a scene's clock, ambient light, listener and debug layers, the window, vsync, the memory for decoding images and the background budget, which keep a call each;
   - what metals reflect with no environment, which is [environment light](https://github.com/dvoyni/cog/issues/2121)'s;
   - the angle at which ground is laid from the side, and how repeats are hidden: [terrain: no torn triangles near 45°, and far land that keeps its shine](https://github.com/dvoyni/cog/issues/2422) and [terrain: repeats hidden for each ground by itself](https://github.com/dvoyni/cog/issues/2424).
+- **For fog,** as the map [cog: fog, a scene fading into a colour with distance](https://github.com/dvoyni/cog/issues/2122) rules out:
+  - a glow in the fog toward the sun, and noise against rings in a slow gradient, both dropped by the owner on 2027-01-02;
+  - fog with a shape, a cloud or a bank of it in one place, and shafts of light;
+  - fog's colour taken from a sky or an environment's image, which is left to [environment light](https://github.com/dvoyni/cog/issues/2121);
+  - settings of fog for a scene or for the whole game beside the camera's, distance along the view for a perspective camera, and fog on debug shapes.
 
 ## Further Notes
 
 - **Prior art,** in the research: [how other engines make, copy, change and file theirs](https://github.com/dvoyni/cog/issues/2145), Unity's Entities, flecs, Godot, Defold and O3DE among them; [how a component's fields can be described](https://github.com/dvoyni/cog/issues/2143); [what copies cost](https://github.com/dvoyni/cog/issues/2144), whose sketch keeps a prefab's values packed; and [what scene's first update can cost](https://github.com/dvoyni/cog/issues/2152).
-- **The words** are in [CONTEXT.md](../CONTEXT.md): prefab, copy, part, described component, inspected field, kept string, spawn time, save, derived component; hook, skeleton, joint, skin, motion, body part, mix, character, joint bind, turn and pose; terrain, landscape, ground, splat map, patch, grid step, hole, neighbour, detail, material, var, feature and variant; morph target, weight and moved vertex; level of detail, full mesh, share, smallest size and card; shadow map, cascade, soft edge, bias, swept slice and kept map.
+- **The words** are in [CONTEXT.md](../CONTEXT.md): prefab, copy, part, described component, inspected field, kept string, spawn time, save, derived component; hook, skeleton, joint, skin, motion, body part, mix, character, joint bind, turn and pose; terrain, landscape, ground, splat map, patch, grid step, hole, neighbour, detail, material, var, feature and variant; morph target, weight and moved vertex; level of detail, full mesh, share, smallest size and card; shadow map, cascade, soft edge, bias, swept slice and kept map; fog.
 - **For glTF:** [what Blender's exporter and the free packs write](https://github.com/dvoyni/cog/issues/2129) and [what loading a large file costs](https://github.com/dvoyni/cog/issues/2130).
 - **For skeletal animation:** [how other engines hold a skeleton, play on part of a body and hang a thing on a joint](https://github.com/dvoyni/cog/issues/2285), [what skins and clips hold in the free packs and from Blender](https://github.com/dvoyni/cog/issues/2284) and [what poses cost on the GPU and on the CPU](https://github.com/dvoyni/cog/issues/2283).
 - **For terrain,** the researches are [terrain: what the terrain of other engines does, how each cuts, joins and paints it, and what level with them means](https://github.com/dvoyni/cog/issues/2333), [terrain: what files hold heights, weights and ground materials, how exact each is, and what cog can read of them](https://github.com/dvoyni/cog/issues/2334) and [terrain: what drawing and painting it costs in each way, on a weak GPU and in the browser](https://github.com/dvoyni/cog/issues/2335).
 - **For morph targets:** [morph: how other engines store, weigh and name targets, and what their users complain of](https://github.com/dvoyni/cog/issues/2388), [morph: what targets files hold, what Blender writes, and how small and how exact each form of them is](https://github.com/dvoyni/cog/issues/2387) and [morph: what each way of moving vertices costs, on a weak GPU and in the browser](https://github.com/dvoyni/cog/issues/2386).
 - **For levels of detail:** [lod: how other engines hold, choose, fade and make levels, and what their users complain of](https://github.com/dvoyni/cog/issues/2426), [lod: what simplifying real models gives, how good, how small and how fast, and which come out badly](https://github.com/dvoyni/cog/issues/2427) and [lod: what levels save and cost, on a desktop, a phone and in the browser](https://github.com/dvoyni/cog/issues/2428).
 - **For shadows:** [shadows: how other engines draw them from the sun and from spot lights, and what their users complain of](https://github.com/dvoyni/cog/issues/2478), [shadows: what drawing and reading them costs, on a desktop, a phone and in the browser](https://github.com/dvoyni/cog/issues/2479) and [shadows: what WebGPU and cog's gfx allow, and what is missing](https://github.com/dvoyni/cog/issues/2480).
+- **For fog:** [fog: what it costs, on and off, on a desktop, a phone and in the browser](https://github.com/dvoyni/cog/issues/2518).
 - **The prefabs map stays open** as the umbrella its tickets hang from, and its Decisions-so-far is the design.

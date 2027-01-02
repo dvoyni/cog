@@ -204,6 +204,10 @@ _Avoid_: cached shadow, static shadow, baked shadow, which never changes
 What a camera sees fade into a colour, the more the farther away it is, and by height where that is asked. It is the camera's, so another camera over the same world may see none.
 _Avoid_: haze, mist, atmosphere, depth cue, fade, which is a level of detail's
 
+**Background**:
+What a camera's picture shows where nothing is drawn: the colour it clears to, with the fog of its far plane where the camera has one.
+_Avoid_: sky, which is a mesh of the game's, backdrop, skybox
+
 ## Worlds
 
 **Prefab**:
