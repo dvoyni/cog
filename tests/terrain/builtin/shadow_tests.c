@@ -413,6 +413,18 @@ static void check_sliding(void) {
     }
 }
 
+// The camera where the land slides, a map shows what the settings make of it, but for the picture's.
+static void check_settings(void) {
+    cog_terrain_settings settings = terrain_api->get_settings();
+    settings.picture_start = 10;
+    terrain_api->set_settings(&settings);
+    CHECK_MAPS("the picture's distance", 0, 1);
+    settings.slide = .2f;
+    CHECK_DRAWN_AGAIN(1, 1, terrain_api->set_settings(&settings));
+    settings.square_pixels = 6.1f;
+    CHECK_DRAWN_AGAIN(1, 1, terrain_api->set_settings(&settings));
+}
+
 static void check_kept(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     set_camera((cog_transform){{0, 40, 0}, cog_quat_from_euler(-pi / 2, 0, 0), {1, 1, 1}},
@@ -430,6 +442,8 @@ static void check_kept(void) {
     transform_of(scene_world, scene_camera)->position.y = 29;
     CHECK_MAPS("the camera, far nearer than any level ends", 0, 1);
     check_sliding();
+    CHECK_MAPS("the camera at rest", 0, 1);
+    check_settings();
 
     // Two side by side and made one after the other, both changed at once by each edit where they meet.
     destroy_entity(scene_world, land);

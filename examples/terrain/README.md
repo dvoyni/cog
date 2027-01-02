@@ -15,16 +15,17 @@ What each part shows:
 | `find_floor`, `walk` | walking: the ground by `terrain_api->raycast` and the stairs by `scene_api->raycast`, the nearer of the two. |
 | `Winter`, `show_look` | the same land in another material, `data/looks/winter.material.json`, whose grounds have the same numbers as summer's. |
 | `Triplanar`, `Hide repeats`, `make_look` | the two features of terrain's shader. Features are fixed once a material is made, so each choice is a material of its own. |
-| the slider, `move_slider` | how fine the land far away is drawn, by `detail` in `scene_api->set_detail_settings`. |
+| `Detail`, `set_detail` | how fine the land far away is drawn, by `detail` in `scene_api->set_detail_settings`. |
+| `Picture`, `set_picture` | where one picture of the whole land takes the grounds' place, by `terrain_api->set_settings`, for all four terrains at once and with nothing compiled. |
 
 **The land blinks once for each new choice of features.** Its shader is compiled for them as it is first drawn, and until then, a few frames, the land is not there. The next time it is. A game keeps one choice as a rule, and never shows this once its land is there.
 
-**No picture of the whole land for far away.** A terrain can have one, `color_picture`, but it belongs to the terrain and not to the material, so winter would have summer's, and a crater or a path would not be in it.
+**The picture of the whole land is out of sight,** until `Picture` is drawn to the left. It is `landscape/colors.png`, cut into the terrains as their `color_picture`. It belongs to the terrain and not to the material, so it is summer's, and winter keeps it out of sight. A crater or a path is not in it, and goes where the picture is. So a game whose land changes has the picture begin further off than a change is seen, and one whose land stays may have it begin nearer, where it is cheaper.
 
 **What is dug stays only while the example runs.** The changes live as long as the terrains do, and a world's save holds none.
 
-**Where the files come from.** All are cog's own, and nothing is downloaded. `art.py` works them out from the numbers in it, and needs only Python: `python3 examples/terrain/art.py` writes them again, the same, in some 10 seconds. They are 340 KB:
+**Where the files come from.** All are cog's own, and nothing is downloaded. `art.py` works them out from the numbers in it, and needs only Python: `python3 examples/terrain/art.py` writes them again, the same, in some 10 seconds. They are 350 KB:
 
-- `landscape/` has the land: `heights.png`, 257 × 257 heights of 16 bits 2 metres apart, `grounds_0.png` and `grounds_1.png`, how much there is of each of the six grounds, and `island.landscape.json`, which names them for `cogtool cut-landscape`. It is not shipped: what is cut from it is.
+- `landscape/` has the land: `heights.png`, 257 × 257 heights of 16 bits 2 metres apart, `grounds_0.png` and `grounds_1.png`, how much there is of each of the six grounds, `colors.png`, their colours together in summer, and `island.landscape.json`, which names them for `cogtool cut-landscape`. It is not shipped: what is cut from it is.
 - `data/looks/` has eight patterns of 128 × 128 pixels, each a colour, a normal and a height map, and the two materials, each of six of them: grass, rock, sand, gravel, path and burnt ground for summer, and snow and a trodden path in place of two in winter.
 - `data/pine.glb`, `data/stone.glb` and `data/cave.glb` have the meshes, in colours of their corners alone.

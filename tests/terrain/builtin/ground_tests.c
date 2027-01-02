@@ -1143,7 +1143,10 @@ static void check_after_loss(void) {
     CHECK(probe_near(pixel_in(before, AT(-40, -40)), blue, 1) && probe_near(pixel_in(before, AT(40, -40)), yellow, 1));
     CHECK(probe_near(pixel_in(before, AT(-8, 8)), yellow, 1));
 
-    // The game's own shader goes with the device, and is the game's to make again.
+    // The game's own shader goes with the device, and is the game's to make again. The settings stay.
+    cog_terrain_settings settings = terrain_api->get_settings();
+    settings.picture_start = 500, settings.picture_end = 600;
+    terrain_api->set_settings(&settings);
     platform_api->test_lose_device();
     while (gfx_api->shader_get_state(shader) == COG_RESOURCE_READY) CHECK(platform_api->test_step());
     gfx_api->shader_create((cog_resource){shader.id}, weights_wgsl, nullptr, 0);
@@ -1153,6 +1156,10 @@ static void check_after_loss(void) {
     CHECK(read_whole_target(after));
     CHECK(has_same_pixels(after, before, 0));
     look_down_at((cog_vec3){0, 400, 0}, 2);
+    CHECK(read_whole_target(after));
+    CHECK(probe_near(pixel_in(after, AT(40, 40)), green, 1));
+    settings.picture_start = 200, settings.picture_end = 300;
+    terrain_api->set_settings(&settings);
     CHECK(read_whole_target(after));
     CHECK(probe_near(pixel_in(after, AT(40, 40)), magenta, 1));
 }

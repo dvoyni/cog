@@ -66,6 +66,18 @@ typedef struct cog_terrain_area {
     uint32_t width, depth;   // points along x and along z
 } cog_terrain_area;
 
+// How land is drawn, for the whole game, since terrains side by side with other numbers would part along their edge.
+// What a new game has is beside each field.
+typedef struct cog_terrain_settings {
+    float picture_start, picture_end;   // metres from the camera from where a colour picture is mixed in, 0 or more,
+                                        // and from where it is alone, above picture_start; 200, 300
+    float square_pixels;                // a square that covers fewer pixels doubles in size, above 0; 6
+    float slide;                        // the last part of a level's range over which its vertices slide to the next,
+                                        // above 0 and up to 0.5; 0.15
+} cog_terrain_settings;
+
+COG_STATIC_ASSERT(sizeof(cog_terrain_settings) == 16, "cog_terrain_settings' layout");
+
 typedef struct cog_terrain_api {
     cog_component (*component)(void);   // holds a cog_terrain
 
@@ -106,6 +118,12 @@ typedef struct cog_terrain_api {
     // and is not painted, which is warned of once: list it in grounds from the start. All else is as for heights.
     void (*read_ground)(cog_world world, cog_terrain_area area, uint32_t ground, uint8_t *weights);
     void (*write_ground)(cog_world world, cog_terrain_area area, uint32_t ground, const uint8_t *weights);
+
+    // Every field counts from the next frame drawn, and nothing is compiled for it. Refused whole, with the last error
+    // and nothing changed, for a field outside its range, not finite, and for NULL. A struct filled from nothing is not
+    // the defaults: begin from get_settings.
+    COG_THREADSAFE void (*set_settings)(const cog_terrain_settings *settings);
+    COG_THREADSAFE cog_terrain_settings (*get_settings)(void);   // what was last set, or the defaults
 } cog_terrain_api;
 
 #define COG_TERRAIN_API         "cog.terrain"
