@@ -1,8 +1,8 @@
 // Scene's embedded resources (api.md, Resources): the WGSL sources "cog:wgsl/scene", "cog:wgsl/lighting",
 // "cog:wgsl/shadows", "cog:wgsl/material", "cog:wgsl/moved", "cog:wgsl/packed_normal", "cog:wgsl/morph",
-// "cog:wgsl/skin", "cog:wgsl/face_camera", "cog:wgsl/fade", "cog:wgsl/sprite" and "cog:wgsl/text", embedded through
-// gfx_api->embed_wgsl by scene's first call, so any shader created after it can include them; and the shaders
-// "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite", "cog:shaders/text", "cog:shaders/clear" and
+// "cog:wgsl/skin", "cog:wgsl/face_camera", "cog:wgsl/fade", "cog:wgsl/fog", "cog:wgsl/sprite" and "cog:wgsl/text",
+// embedded through gfx_api->embed_wgsl by scene's first call, so any shader created after it can include them; and the
+// shaders "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite", "cog:shaders/text", "cog:shaders/clear" and
 // "cog:shaders/debug", the material "cog:materials/default", and the meshes "cog:meshes/quad", "cog:meshes/plane",
 // "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call that may need them, as embedded ids
 // that core keeps loaded for good. The WGSL is the files beside this one, in src/scene/builtin/wgsl/, which build.zig
@@ -51,6 +51,10 @@ static const char face_camera_wgsl[] = {
 
 static const char fade_wgsl[] = {
 #embed <scene/builtin/wgsl/fade.wgsl>
+    , 0};
+
+static const char fog_wgsl[] = {
+#embed <scene/builtin/wgsl/fog.wgsl>
     , 0};
 
 static const char unlit_wgsl[] = {
@@ -316,6 +320,7 @@ void scene_embed(void) {
         gfx_api->embed_wgsl("cog:wgsl/skin", skin_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/face_camera", face_camera_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/fade", fade_wgsl);
+        gfx_api->embed_wgsl("cog:wgsl/fog", fog_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/sprite", sprite_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/text", text_wgsl);
         for (size_t i = 0; i < built_in_count; i++)

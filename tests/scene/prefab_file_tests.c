@@ -17,7 +17,7 @@ static const char turret_text[] =
     "  \"cog_transform\": {\"position\": [0, 3, 0]}, \"cog_sprite\": {\"sprite\": \"cog:sprites/white\",\n"
     "   \"color\": \"#ffcc00\", \"size\": [4, 5]}, \"cog_no_shadow\": {}},\n"
     " {\"entity\": 3, \"cog_node\": {\"parent\": 1}, \"cog_visibility\": {\"visible\": false}, \"cog_tint\": {},\n"
-    "  \"cog_camera_shadows\": {\"cascades\": 2, \"cascade_ends\": [9, 0, 0]},\n"
+    "  \"cog_camera_shadows\": {\"cascades\": 2, \"cascade_ends\": [9, 0, 0]}, \"cog_fog\": {},\n"
     "  \"cog_light\": {\"type\": \"spot\", \"color\": [1, 0.5, 0]}}]";
 
 // Another file, whose root is a copy of it, moved.
@@ -79,6 +79,10 @@ static void check_turret(void) {
     const cog_camera_shadows *shadows = ecs_api->entity_read(world, lamp, scene_api->camera_shadows_component());
     CHECK(shadows && shadows->cascades == 2 && shadows->cascade_ends[0] == 9 && shadows->distance == 500 &&
           shadows->cascade_blend == .1f && shadows->suns == 1 && shadows->spot_lights);
+    const cog_fog *fog = ecs_api->entity_read(world, lamp, scene_api->fog_component()),
+                  default_fog = scene_api->get_default_fog();
+    CHECK(fog && fog->half_distance == 250 && fog->most_cover == 1);
+    CHECK(!memcmp(fog, &default_fog, offsetof(cog_fog, keep_clear_color) + sizeof fog->keep_clear_color));
     const cog_light *light = ecs_api->entity_read(world, lamp, scene_api->light_component());
     CHECK(light && light->type == COG_LIGHT_SPOT && light->color.y == 0.5f);
     scene_api->destroy(scene);

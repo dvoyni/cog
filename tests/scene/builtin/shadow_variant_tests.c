@@ -13,6 +13,7 @@
 
 #include <string.h>
 
+#include "effects.h"
 #include "offscreen.h"
 
 // Green where it reads shadows, each map lit as far as a point can be and no light in one, and else red, under the
@@ -45,23 +46,6 @@ static const char failing_wgsl[] = WGSL("0", "//#if IS_SHADOWED\nfn\n//#endif\n"
 // It reads what no mesh has.
 static const char skipped_wgsl[] = WGSL("15", "");
 
-static cog_gfx_shader make_shader(const char *wgsl) {
-    return gfx_api->shader_create(core_api->new_resource_id(), wgsl, nullptr, 0);
-}
-
-static cog_material make_material(cog_gfx_shader shader) {
-    return scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader});
-}
-
-// A light of type that asks for shadows, shown or not.
-static cog_entity add_asking_light(cog_light_type type, bool is_shown) {
-    const cog_transform transform = {{0, 0, 10}, cog_quat_identity(), {1, 1, 1}};
-    const cog_light light = {.type = type, .range = 1000, .cast_shadows = true};
-    return make_entity((const cog_component[]){scene_api->transform_component(), scene_api->light_component(),
-                                               scene_api->visibility_component()},
-                       (const void *const[]){&transform, &light, &(cog_visibility){is_shown, 1}}, 3);
-}
-
 // Has no sun cast, so that what reads shadows reads the empty maps.
 static void leave_out_suns(void) {
     cog_shadow_settings settings = scene_api->get_shadow_settings();
@@ -75,27 +59,13 @@ static void leave_out_suns(void) {
 static uint64_t get_variant(cog_gfx_shader shader, bool is_fading, bool is_shadowed) {
     static const cog_mesh_layout layout;
     return scene_variant_get(shader, &(scene_variant_traits){.layout = &layout, .is_fading = is_fading,
-                                                             .is_shadowed = is_shadowed}).id;
+                                                             .effects = is_shadowed ? SCENE_SHADOWED : 0}).id;
 }
 
-// The shader by which the last frame drew entity, 0 where it did not.
+// The shader by which the last frame, of one pass, drew entity, 0 where it did not.
 static uint64_t find_drawn_shader(cog_entity entity) {
     const scene_inspected_pass *pass = passes_drawn(1);
-    for (uint32_t i = 0; pass && i < pass->draw_count; i++) {
-        const scene_inspected_draw *draw = &pass->draws[i];
-        for (uint32_t at = 0; at < draw->instance_count; at++) {
-            if (!same_entity(draw->entities[at], entity)) continue;
-            const cog_gfx_pipeline_object *pipeline =
-                core_api->resource_object(draw->pipeline.id, &cog_gfx_pipeline_resource, "test", nullptr, nullptr);
-            return pipeline->desc.shader.id;
-        }
-    }
-    return 0;
-}
-
-// Steps until the variants asked for are ready, then once more, which draws by them.
-static bool draw_settled(void) {
-    return step_until_variants_ready() && platform_api->test_step();
+    return pass ? find_shader_in(pass, entity) : 0;
 }
 
 static void asking(void) {
@@ -184,12 +154,6 @@ TEST_CHILD(fails_with_shadows) {
     test_get_apis();
     platform_api->on_render(draw_scene, nullptr);
     run_offscreen(body_failing);
-}
-
-static uint32_t count_lines(const char *output, const char *with) {
-    uint32_t count = 0;
-    for (const char *at = output; (at = strstr(at, with)); at++) count++;
-    return count;
 }
 
 TEST(what_fails_with_shadows_is_drawn_without_them_and_fades_still_and_this_and_what_a_mesh_lacks_are_logged_once) {
