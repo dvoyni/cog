@@ -20,5 +20,6 @@
     null,
     null
   ],
-  "material": "looks/summer.material.json"
+  "material": "looks/summer.material.json",
+  "color_picture": "colors.png"
 }

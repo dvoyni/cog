@@ -1,13 +1,13 @@
 // Scene's embedded resources (api.md, Resources): the WGSL sources "cog:wgsl/scene", "cog:wgsl/lighting",
-// "cog:wgsl/material", "cog:wgsl/moved", "cog:wgsl/packed_normal", "cog:wgsl/morph", "cog:wgsl/skin",
-// "cog:wgsl/face_camera", "cog:wgsl/fade", "cog:wgsl/sprite" and "cog:wgsl/text", embedded through gfx_api->embed_wgsl
-// by scene's first call, so any shader created after it can include them; and the shaders "cog:shaders/unlit",
-// "cog:shaders/lit", "cog:shaders/sprite", "cog:shaders/text", "cog:shaders/clear" and "cog:shaders/debug", the
-// material "cog:materials/default", and the meshes "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and
-// "cog:meshes/sphere", made once, by the first scene call that may need them, as embedded ids that core keeps loaded
-// for good. The WGSL is the files beside this one, in src/scene/builtin/wgsl/, which build.zig takes the comments out
-// of. Debug text draws through debug's variant made with TEXT, a shader of scene's own, which no id's reload makes
-// again.
+// "cog:wgsl/shadows", "cog:wgsl/material", "cog:wgsl/moved", "cog:wgsl/packed_normal", "cog:wgsl/morph",
+// "cog:wgsl/skin", "cog:wgsl/face_camera", "cog:wgsl/fade", "cog:wgsl/sprite" and "cog:wgsl/text", embedded through
+// gfx_api->embed_wgsl by scene's first call, so any shader created after it can include them; and the shaders
+// "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite", "cog:shaders/text", "cog:shaders/clear" and
+// "cog:shaders/debug", the material "cog:materials/default", and the meshes "cog:meshes/quad", "cog:meshes/plane",
+// "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call that may need them, as embedded ids
+// that core keeps loaded for good. The WGSL is the files beside this one, in src/scene/builtin/wgsl/, which build.zig
+// takes the comments out of. Debug text draws through debug's variant made with TEXT, a shader of scene's own, which no
+// id's reload makes again.
 
 #include "gfx/api.h"
 #include "scene/builtin/scene.h"
@@ -200,12 +200,44 @@ static const scene_default_texture lit_defaults[] = {
     {"occlusion_texture", "cog:textures/white"},
 };
 
+// What a material's uniform of the WGSL type named type holds while nothing of it is set.
+typedef struct struct_defaults {
+    const struct struct_defaults *next;
+    const char *type;
+    cog_bytes values;
+} struct_defaults;
+
 // Lit's material: base_color white, emissive black, metallic 0, and roughness, normal_scale and occlusion_strength 1,
 // laid out as WGSL lays out its struct. Unlit's is the base_color it begins with.
+static const float lit_material[12] = {1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1};
+static const struct_defaults unlit_struct = {nullptr, "CogUnlitMaterial", {lit_material, 4 * sizeof *lit_material}},
+                             lit_struct = {&unlit_struct, "CogLitMaterial", {lit_material, sizeof lit_material}};
+
+// Scene's own after those that plugins gave, the last given first. None is ever changed or freed, so they are read
+// under no lock.
+static const struct_defaults *first_defaults = &lit_struct; // atomically
+
+void scene_material_set_struct_defaults(const char *type, cog_bytes values) {
+    static const char call[] = "scene_api->material_set_struct_defaults";
+    if (!type) {
+        core_api->fail_at_call(call, "type is NULL");
+        return;
+    }
+    if (!values.ptr || !values.size) {
+        core_api->fail_at_call(call, "the values of \"%s\" are empty", type);
+        return;
+    }
+    struct_defaults *given = core_api->alloc(sizeof *given + values.size);
+    given->type = core_api->string_keep(type);
+    given->values = (cog_bytes){memcpy(given + 1, values.ptr, values.size), values.size};
+    given->next = __atomic_load_n(&first_defaults, __ATOMIC_RELAXED);
+    while (!__atomic_compare_exchange_n(&first_defaults, &given->next, given, true, __ATOMIC_RELEASE,
+                                        __ATOMIC_RELAXED)) {}
+}
+
 cog_bytes scene_struct_get_defaults(const char *type) {
-    static const float lit_material[12] = {1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1};
-    if (strcmp(type, "CogLitMaterial") == 0) return COG_BYTES(lit_material);
-    if (strcmp(type, "CogUnlitMaterial") == 0) return (cog_bytes){lit_material, 4 * sizeof *lit_material};
+    for (const struct_defaults *d = __atomic_load_n(&first_defaults, __ATOMIC_ACQUIRE); d; d = d->next)
+        if (strcmp(type, d->type) == 0) return d->values;
     return (cog_bytes){};
 }
 
@@ -276,6 +308,7 @@ void scene_embed(void) {
         // shader including them is created after scene's first call.
         gfx_api->embed_wgsl("cog:wgsl/scene", scene_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/lighting", lighting_wgsl);
+        gfx_api->embed_wgsl("cog:wgsl/shadows", scene_get_shadows_wgsl());
         gfx_api->embed_wgsl("cog:wgsl/material", material_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/moved", moved_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/packed_normal", packed_normal_wgsl);

@@ -173,6 +173,19 @@ typedef struct cog_morph_weights {
     cog_morph_weight weights[COG_MORPH_MAX_WEIGHTS];   // in no particular order
 } cog_morph_weights;
 
+// How the boxes of characters are made, and which morph targets are too small to show, for the whole game. What a new game
+// has is beside each field.
+typedef struct cog_mesh_anim_settings {
+    float box_margin;       // what a character's box grows by on each side while motions mix, as a part of its height, 0 or
+                            // more; 0.15
+    float box_poses;        // poses for each second of a motion that its box is made from, above 0 and up to 1000, for boxes
+                            // made after it is set, each at a motion's first play with a skin; 15
+    float smallest_morph;   // pixels: a mesh none of whose vertices its targets move so far in a view is drawn there in its
+                            // own shape, 0 or more; 1
+} cog_mesh_anim_settings;
+
+COG_STATIC_ASSERT(sizeof(cog_mesh_anim_settings) == 12, "cog_mesh_anim_settings' layout");
+
 typedef struct cog_mesh_anim_api {
     // mesh_anim's components' ids, there from cog_mesh_anim_builtin_register on, which registers and describes
     // them:
@@ -284,6 +297,12 @@ typedef struct cog_mesh_anim_api {
     // many there are, so a capacity of 0, with NULL, asks. A mesh still loading has none. 0 for scene 0 and for an entity
     // not alive in its world.
     uint32_t (*morph_get_targets)(cog_scene scene, cog_entity entity, const char **names, uint32_t capacity);
+
+    // Every field counts from the next frame drawn, but box_poses. Refused whole, with the last error and nothing changed,
+    // for a field outside its range, not finite, and for NULL. A struct filled from nothing is not the defaults: begin from
+    // get_settings.
+    COG_THREADSAFE void (*set_settings)(const cog_mesh_anim_settings *settings);
+    COG_THREADSAFE cog_mesh_anim_settings (*get_settings)(void);   // what was last set, or the defaults
 } cog_mesh_anim_api;
 
 #define COG_MESH_ANIM_API         "cog.mesh_anim"
@@ -299,10 +318,10 @@ COG_API void cog_mesh_anim_builtin_register(void);
 
 // cog_mesh_lods_make for a mesh with targets: its first level is what mesh_anim_api->morph_mesh_create would make of the
 // same arguments, and each simpler one has the same targets, by their names, over its own vertices. Refused as that one
-// is. Needs scene, gfx and mesh_anim registered, and with a mesh_anim of the game's in the place of cog's gives a list of
-// the mesh alone. A static or web game that does not call it, and registers no loader of models, carries nothing of what
-// makes levels.
-COG_API COG_THREADSAFE cog_mesh_lods cog_morph_mesh_lods_make(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, const cog_morph_target *targets, uint32_t target_count);
+// is, and for settings as cog_mesh_lods_make is. Needs scene, gfx and mesh_anim registered, and with a mesh_anim of the
+// game's in the place of cog's gives a list of the mesh alone. A static or web game that does not call it, and registers
+// no loader of models, carries nothing of what makes levels.
+COG_API COG_THREADSAFE cog_mesh_lods cog_morph_mesh_lods_make(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, const cog_morph_target *targets, uint32_t target_count, const cog_mesh_lods_settings *settings);
 
 static inline const cog_mesh_anim_api *cog_mesh_anim_api_get(void) {
     return (const cog_mesh_anim_api *)cog_api_get(COG_MESH_ANIM_API, COG_MESH_ANIM_API_VERSION);

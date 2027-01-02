@@ -52,6 +52,14 @@
 // once for each time. Its numbers stand where the others' do, and its draw binds nothing that moves vertices, so that
 // a shader bending its mesh by joints leaves it as it is.
 //
+// A sun's view, drawn for a shadow map, is culled by planes it is given in place of its frustum's, those of what can
+// darken the picture (shadow_fit.c), so that what stands between the sun and it is kept however far off. What has a
+// cog_no_shadow, or stands under the shadows' smallest size in the camera's picture, is then left out, and the near
+// plane put right before the nearest of what casts, before the hook's subscribers are told of it (shadows.c has it
+// drawn). A spot light's keeps its near plane and is culled by it, as any view's (shadow_spots.c). The camera's own
+// view is laid out before them, to tell whether it shows anything that a light lights and that reads shadows, and is
+// then drawn as it was laid out.
+//
 // A draw begins its gfx pass first, sets the viewport of a camera that has one, and draws with the pipeline its
 // material makes for the pass's name, its mesh's layout and the formats the pass draws into, with the pass's own
 // bindings in group 2. A camera's projection takes its aspect from its viewport's size in pixels.
@@ -75,6 +83,7 @@
 #include "gfx/api.h"
 #include "platform/api.h"
 #include "scene/builtin/scene.h"
+#include "scene/level_pixels.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -90,9 +99,11 @@ typedef struct gpu_scene {
     cog_vec3 ambient_light;
     uint32_t light_count;
     cog_vec4 detail;
+    cog_vec3 up;
+    float padding;
 } gpu_scene;
 
-static_assert(sizeof(gpu_scene) == 176);
+static_assert(sizeof(gpu_scene) == 192);
 
 // WebGPU's default minimum offset alignment for uniform and storage bindings, which every device accepts.
 constexpr uint32_t binding_alignment = 256;
@@ -153,7 +164,10 @@ typedef struct prepared {
     uint32_t is_level_kept : 1; // for the next frame: where it switches at once, one that has a list, or a smallest
                                 // size that was set
     float size_squared; // the diagonal of its full mesh's own box times its largest scale in the world, squared
-    float over_smallest_squared; // find_over_smallest_squared's
+    float box_size_squared; // the same of the box it is culled by, INFINITY for a thing with no size to go by: one with
+                            // no mesh, a sprite, a text and a box of no size
+    float over_smallest_squared; // how many times its smallest size it is where a metre covers a pixel, squared,
+                                 // INFINITY with a smallest size of 0
     cog_box bounds;
 } prepared;
 
@@ -191,8 +205,9 @@ typedef struct depth_buffer {
 // The depth buffers' format.
 constexpr cog_gfx_format depth_format = COG_GFX_FORMAT_DEPTH32F;
 
-// How a view being laid out sees a node: not at all, being of another layer, at a level with no mesh or drawn no times;
-// outside its frustum or under its smallest size; within it with no mesh, which only a subscriber has drawn; or drawn.
+// How a view being laid out sees a node: not at all, being of another layer, at a level with no mesh, drawn no times or
+// casting no shadow into its map; outside its frustum or under its smallest size; within it with no mesh, which only a
+// subscriber has drawn; or drawn.
 typedef enum node_visibility : uint8_t { UNSEEN, CULLED, UNMESHED, OPAQUE, BLENDED } node_visibility;
 
 // A node as such a view sees it: the key it sorts by, as an entry's, and its look, both for one drawn alone. One that
@@ -237,14 +252,15 @@ typedef struct layout {
 } layout;
 
 // What a view shows, as COG_SCENE_DRAW_HOOK's subscribers are told of it, a row for each entity, and two for one that
-// fades, one after the other: the entity, what the row draws, its place among the render's seen nodes, and where its
-// joints' matrices and its moved vertices begin.
+// fades, one after the other: the entity, what the row draws, its place among the render's seen nodes, where its
+// joints' matrices and its moved vertices begin, and the number of what was written for it to the GPU.
 typedef struct told_view {
     cog_entity *entities;
     cog_mesh *meshes;
     cog_material *materials;
     uint32_t *seen;
     uint32_t *first_joints, *first_vertices; // in one block at first_joints
+    uint64_t *versions;
     uint32_t count, capacity;
 } told_view;
 
@@ -274,7 +290,7 @@ struct scene_render {
     // hash leads or at the first free one after. At most half of it is taken.
     uint32_t *look_table;
     uint32_t look_table_capacity; // a power of 2
-    float fade;           // the part of its size over which a level comes and what is too small goes, 0 for at once
+    cog_detail_settings settings; // the frame's
     scene_levels *levels; // of the looks' entities that have a list
     uint32_t levels_count, levels_capacity;
     uint32_t newest_switching; // the newest generation of the entities kept whose level is, 0 for none
@@ -356,6 +372,7 @@ void scene_render_free(scene_render *r) {
     core->free(r->told.materials);
     core->free(r->told.seen);
     core->free(r->told.first_joints);
+    core->free(r->told.versions);
     scene_drawing_list_free(&r->drawings);
     scene_moved_free(&r->moved);
     gfx_api->buffer_destroy(r->zeros);
@@ -468,7 +485,6 @@ typedef struct gathering {
     const cog_chunk *chunks;
     const uint32_t *starts;
     cog_material unnamed; // what an entity with a mesh and no material draws
-    float smallest_size;  // of an entity with none of its own
     const char *call;
     cog_mutex looks; // guards render's looks
 } gathering;
@@ -496,7 +512,7 @@ static bool look_up(const gathering *g, found_looks *found, cog_mesh mesh, cog_m
         found->usable = scene_material_ready(material, &l->instance, &l->fade, call) &&
                         scene_material_desc(material, &desc, call);
         l->blended = found->usable && desc.blend != COG_GFX_BLEND_NONE;
-        if (!g->render->fade) l->fade = SCENE_FADE_NONE;
+        if (!g->render->settings.fade) l->fade = SCENE_FADE_NONE;
     }
     return found->usable;
 }
@@ -597,7 +613,7 @@ static uint32_t find_levels(const gathering *g, found_looks *found, uint32_t pla
         const cog_mesh_lod *lod = &list->items[i];
         const uint32_t triangles = (drawn->index_count ? drawn->index_count : drawn->vertex_count) / 3;
         scene_level *level = &levels.items[i];
-        pixels = scene_find_level_pixels(lod->pixels, pixels, triangles);
+        pixels = scene_find_level_pixels(lod->pixels, pixels, triangles, list->triangle_pixels);
         // As the level before it, which stands in for it until it is ready.
         *level = level[-1];
         level->pixels_squared = pixels * pixels;
@@ -621,7 +637,7 @@ static uint32_t find_levels(const gathering *g, found_looks *found, uint32_t pla
         drawn_with = wanted.material;
         level->fade = r->looks[found_place].fade;
     }
-    scene_find_level_fades(&levels, r->fade);
+    scene_find_level_fades(&levels, &r->settings);
     r->levels = scene_make_room(r->levels, &r->levels_capacity, r->levels_count + 1, sizeof *r->levels);
     r->levels[r->levels_count++] = levels;
     return r->looks[place].first_levels = r->levels_count;
@@ -682,13 +698,6 @@ static inline float get_largest_scale_squared(const cog_mat4 *m) {
     return largest;
 }
 
-// How many times its smallest size an entity is where a metre covers a pixel, squared, by the diagonal of the box it is
-// culled by and its largest scale, both squared: INFINITY with a smallest size of 0, and for a box of no size, which says
-// nothing of how large its entity is.
-static inline float find_over_smallest_squared(float smallest, float diagonal_squared, float scale_squared) {
-    return smallest > 0 && diagonal_squared > 0 ? diagonal_squared * scale_squared / (smallest * smallest) : INFINITY;
-}
-
 // Whether m mirrors what it transforms, turning a triangle's winding around: its upper 3x3's determinant is negative.
 static inline bool is_mirroring(const cog_mat4 *m) {
     const float *x = m->m, *y = x + 4, *z = x + 8;
@@ -726,13 +735,15 @@ static inline bool keep(gathering *g, const kept_from *c, uint32_t row, prepared
     }
     if (clipped && scene_clipped_away(own, own_box)) return false;
     // A sprite, a text and an entity with no mesh are drawn however small they stand.
-    const float smallest = !mesh.id || atlas   ? 0
+    const bool has_size = mesh.id && !atlas;
+    const float smallest = !has_size           ? 0
                            : c->smallest_sizes ? c->smallest_sizes[row].pixels
-                                               : g->smallest_size;
-    const float scale_squared = smallest > 0 || shown->levels ? get_largest_scale_squared(&world->matrix) : 0;
+                                               : g->render->settings.smallest_size;
+    const float scale_squared = has_size || shown->levels ? get_largest_scale_squared(&world->matrix) : 0;
     // Of the box scene_get_own_box gives, without the lock that a mesh's bounds take.
     const float diagonal_squared =
         c->local_bounds ? get_diagonal_squared(c->local_bounds[row].box) : shown->diagonal_squared;
+    const float box_size_squared = has_size && diagonal_squared > 0 ? diagonal_squared * scale_squared : INFINITY;
     *node = (prepared){
         .entity = c->ids[row],
         .layers = own->layers,
@@ -740,7 +751,8 @@ static inline bool keep(gathering *g, const kept_from *c, uint32_t row, prepared
         .levels = shown->levels,
         .is_level_kept = shown->is_switching && (shown->levels || (c->is_smallest_set && smallest > 0)),
         .size_squared = shown->diagonal_squared * scale_squared,
-        .over_smallest_squared = find_over_smallest_squared(smallest, diagonal_squared, scale_squared),
+        .box_size_squared = box_size_squared,
+        .over_smallest_squared = smallest > 0 ? box_size_squared / (smallest * smallest) : INFINITY,
         .draw_order = c->draw_orders ? c->draw_orders[row].order : 0,
         // Bounds its update derived, or those under its world transform.
         .bounds = c->bounds ? c->bounds[row].box : scene_box_transform(own_box, world->matrix),
@@ -770,7 +782,7 @@ static void keep_chunks(void *payload, uint32_t first, uint32_t end) {
             .smallest_sizes = cog_chunk_column(chunk, SCENE_MIRROR_SMALLEST_SIZE),
             .ids = cog_chunk_ids(chunk),
             .is_smallest_set = cog_chunk_column(chunk, SCENE_MIRROR_SMALLEST_SIZE) ||
-                               g->smallest_size != scene_default_smallest_size,
+                               g->render->settings.smallest_size != scene_default_smallest_size,
         };
         prepared *nodes = g->render->nodes + g->starts[i];
         // One of entities with no mesh, whose cog_local_bounds tell where they are, is for a subscriber to have drawn.
@@ -846,9 +858,8 @@ static void gather(scene_render *r, scene_tree *tree, const char *call) {
     if (!world) return;
     scene_tree_settle(tree, world);
     uint32_t tree_count = number_tree(r, world, tree);
-    gathering g = {.render = r, .unnamed = default_material(), .smallest_size = scene_get_smallest_size(),
-                   .call = call};
-    r->fade = scene_get_detail_fade();
+    gathering g = {.render = r, .unnamed = default_material(), .call = call};
+    r->settings = scene_get_frame_detail_settings();
     uint32_t count, slots = 0;
     g.chunks = scene_mirror_chunks(r->mirror, &g.starts, &count);
     for (uint32_t i = 0; i < count; i++)
@@ -880,11 +891,12 @@ static cog_vec4 pack_detail(const cog_scene_detail *detail) {
 }
 
 // The detail of pass's view v in a picture height pixels high: what pass gives, or else its own, and its camera's where
-// it names none.
+// it names none, with the world's up where it has none.
 static cog_scene_detail choose_detail(const cog_scene_pass *pass, const view *v, float height) {
     cog_scene_detail detail =
         pass->detail.pixels ? pass->detail : scene_detail_measure(&v->view, &v->projection, v->position, height);
     if (!detail.camera.index) detail.camera = pass->camera;
+    if (!cog_vec3_dot(detail.up, detail.up)) detail.up = (cog_vec3){0, 1, 0};
     return detail;
 }
 
@@ -1002,7 +1014,7 @@ static void prepare(cog_scene scene, scene_render *r, const char *call) {
 
 scene_frustum scene_frustum_of(cog_mat4 view_projection) {
     const float *m = view_projection.m;
-    scene_frustum f = {};
+    scene_frustum f = {.count = 6};
     float *components[4] = {f.x, f.y, f.z, f.offset};
     // From the matrix's rows, row r being m[r], m[4 + r], m[8 + r], m[12 + r] in its column-major elements.
     for (int c = 0; c < 4; c++) {
@@ -1023,7 +1035,7 @@ scene_frustum scene_frustum_of(cog_mat4 view_projection) {
 }
 
 bool scene_frustum_reaches_sphere(const scene_frustum *f, cog_vec3 center, float radius) {
-    for (int i = 0; i < 6; i++) {
+    for (uint32_t i = 0; i < f->count; i++) {
         if (f->x[i] * center.x + f->y[i] * center.y + f->z[i] * center.z + f->offset[i] < -radius) return false;
     }
     return true;
@@ -1100,7 +1112,7 @@ static void order_entries(entry_list *list, entry **spare) {
     list->sorted = true;
 }
 
-#ifdef COG_SCENE_SORT_CHOICE
+#ifdef COG_SCENE_BENCH_CHOICES
 // For bench/lods/ alone, whose library has it: opaque draws by their looks, and so by material and mesh together,
 // instead.
 extern bool scene_is_sorted_by_mesh;
@@ -1110,7 +1122,7 @@ bool scene_is_sorted_by_mesh;
 // Opaque draws, front to back by their nearest nodes, those at one depth in tree order.
 static int by_batch_order(const void *a_, const void *b_) {
     const batch *a = a_, *b = b_;
-#ifdef COG_SCENE_SORT_CHOICE
+#ifdef COG_SCENE_BENCH_CHOICES
     if (scene_is_sorted_by_mesh && a->look != b->look) return a->look < b->look ? -1 : 1;
 #endif
     if (a->depth != b->depth) return a->depth < b->depth ? -1 : 1;
@@ -1173,7 +1185,7 @@ static void batch_entries(const scene_render *r, layout *l, const entry_list *li
 typedef struct cull_work {
     const scene_render *render;
     const view *v;
-    scene_frustum frustum;
+    const scene_frustum *frustum;
     const scene_kept_levels *last; // its detail's camera's in the last frame, NULL for none
     uint8_t *kept;                 // where that camera's are kept, NULL for not at all
     uint32_t second_count;         // the nodes that fade, added to atomically
@@ -1228,7 +1240,8 @@ static chosen_looks choose_looks(const cull_work *work, const prepared *p, float
     if (over_smallest < 1 && !chosen.share) {
         const bool is_fading = choice == COG_SCENE_LEVEL_FADING && chosen.look != scene_no_look &&
                                r->looks[chosen.look].fade != SCENE_FADE_NONE;
-        const float end = 1 - r->fade, end_squared = is_fading ? end * end : kept_level ? scene_margin_squared : 1;
+        const float held_part = is_fading ? r->settings.fade : kept_level ? r->settings.switch_margin : 0,
+                    end_squared = (1 - held_part) * (1 - held_part);
         if (over_smallest < end_squared) {
             *visibility = CULLED;
             return (chosen_looks){scene_no_look};
@@ -1267,7 +1280,7 @@ static void cull_nodes(void *payload, uint32_t first, uint32_t end) {
             seen->visibility = UNSEEN;
             continue;
         }
-        if (!scene_frustum_reaches_box(&work->frustum, p->bounds)) {
+        if (!scene_frustum_reaches_box(work->frustum, p->bounds)) {
             seen->visibility = CULLED;
             continue;
         }
@@ -1295,9 +1308,9 @@ static void cull_nodes(void *payload, uint32_t first, uint32_t end) {
     __atomic_fetch_add(&work->second_count, second_count, __ATOMIC_RELAXED);
 }
 
-// Finds how v sees r's nodes: those in its layers, culled to its frustum. Gives how many fade.
-static uint32_t cull(scene_render *r, const view *v) {
-    cull_work work = {r, v, scene_frustum_of(cog_mat4_mul(v->projection, v->view))};
+// Finds how v sees r's nodes: those in its layers, culled to frustum. Gives how many fade.
+static uint32_t cull(scene_render *r, const view *v, const scene_frustum *frustum) {
+    cull_work work = {r, v, frustum};
     const cog_entity camera = v->detail.camera;
     if (r->newest_switching && camera.index) {
         work.last = scene_find_kept_levels(r->kept_levels, camera, r->frame - 1);
@@ -1410,6 +1423,7 @@ static cog_gfx_buffer upload(scene_render *r, layout *l, cog_arena *arena) {
         .ambient_light = r->ambient_light,
         .light_count = l->lights,
         .detail = pack_detail(&l->v.detail),
+        .up = l->v.detail.up,
     };
     memcpy(data, &scene, sizeof scene);
     scene_light *visible = (scene_light *)(data + lights_at);
@@ -1595,6 +1609,7 @@ static void reserve_told(told_view *told, uint32_t count) {
     told->seen = core->realloc(told->seen, told->capacity * sizeof *told->seen);
     told->first_joints = core->realloc(told->first_joints, told->capacity * 2 * sizeof *told->first_joints);
     told->first_vertices = told->first_joints + told->capacity;
+    told->versions = core->realloc(told->versions, told->capacity * sizeof *told->versions);
 }
 
 // Adds to r's told a row of what is at place among its seen nodes, where a view shows it.
@@ -1610,28 +1625,33 @@ static void add_told(scene_render *r, uint32_t place) {
     told->seen[row] = place;
     told->first_joints[row] = r->moved.given[slot].first_joint;
     told->first_vertices[row] = 0;
+    told->versions[row] = 0;
 }
 
-// Calls COG_SCENE_DRAW_HOOK's subscribers, where there are any, with the entities l's view, culled, shows and where
-// each's joints' matrices begin, as the frame's views before it left them, and keeps what they wrote and how they have
-// each drawn.
-static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, cog_arena *arena) {
+// Calls COG_SCENE_DRAW_HOOK's subscribers, where there are any, with the entities l's view, culled to frustum, shows
+// and where each's joints' matrices begin, as the frame's views before it left them, and keeps what they wrote and how
+// they have each drawn.
+static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, const scene_frustum *frustum,
+                                  cog_arena *arena) {
     l->has_moved = l->has_numbers = false;
     l->repeated_count = 0;
-    if (!r->draw_hook.id) return;
     told_view *told = &r->told;
-    reserve_told(told, r->count + l->second_count);
     told->count = 0;
+    if (!r->draw_hook.id) return;
+    reserve_told(told, r->count + l->second_count);
     for (uint32_t i = 0; i < r->count; i++) {
         add_told(r, i);
         if (r->seen_nodes[i].share) add_told(r, r->count + i);
     }
     scene_drawing_list_begin(&r->drawings, l->second_count ? r->capacity * 2 : r->capacity);
+    cog_vec4 planes[16];
+    for (uint32_t i = 0; i < 16; i++)
+        planes[i] = (cog_vec4){frustum->x[i], frustum->y[i], frustum->z[i], frustum->offset[i]};
     r->calling_draw_subscribers = true;
     cog_hook_trigger(r->draw_hook,
                      &(cog_scene_draw_data){scene, told->entities, told->count, told->meshes, told->materials,
                                             told->first_joints, told->first_vertices, l->v.view, l->v.projection,
-                                            l->v.detail});
+                                            l->v.detail, planes, frustum->count, told->versions});
     r->calling_draw_subscribers = false;
     for (uint32_t i = 0; i < told->count; i++) {
         const uint32_t place = told->seen[i];
@@ -1643,17 +1663,16 @@ static void call_draw_subscribers(cog_scene scene, scene_render *r, layout *l, c
             if (written.first_joint == given->first_joint) written.first_joint = told->first_joints[i];
             written.first_vertices[1] = told->first_vertices[i];
         }
+        const bool has_new_joints = written.first_joint && written.first_joint != given->first_joint;
         *given = written;
+        if (has_new_joints) scene_moved_mark_joints(&r->moved, written.first_joint);
         l->has_moved |= (written.first_joint | written.first_vertices[0] | written.first_vertices[1]) != 0;
     }
     if (r->drawings.count) apply_drawings(r, l, arena);
 }
 
-// v's layout in r, scene's, for the frame, culled, laid out and uploaded by its first draw, COG_SCENE_DRAW_HOOK's
-// subscribers called once it is culled.
-static const layout *layout_of(cog_scene scene, scene_render *r, const view *v, cog_arena *arena) {
-    for (uint32_t i = 0; i < r->layout_count; i++)
-        if (is_same_view(&r->layouts[i].v, v)) return &r->layouts[i];
+// A layout for v, culled to frustum, added to r's for the frame.
+static layout *add_layout(scene_render *r, const view *v, const scene_frustum *frustum) {
     if (r->layout_count == r->layout_capacity) {
         uint32_t capacity = r->layout_capacity ? r->layout_capacity * 2 : 4;
         r->layouts = core_api->realloc(r->layouts, capacity * sizeof *r->layouts);
@@ -1662,11 +1681,25 @@ static const layout *layout_of(cog_scene scene, scene_render *r, const view *v, 
     }
     layout *l = &r->layouts[r->layout_count++];
     l->v = *v;
-    l->second_count = cull(r, v);
-    call_draw_subscribers(scene, r, l, arena);
+    l->second_count = cull(r, v, frustum);
+    return l;
+}
+
+// Lays out and uploads l, the last that r, scene's, culled, for which COG_SCENE_DRAW_HOOK's subscribers were called.
+static void finish_layout(cog_scene scene, scene_render *r, layout *l, cog_arena *arena) {
     lay_out(r, l);
     if (l->batch_count) l->buffer = upload(r, l, arena);
     scene_moved_upload(scene, &r->moved);
+}
+
+// v's layout in r, scene's, for the frame, made by its first draw.
+static const layout *layout_of(cog_scene scene, scene_render *r, const view *v, cog_arena *arena) {
+    for (uint32_t i = 0; i < r->layout_count; i++)
+        if (is_same_view(&r->layouts[i].v, v)) return &r->layouts[i];
+    const scene_frustum frustum = scene_frustum_of(cog_mat4_mul(v->projection, v->view));
+    layout *l = add_layout(r, v, &frustum);
+    call_draw_subscribers(scene, r, l, &frustum, arena);
+    finish_layout(scene, r, l, arena);
     return l;
 }
 
@@ -1678,6 +1711,13 @@ static cog_size targets_size(const cog_gfx_pass *targets, const char *call) {
     for (int i = 0; i < 4; i++)
         if (targets->color[i].texture.id) return texture_size(targets->color[i].texture, targets->color[i].mip, call);
     return texture_size(targets->depth.texture, targets->depth.mip, call);
+}
+
+bool scene_get_targets_size(const cog_gfx_pass *targets, cog_size *size) {
+    bool is_empty = !targets->depth.texture.id;
+    for (int i = 0; i < 4; i++) is_empty &= !targets->color[i].texture.id;
+    *size = targets_size(targets, nullptr);
+    return is_empty || size->w > 0;
 }
 
 // The part of pass's targets its view draws in, in target pixels: viewport, as view_of gives it, or all of them where
@@ -1861,12 +1901,22 @@ static bool rendering(const char *call) {
     return false;
 }
 
+static bool has_color_attachment(const cog_gfx_pass *targets) {
+    for (int i = 0; i < 4; i++)
+        if (targets->color[i].texture.id) return true;
+    return false;
+}
+
 // Whether pass can be drawn, failing call with why if not.
 static bool pass_valid(const cog_scene_pass *pass, const char *call) {
     const char *wrong = !pass            ? "pass is NULL"
                         : !pass->name    ? "pass->name is NULL"
                         : !pass->name[0] ? "pass->name is empty"
-                                         : nullptr;
+                        : !isfinite(pass->depth_bias) || !isfinite(pass->depth_bias_slope)
+                            ? "pass->depth_bias or pass->depth_bias_slope is not finite"
+                        : scene_is_depth_pass(pass) && has_color_attachment(&pass->targets)
+                            ? "pass->targets.color is set, in a pass named \"depth\""
+                            : nullptr;
     if (wrong)
         core_api->fail_at_call(call, "%s", wrong);
     else if (pass->binding_count > 8)
@@ -1980,9 +2030,11 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
         clear_viewport(&targets, clear_color, clear_depth, (gpu_clear){.color = color->clear, .depth = depth->clear.x});
     scene_mesh_pipeline *pipelines = COG_ARENA_ALLOC_ARRAY(arena, scene_mesh_pipeline, l->batch_count);
     memset(pipelines, 0, l->batch_count * sizeof *pipelines);
+    const bool is_depth = scene_is_depth_pass(pass);
     for (uint32_t i = 0; drawn && i < l->batch_count; i++) {
         const look *p = &r->looks[l->batches[i].look];
-        pipelines[i] = scene_material_pipeline(p->material, pass->name, p->drawn, p->mirrored,
+        if (is_depth && is_sprite_or_text(p)) continue;
+        pipelines[i] = scene_material_pipeline(p->material, pass, p->drawn, p->mirrored,
                                                l->batches[i].is_fading,
                                                p->given ? p->given->flags : (scene_flag_names){}, &targets, call);
         if (pipelines[i].pipeline.id && pipelines[i].zeros_slot != scene_no_zeros && !r->zeros.id)
@@ -2002,6 +2054,343 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
 
 void scene_draw(cog_scene scene, const cog_scene_pass *pass) {
     draw(scene, pass, 0, false);
+}
+
+// Whether what is drawn by look p casts a shadow. One with no mesh may be drawn by a subscriber.
+static bool is_casting(const look *p, const char *call) {
+    cog_material_desc desc;
+    return !is_sprite_or_text(p) && scene_material_desc(p->material, &desc, call) && scene_is_drawn_in_depth(&desc);
+}
+
+// For each of r's looks, whether what it draws casts a shadow. Calling its subscribers may add looks.
+static const bool *list_casting(const scene_render *r, cog_arena *arena, const char *call) {
+    bool *casting = COG_ARENA_ALLOC_ARRAY(arena, bool, r->look_count);
+    for (uint32_t i = 0; i < r->look_count; i++) casting[i] = is_casting(&r->looks[i], call);
+    return casting;
+}
+
+// Whether what is drawn by look p reads shadows, by the variant of its shader that does.
+static bool is_receiving(const look *p, const char *call) {
+    cog_material_desc desc;
+    return scene_material_desc(p->material, &desc, call) &&
+           scene_flag_is_tested(gfx_api->shader_reflection(desc.shader), scene_shadowed_flag);
+}
+
+// Whether light reaches p, by its layers and, but for a directional one, by its range.
+static bool is_lit_by(const prepared *p, const scene_light *light) {
+    if (!(p->layers & light->layers)) return false;
+    const cog_vec3 away = cog_vec3_sub(scene_find_nearest_point(p->bounds, light->position), light->position);
+    return light->kind == COG_LIGHT_DIRECTIONAL || cog_vec3_dot(away, away) < light->range * light->range;
+}
+
+// Has the view that r's nodes were just culled for see none whose entity has a cog_no_shadow, or stands under
+// smallest_size pixels large by detail, 0 for none.
+static void leave_out_shadowless(scene_render *r, const cog_scene_detail *detail, float smallest_size,
+                                 const char *call) {
+    const cog_world_head *world = ecs_api->world_head(r->world, call);
+    const float pixels_squared = detail->pixels * detail->pixels, smallest_squared = smallest_size * smallest_size;
+    for (uint32_t i = 0; i < r->count; i++) {
+        seen_node *seen = &r->seen_nodes[i], *second = seen->share ? seen + r->count : seen;
+        if (seen->visibility < UNMESHED && second->visibility < UNMESHED) continue;
+        const prepared *p = &r->nodes[r->ordered[i]];
+        const bool is_too_small =
+            smallest_size > 0 &&
+            p->box_size_squared * pixels_squared < smallest_squared * scene_get_distance_squared(detail, p->bounds);
+        if (is_too_small || cog_record_value(cog_world_record(world, p->entity), scene_components.no_shadow))
+            seen->visibility = second->visibility = UNSEEN;
+    }
+}
+
+// How far before v, toward what it looks away from, the nearest of what casts among r's seen nodes, by casting, which
+// has each look's, reaches: -INFINITY where nothing casts. Of each box no more counts than what stands before an
+// orthographic view's square picture, since land reaches kilometres past it. Of a perspective view it tells only
+// whether anything casts.
+static float find_nearest_caster(const scene_render *r, const view *v, const bool *casting) {
+    float nearest = -INFINITY;
+    for (uint32_t i = 0; i < r->count; i++) {
+        const seen_node *seen = &r->seen_nodes[i], *second = seen->share ? seen + r->count : seen;
+        if (!(seen->visibility >= UNMESHED && casting[seen->look]) &&
+            !(second->visibility >= UNMESHED && casting[second->look]))
+            continue;
+        const cog_box *box = &r->nodes[r->ordered[i]].bounds;
+        const float min[3] = {box->min.x, box->min.y, box->min.z}, max[3] = {box->max.x, box->max.y, box->max.z};
+        float reach = v->view.m[14], leave = INFINITY;
+        for (int axis = 0; axis < 3; axis++) {
+            const float *column = &v->view.m[axis * 4]; // the axis, as it lies in the view
+            const float toward = column[2], side = toward > 0 ? max[axis] : min[axis];
+            if (!toward) continue;
+            reach += toward * side;
+            // Where the picture, moved toward there, has all of it gone past that side of the box.
+            const float origin = -(column[0] * v->view.m[12] + column[1] * v->view.m[13] + column[2] * v->view.m[14]);
+            const float around = (fabsf(column[0]) + fabsf(column[1])) / v->projection.m[0];
+            leave = fminf(leave, (side - origin) / toward + around / fabsf(toward));
+        }
+        nearest = fmaxf(nearest, fminf(reach, leave));
+    }
+    return nearest;
+}
+
+bool scene_shows_receiver(cog_scene scene, const cog_scene_pass *pass, const scene_light *light) {
+    static const char call[] = "scene_shows_receiver";
+    scene_render *r = scene_get_render(scene, call);
+    view v;
+    cog_rect viewport;
+    if (!r || !view_of(scene, pass, call, &v, &viewport)) return false;
+    prepare(scene, r, call);
+    cog_arena *arena = core_api->get_thread_arena();
+    const size_t start = core_api->arena_mark(arena);
+    const layout *l = layout_of(scene, r, &v, arena);
+    bool is_shown = false;
+    for (uint32_t i = 0; i < l->batch_count && !is_shown; i++) {
+        const batch *b = &l->batches[i];
+        if (!is_receiving(&r->looks[b->look], call)) continue;
+        for (uint32_t j = b->first; j < b->first + b->count && !is_shown; j++)
+            is_shown = is_lit_by(&r->nodes[l->order[j] & scene_slot_mask], light);
+    }
+    core_api->arena_reset_to(arena, start);
+    return is_shown;
+}
+
+static cog_vec3 get_absolute(cog_vec3 v) {
+    return (cog_vec3){fabsf(v.x), fabsf(v.y), fabsf(v.z)};
+}
+
+// Narrows *from and *to, metres along middle, to where box may stand before the picture round it that reaches to side
+// and to up: false where it does not.
+static bool find_before_picture(cog_box box, cog_ray middle, cog_vec3 side, cog_vec3 up, float *from, float *to) {
+    const cog_vec3 half = cog_vec3_scale(cog_vec3_sub(box.max, box.min), .5f);
+    const cog_vec3 away = cog_vec3_sub(cog_vec3_add(box.min, half), middle.origin);
+    if (fabsf(cog_vec3_dot(away, side)) > cog_vec3_dot(side, side) + cog_vec3_dot(half, get_absolute(side)) ||
+        fabsf(cog_vec3_dot(away, up)) > cog_vec3_dot(up, up) + cog_vec3_dot(half, get_absolute(up)))
+        return false;
+    // No farther than the box itself reaches, which tells of a tower.
+    const float along = cog_vec3_dot(away, middle.direction),
+                reach = cog_vec3_dot(half, get_absolute(middle.direction));
+    *from = fmaxf(*from, along - reach);
+    *to = fminf(*to, along + reach);
+    // And where the picture moved along middle meets the box, as middle alone meets one larger by the picture, which
+    // tells of wide ground.
+    const cog_vec3 around = cog_vec3_add(get_absolute(side), get_absolute(up));
+    return scene_cross_box(middle, (cog_box){cog_vec3_sub(box.min, around), cog_vec3_add(box.max, around)}, from, to);
+}
+
+bool scene_find_receivers(cog_scene scene, const cog_scene_pass *pass, const scene_light *light, cog_ray middle,
+                          cog_vec3 side, cog_vec3 up, float *from, float *to) {
+    static const char call[] = "scene_find_receivers";
+    scene_render *r = scene_get_render(scene, call);
+    view v;
+    cog_rect viewport;
+    if (!r || !view_of(scene, pass, call, &v, &viewport)) return false;
+    prepare(scene, r, call);
+    cog_arena *arena = core_api->get_thread_arena();
+    const size_t start = core_api->arena_mark(arena);
+    const layout *l = layout_of(scene, r, &v, arena);
+    float nearest = INFINITY, farthest = -INFINITY;
+    for (uint32_t i = 0; i < l->batch_count; i++) {
+        const batch *b = &l->batches[i];
+        if (!is_receiving(&r->looks[b->look], call)) continue;
+        for (uint32_t j = b->first; j < b->first + b->count; j++) {
+            const prepared *p = &r->nodes[l->order[j] & scene_slot_mask];
+            float enter = *from, leave = *to;
+            if (!is_lit_by(p, light) || !find_before_picture(p->bounds, middle, side, up, &enter, &leave)) continue;
+            nearest = fminf(nearest, enter);
+            farthest = fmaxf(farthest, leave);
+        }
+    }
+    core_api->arena_reset_to(arena, start);
+    *from = nearest;
+    *to = farthest;
+    return nearest <= farthest;
+}
+
+// Whether all that given, NULL for nothing, binds can be drawn with. A stale handle fails the draw that binds it.
+static bool is_given_ready(const scene_given *given) {
+    for (uint32_t i = 0; given && i < given->binding_count; i++) {
+        const cog_gfx_bind *bind = &given->bindings[i];
+        const uint64_t id = bind->texture.id ? bind->texture.id : bind->buffer.id;
+        const cog_gfx_resource kind = bind->texture.id ? COG_GFX_RESOURCE_TEXTURE : COG_GFX_RESOURCE_BUFFER;
+        if (id && !scene_find_ready(id, gfx_resource_type_get(kind), nullptr)) return false;
+    }
+    return true;
+}
+
+// What of a look is in a map: its content number, which each of its things goes on from, apart for those that fade, 0
+// until one is met.
+typedef struct numbered_look {
+    uint64_t number, fading_number;
+    bool has_cutoff;
+} numbered_look;
+
+// A map's content number in the making.
+typedef struct map_numbering {
+    scene_render *render;
+    const layout *l; // its render's last, its view culled and its subscribers called
+    const cog_scene_pass *pass;
+    cog_gfx_targets targets;
+    const cog_world_head *world;
+    const bool *casting;  // for each of the render's looks
+    numbered_look *looks; // beside them
+    uint64_t sum;
+    const char *call;
+} map_numbering;
+
+// The content number of look p, whose material is desc, as the map has those of it that fade or not: 0 where it cannot
+// be told (see scene_lay_out_casters).
+static uint64_t make_look_number(const map_numbering *n, const look *p, const cog_material_desc *desc,
+                                 bool is_fading) {
+    const char *shader = core_api->resource_id_of(desc->shader.id);
+    if (!shader || strncmp(shader, "cog:", 4) || !scene_material_has_ready_bindings(p->material, n->call) ||
+        !is_given_ready(p->given))
+        return 0;
+    const scene_mesh *mesh = p->drawn;
+    const cog_gfx_pipeline pipeline =
+        scene_material_pipeline(p->material, n->pass, mesh, p->mirrored, is_fading,
+                                p->given ? p->given->flags : (scene_flag_names){}, &n->targets, n->call).pipeline;
+    // Until its pipeline is ready nothing is drawn.
+    const uint64_t pipeline_state = pipeline.id ? gfx_api->pipeline_get_state(pipeline) : COG_RESOURCE_PENDING;
+    const uint64_t numbers[] = {p->material.id,     mesh->vertices.id, mesh->indices.id, mesh->vertex_count,
+                                mesh->index_count, mesh->first_index, pipeline.id,      pipeline_state};
+    uint64_t number = scene_mix_bytes(1, numbers, sizeof numbers);
+    // Without a cutoff none of a material's values changes what is solid.
+    if (desc->alpha_cutoff != 0) number = scene_material_mix_bindings(p->material, number, n->call);
+    const cog_vec4 detail = pack_detail(&n->l->v.detail); // the camera's, which a card turns to
+    const cog_vec3 *up = &n->l->v.detail.up;
+    for (uint32_t i = 0; i < desc->feature_count; i++) {
+        const bool is_full = !strcmp(desc->features[i], "FACE_CAMERA_FULLY");
+        if (is_full || !strcmp(desc->features[i], "FACE_CAMERA"))
+            number = scene_mix_bytes(number, &detail, sizeof detail);
+        if (is_full) number = scene_mix_bytes(number, up, sizeof *up);
+    }
+    if (!p->given) return number;
+    for (uint32_t i = 0; i < p->given->binding_count; i++) number = scene_mix_bind(number, &p->given->bindings[i]);
+    return scene_mix_bytes(number, p->given->flags.text, p->given->flags.size);
+}
+
+// The look of a thing seen as seen, where n's map has it, NULL where it does not.
+static numbered_look *find_numbered_look(const map_numbering *n, const seen_node *seen) {
+    return seen->visibility >= OPAQUE && n->casting[seen->look] ? &n->looks[seen->look] : nullptr;
+}
+
+// Makes the number of the look of a thing seen as seen, where n's map has it: false where that cannot be told.
+static bool number_look(const map_numbering *n, const seen_node *seen) {
+    numbered_look *of = find_numbered_look(n, seen);
+    uint64_t *number = !of ? nullptr : seen->share ? &of->fading_number : &of->number;
+    if (!number || *number) return true;
+    const look *p = &n->render->looks[seen->look];
+    cog_material_desc desc;
+    if (!scene_material_desc(p->material, &desc, n->call)) return false;
+    of->has_cutoff = desc.alpha_cutoff != 0;
+    return *number = make_look_number(n, p, &desc, seen->share);
+}
+
+// Adds to n's sum the thing in slot, seen as seen, whose look has its number, where n's map has it.
+static void add_to_number(map_numbering *n, const seen_node *seen, uint32_t slot) {
+    const numbered_look *of = find_numbered_look(n, seen);
+    if (!of) return;
+    scene_render *r = n->render;
+    const cog_record *record = cog_world_record(n->world, r->nodes[slot].entity);
+    uint64_t number = scene_mix_number(seen->share ? of->fading_number : of->number, seen->share);
+    const cog_world_transform *stands = cog_record_value(record, scene_components.world_transform);
+    if (stands) number = scene_mix_bytes(number, stands, sizeof *stands);
+    const cog_tint *tint = of->has_cutoff ? cog_record_value(record, scene_components.tint) : nullptr;
+    if (tint) number = scene_mix_bytes(number, tint, sizeof *tint);
+    if (r->looks[seen->look].numbered) {
+        const uint32_t row = get_drawing_row(r, slot | (uint32_t)seen->share << scene_share_shift);
+        const scene_drawing *drawing = scene_drawing_list_get(&r->drawings, row);
+        number = scene_mix_bytes(number, &r->drawings.numbers[drawing->first_number],
+                                 drawing->count * sizeof *r->drawings.numbers);
+    } else if (n->l->has_moved && r->moved.given[slot].first_joint) {
+        number = scene_mix_number(number, scene_moved_get_joints_number(&r->moved, r->moved.given[slot].first_joint));
+    }
+    n->sum += number;
+}
+
+// The content number of what l, r's last, its view culled and its subscribers called, shows in the map that pass draws
+// into a target of depth's format, 0 where it cannot be told (see scene_lay_out_casters). What each thing adds is
+// summed up, so that the order they are drawn in, which a map does not show, makes no other.
+static uint64_t make_map_number(scene_render *r, const layout *l, const cog_scene_pass *pass, cog_gfx_format depth,
+                                cog_arena *arena, const char *call) {
+    map_numbering n = {.render = r, .l = l, .pass = pass, .targets = {.depth = depth, .samples = 1},
+                       .world = ecs_api->world_head(r->world, call), .casting = list_casting(r, arena, call),
+                       .looks = COG_ARENA_ALLOC_ARRAY(arena, numbered_look, r->look_count), .call = call};
+    memset(n.looks, 0, r->look_count * sizeof *n.looks);
+    // The looks first, so that one that cannot be told spares looking at each thing.
+    for (uint32_t i = 0; i < r->count; i++) {
+        const seen_node *seen = &r->seen_nodes[i];
+        if (!number_look(&n, seen) || (seen->share && !number_look(&n, seen + r->count))) return 0;
+    }
+    for (uint32_t i = 0; i < r->count; i++) {
+        const seen_node *seen = &r->seen_nodes[i];
+        add_to_number(&n, seen, r->ordered[i]);
+        if (seen->share) add_to_number(&n, seen + r->count, r->ordered[i]);
+    }
+    // One after the other, so that two small ones that go up at once do not change places.
+    for (uint32_t i = 0; i < r->told.count; i++)
+        if (r->told.versions[i])
+            n.sum += scene_mix_number(scene_mix_number(1, r->told.entities[i].index), r->told.versions[i]);
+    // How deep the map is, which hangs on what stands before it.
+    return scene_mix_bytes(n.sum, &l->v.projection, sizeof l->v.projection) | 1;
+}
+
+scene_map_content scene_lay_out_casters(cog_scene scene, cog_scene_pass *pass, const scene_frustum *swept,
+                                        float smallest_size, cog_gfx_format depth, uint64_t *number) {
+    static const char call[] = "scene_lay_out_casters";
+    scene_render *r = scene_get_render(scene, call);
+    view v;
+    cog_rect viewport;
+    if (!r || !view_of(scene, pass, call, &v, &viewport)) return SCENE_MAP_EMPTY;
+    prepare(scene, r, call);
+    const scene_frustum frustum = swept ? *swept : scene_frustum_of(cog_mat4_mul(v.projection, v.view));
+    cog_arena *arena = core_api->get_thread_arena();
+    const size_t start = core_api->arena_mark(arena);
+    layout *l = add_layout(r, &v, &frustum);
+    leave_out_shadowless(r, &v.detail, smallest_size, call);
+    const float nearest = find_nearest_caster(r, &v, list_casting(r, arena, call));
+    scene_map_content content = nearest > -INFINITY ? SCENE_MAP_LAID_OUT : SCENE_MAP_EMPTY;
+    if (content) {
+        if (pass->projection.m[15]) { // orthographic
+            // A thousandth nearer, for what rounding takes, and before the far one wherever that thing is.
+            const float far = -1 / pass->projection.m[10],
+                        near = fminf(-nearest - .001f * fmaxf(far, far + nearest), 0);
+            pass->projection.m[10] = 1 / (near - far);
+            pass->projection.m[14] = near / (near - far);
+            l->v.projection = pass->projection;
+        }
+        call_draw_subscribers(scene, r, l, &frustum, arena);
+        const uint64_t shown = number ? make_map_number(r, l, pass, depth, arena, call) : 0;
+        if (shown && shown == *number) content = SCENE_MAP_KEPT;
+        if (number) *number = shown;
+    }
+    // What its subscribers gave goes up with the next view that is drawn.
+    if (content == SCENE_MAP_LAID_OUT)
+        finish_layout(scene, r, l, arena);
+    else
+        r->layout_count--;
+    core_api->arena_reset_to(arena, start);
+    return content;
+}
+
+bool scene_make_pipelines(cog_scene scene, const cog_scene_pass *pass, cog_gfx_format depth) {
+    static const char call[] = "scene_make_pipelines";
+    scene_render *r = scene_get_render(scene, call);
+    view v;
+    cog_rect viewport;
+    if (!r || !view_of(scene, pass, call, &v, &viewport)) return true;
+    cog_arena *arena = core_api->get_thread_arena();
+    const size_t start = core_api->arena_mark(arena);
+    const layout *l = layout_of(scene, r, &v, arena);
+    const cog_gfx_targets targets = {.depth = depth, .samples = 1};
+    bool is_ready = true;
+    for (uint32_t i = 0; i < l->batch_count; i++) {
+        const look *p = &r->looks[l->batches[i].look];
+        if (is_sprite_or_text(p)) continue;
+        const cog_gfx_pipeline made =
+            scene_material_pipeline(p->material, pass, p->drawn, p->mirrored, l->batches[i].is_fading,
+                                    p->given ? p->given->flags : (scene_flag_names){}, &targets, call).pipeline;
+        is_ready &= !made.id || gfx_api->pipeline_get_state(made) != COG_RESOURCE_PENDING;
+    }
+    core_api->arena_reset_to(arena, start);
+    return is_ready;
 }
 
 void scene_draw_debug(cog_scene scene, const cog_scene_pass *pass) {
@@ -2085,6 +2474,8 @@ void scene_render_forward(cog_scene scene, cog_gfx_texture target) {
                                            scene_linear(clear.b), clear.a / 255.0f}},
             .targets.depth = {.texture = depth, .keep = camera->keep_depth && !first, .clear = {1}},
         };
+        // A stale target is logged by the pass.
+        scene_draw_shadows(scene, entity, texture_size(drawn, 0, nullptr), &pass);
         // The first camera into a target clears the whole of its depth, the last frame's.
         draw(scene, &pass, first ? clears_color : clears_color | clears_depth, true);
     }

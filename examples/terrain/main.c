@@ -15,7 +15,9 @@
 // - Triplanar: the cliff's rock is mixed from three sides, with no line where it turns and a softer pattern. Hide
 //   repeats: off, the grounds' patterns are seen to repeat from the air. The first time a choice of the two is shown,
 //   the land is gone for a moment, while its shader compiles.
-// - The slider sets the detail: drawn to the left the far land grows simple, and its peaks blunt, with no gap.
+// - Detail: drawn to the left the far land grows simple, and its peaks blunt, with no gap.
+// - Picture: drawn to the left, one picture of the whole land takes the grounds' place, from the far end nearer and
+//   nearer. Their patterns are gone there, and with them what was dug or painted, which the picture has not.
 // - No error in the log.
 //
 // Closing the window, or Cmd-Q, ends it.
@@ -243,14 +245,19 @@ static void paint(cog_vec3 from, cog_vec3 to) {
         paint_spot(cog_vec3_lerp(from, to, (float)i / (float)spot_count));
 }
 
-// ---- the controls: buttons, a slider and a pad, in units of which the window is 600 high
+// ---- the controls: buttons, two sliders and a pad, in units of which the window is 600 high
 
 enum { WALK_BUTTON, PAINT_BUTTON, WINTER_BUTTON, TRIPLANAR_BUTTON, REPEATS_BUTTON, BUTTON_COUNT };
 enum { SLIDER_WIDTH = 170, THUMB_WIDTH = 16, PAD_SIDE = 130 };
 
 static const char *const BUTTON_WORDS[BUTTON_COUNT] = {"Walk", "Paint", "Winter", "Triplanar", "Hide repeats"};
 
-static cog_entity buttons[BUTTON_COUNT], slider, thumb, pad;
+enum { DETAIL_SLIDER, PICTURE_SLIDER, SLIDER_COUNT };
+
+static const char *const SLIDER_WORDS[SLIDER_COUNT] = {"Detail", "Picture"};
+
+static cog_entity buttons[BUTTON_COUNT], sliders[SLIDER_COUNT], thumbs[SLIDER_COUNT], pad;
+static float slid[SLIDER_COUNT] = {0.5f, 1};   // where each thumb is, 0 to 1
 static bool is_on[BUTTON_COUNT] = {[REPEATS_BUTTON] = true};
 static cog_vec2 pad_push;   // -1 to 1, to the right and forward; 0 while it is not held
 
@@ -307,12 +314,14 @@ static void add_controls(cog_command_buffer buffer) {
         buttons[i] = record_element(buffer, panel, make_button(i));
         record_label(buffer, buttons[i], BUTTON_WORDS[i]);
     }
-    cog_entity column = record_element(buffer, panel, (cog_ui_element){
-        .flags = COG_UI_AUTO_HEIGHT, .layout = COG_UI_VERTICAL, .width = SLIDER_WIDTH, .gap_y = 4});
-    record_label(buffer, column, "Detail");
-    slider = record_element(buffer, column, (cog_ui_element){
-        .color = TRACK, .flags = COG_UI_TARGET | COG_UI_DRAGGABLE, .width_share = 1, .height = 24});
-    thumb = record_element(buffer, slider, make_thumb(0.5f));
+    for (uint32_t i = 0; i < SLIDER_COUNT; i++) {
+        cog_entity column = record_element(buffer, panel, (cog_ui_element){
+            .flags = COG_UI_AUTO_HEIGHT, .layout = COG_UI_VERTICAL, .width = SLIDER_WIDTH, .gap_y = 4});
+        record_label(buffer, column, SLIDER_WORDS[i]);
+        sliders[i] = record_element(buffer, column, (cog_ui_element){
+            .color = TRACK, .flags = COG_UI_TARGET | COG_UI_DRAGGABLE, .width_share = 1, .height = 24});
+        thumbs[i] = record_element(buffer, sliders[i], make_thumb(slid[i]));
+    }
 }
 
 static void write_element(cog_entity entity, cog_ui_element element) {
@@ -321,8 +330,26 @@ static void write_element(cog_entity entity, cog_ui_element element) {
 
 // The slider's middle is a detail of 1, as the author made the land, and its ends a twentieth of it and twice as much.
 static void set_detail(float at) {
-    write_element(thumb, make_thumb(at));
-    scene_api->set_detail(fmaxf(0.05f, 2 * at));
+    cog_detail_settings settings = scene_api->get_detail_settings();
+    settings.detail = fmaxf(0.05f, 2 * at);
+    scene_api->set_detail_settings(&settings);
+}
+
+// Has the land's picture begin at up to a kilometre and take all over within 100 metres more, or, at the slider's right
+// end, further than anything is seen. In cog they are 200 and 300 until a game sets them: this one's land is changed,
+// and the picture is not, so it begins out of sight. It is of the summer, and so stays there in winter.
+static void set_picture(float at) {
+    cog_terrain_settings settings = terrain_api->get_settings();   // what is not set here stays as it is
+    settings.picture_start = is_on[WINTER_BUTTON] || at == 1 ? 1e6f : 1000 * at;
+    settings.picture_end = settings.picture_start + 100;
+    terrain_api->set_settings(&settings);
+}
+
+static void move_slider(uint32_t which, float at) {
+    slid[which] = at;
+    write_element(thumbs[which], make_thumb(at));
+    if (which == DETAIL_SLIDER) set_detail(at);
+    else set_picture(at);
 }
 
 static void press_button(uint32_t which);
@@ -335,11 +362,13 @@ static void answer_controls(void) {
         for (uint32_t which = 0; told->kind == COG_UI_CLICK && which < BUTTON_COUNT; which++)
             if (cog_entity_equal(told->entity, buttons[which])) press_button(which);
         const bool is_held = told->kind == COG_UI_DOWN || told->kind == COG_UI_DRAG;
-        if (is_held && cog_entity_equal(told->entity, slider)) {
-            const cog_ui_box *box = ecs_api->entity_read(world, slider, ui_api->box_component());
+        for (uint32_t which = 0; is_held && which < SLIDER_COUNT; which++) {
+            if (!cog_entity_equal(told->entity, sliders[which])) continue;
+            const cog_ui_box *box = ecs_api->entity_read(world, sliders[which], ui_api->box_component());
             const float along = told->position.x - box->rect.x - THUMB_WIDTH / 2.0f;
-            set_detail(cog_clamp(along / (box->rect.w - THUMB_WIDTH), 0, 1));
-        } else if (is_held && cog_entity_equal(told->entity, pad)) {
+            move_slider(which, cog_clamp(along / (box->rect.w - THUMB_WIDTH), 0, 1));
+        }
+        if (is_held && cog_entity_equal(told->entity, pad)) {
             const cog_ui_box *box = ecs_api->entity_read(world, pad, ui_api->box_component());
             pad_push = (cog_vec2){cog_clamp((told->position.x - box->rect.x) / PAD_SIDE * 2 - 1, -1, 1),
                                   cog_clamp(1 - (told->position.y - box->rect.y) / PAD_SIDE * 2, -1, 1)};
@@ -466,7 +495,9 @@ static void press_button(uint32_t which) {
     if (which < WINTER_BUTTON) return;
     const uint32_t season = is_on[WINTER_BUTTON] ? WINTER : SUMMER;
     show_look(season, (is_on[REPEATS_BUTTON] ? HIDE_REPEATS : 0) | (is_on[TRIPLANAR_BUTTON] ? TRIPLANAR : 0));
-    if (which == WINTER_BUTTON) color_crowns(season);
+    if (which != WINTER_BUTTON) return;
+    color_crowns(season);
+    set_picture(slid[PICTURE_SLIDER]);
 }
 
 // ---- the game
@@ -517,6 +548,7 @@ static void show_island(void) {
     ecs_api->world_submit(world, buffer);
     ecs_api->world_drain_buffers(world);
     color_crowns(SUMMER);
+    set_picture(slid[PICTURE_SLIDER]);
     load_looks();
     is_shown = true;
     core_api->log(COG_LOG_INFO, "the island is shown");

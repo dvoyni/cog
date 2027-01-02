@@ -307,8 +307,10 @@ This hill is all grass, the first ground. `splat_maps` tell where each is, and `
 A glTF model is drawn simpler the smaller it stands on the screen, with nothing to call: by the levels its artist made, or else by those cog makes as it loads. A game sets how finely all is drawn, a phone's less so:
 
 ```zig
-scene.set_detail(0.5); // everything counts as half as large; 1 by default
-scene.set_detail_fade(0.1); // one level fades into the next over a tenth of its size; 0.2 by default
+var detail = scene.get_detail_settings();
+detail.detail = 0.5; // everything counts as half as large; 1 by default
+detail.fade = 0.1; // one level fades into the next over a tenth of its size; 0.2 by default
+scene.set_detail_settings(&detail);
 ```
 
 A thing that stands under 1 pixel large is not drawn. One that must stay in sight says so on its entity:
@@ -335,6 +337,28 @@ _ = cog.createEntity(ecs, buffer, .{
 ```
 
 `c.cog_mesh_lods_make` takes one mesh and makes the simpler ones itself. An artist's levels, cards that turn to the camera and a shader of the game's own that fades are in [Levels of detail](https://github.com/dvoyni/cog/blob/main/docs/architecture.md#levels-of-detail), and the [`lods` example](../../examples/lods/main.c), in C, shows an artist's levels, such cards and cog's own.
+
+## Shadows
+
+Shadows need nothing of their own in Zig. They come with `c.cog_plugin_register_builtins_3d()`, and a light says that it casts:
+
+```zig
+_ = cog.createEntity(ecs, buffer, .{
+    .{ scene.transform_component(), transform },
+    .{ scene.light_component(), c.cog_light{ .type = c.COG_LIGHT_DIRECTIONAL, .intensity = 3, .cast_shadows = true } },
+});
+```
+
+A game that minds their cost or their look changes the settings, beginning from those it reads, since a struct filled from nothing is not the defaults:
+
+```zig
+var shadows = scene.get_shadow_settings();
+shadows.camera.distance = 150; // metres; 500 by default
+shadows.sun_edge.samples = 1; // a hard edge; 3 by default
+scene.set_shadow_settings(&shadows);
+```
+
+What casts, each setting and a shader of the game's own that asks for a shadow are in [Shadows](https://github.com/dvoyni/cog/blob/main/docs/architecture.md#shadows), and the [`shadows` example](../../examples/shadows/main.c), in C, has the settings to try.
 
 ## Saving
 

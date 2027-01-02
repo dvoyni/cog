@@ -149,7 +149,6 @@ static const struct {
 } model_traits[] = {
     {"unitless.gltf.traits", "{\"game\": {\"light_scale\": 5}, \"light_scale\": 1}"},
     {"dark.gltf.traits", "{\"light_scale\": 0}"},
-    {"negative.gltf.traits", "{\n\"light_scale\": -1}"},
 };
 
 // The files beside it: the triangle's data in two among them, and images.
@@ -1845,7 +1844,7 @@ static void check_properties(void) {
             NODE(2, ", \"name\": \"D\\u00f6or\"") ", "
             NODE(3, ", \"mesh\": 1, \"extensions\": {\"KHR_node_visibility\": {\"visible\": false}}"
                     EXTRAS("\"game.spawn\": {\"team\": 1}, \"cog_visibility\": {\"layers\": 2}, "
-                           "\"cog_transform\": {\"scale\": [2, 2, 2]}")) ", "
+                           "\"cog_transform\": {\"scale\": [2, 2, 2]}, \"cog_no_shadow\": {}")) ", "
             NODE(4, ", \"name\": \"D\\u00f6or\", \"mesh\": 0" EXTRAS("\"game.spawn\": {\"team\": 7}, \"game.spawn\": "
                                                                        "{\"delay\": 5}")) "]")));
     CHECK_EQ_STR("", logged);
@@ -1886,6 +1885,7 @@ static void check_properties(void) {
         const cog_transform *transform = ecs_api->entity_read(world, hidden, scene_api->transform_component());
         CHECK_EQ_FLOAT(3, transform->position.x, 0);
         CHECK_EQ_FLOAT(2, transform->scale.x, 0);
+        CHECK(ecs_api->entity_read(world, hidden, scene_api->no_shadow_component()));
         const cog_entity primitive = scene_api->node_get_first_child(world, hidden);
         CHECK(primitive.index);
         CHECK(!ecs_api->entity_read(world, primitive, spawn_component));
@@ -2066,9 +2066,6 @@ static void check_lights(void) {
     CHECK_EQ_STR("", logged);
     CHECK(!read_light(prefab, "sun"));
     CHECK(!read_light(prefab, "lamp"));
-    prefab = load("negative.gltf", get_text_bytes(lights_text));
-    CHECK_EQ_INT(COG_RESOURCE_FAILED, ecs_api->prefab_get_state(prefab, false));
-    CHECK_EQ_STR("\"negative.gltf\": \"negative.gltf.traits\": line 2: light_scale is below 0", logged);
 }
 
 TEST_CHILD(loads_lights) {
@@ -2768,7 +2765,7 @@ void describe_good_components(void) {
 }
 
 uint32_t get_good_files(const good_file **files) {
-    static good_file good[27];
+    static good_file good[28];
     const cog_bytes packed = make_packed_file(2, true);
     const good_file made[] = {
         {packed},
@@ -2781,15 +2778,15 @@ uint32_t get_good_files(const good_file **files) {
         {get_text_bytes(make_tangents_text()), {&mirrored, sizeof mirrored}},
         {get_text_bytes(own_text), {}, get_text_bytes(own_traits)},
         {get_text_bytes(keyed_text), {}, get_text_bytes(keyed_traits)},
-        {get_text_bytes(materials_text)},
+        {get_text_bytes(materials_text), {}, get_text_bytes("{\"least_glass_cover\": 0}")},
         {get_text_bytes(uvs_text), {&uvs, sizeof uvs}},
-        {get_text_bytes(lights_text), {}, get_text_bytes("{\"light_scale\": 1}")},
+        {get_text_bytes(lights_text), {}, get_text_bytes("{\"light_scale\": 1, \"light_range_end\": 0.5}")},
         {get_text_bytes(trees[3].text)},
         {get_text_bytes(trees[7].text)},
         {get_text_bytes(get_skinned_text()), get_skinned_data()},
         {get_text_bytes(get_moved_text()), get_skinned_data()},
         {get_text_bytes(get_shaped_text()), get_skinned_data()},
-        {get_text_bytes(get_clips_text()), get_clips_data()},
+        {get_text_bytes(get_clips_text()), get_clips_data(), get_text_bytes("{\"curve_rate\": 1000}")},
         {get_text_bytes(get_face_text()), get_face_data()},
         {get_text_bytes(get_library_text()), get_clips_data(), get_text_bytes(get_library_traits())},
         {get_text_bytes(get_targets_text()), get_targets_data()},
@@ -2798,6 +2795,9 @@ uint32_t get_good_files(const good_file **files) {
         {get_text_bytes(get_hero_levels_text()), get_levels_data()},
         {get_text_bytes(get_twins_text()), get_levels_data()},
         {get_text_bytes(get_made_levels_text()), get_made_levels_data()},
+        {get_text_bytes(get_made_levels_text()), get_made_levels_data(),
+         get_text_bytes("{\"mesh_lods\": {\"errors\": [0.01, 0.05], \"least_triangles\": 500, "
+                        "\"most_triangles_kept\": 0.5, \"least_area_kept\": 0.9}}")},
     };
     static_assert(sizeof made <= sizeof good);
     memcpy(good, made, sizeof made);

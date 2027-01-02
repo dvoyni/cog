@@ -153,7 +153,7 @@ How many pixels large an entity with a mesh has to stand in a view to be drawn t
 _Avoid_: cull size, draw distance, which would be in metres, detail, which scales it
 
 **Card**:
-A flat mesh with a picture of a thing on it, which stands for the thing far away. It stands as the artist placed it, or turns to face the camera.
+A flat mesh with a picture of a thing on it, which stands for the thing far away. It stands as the artist placed it, or turns to face the camera, about the upright axis or fully.
 _Avoid_: billboard, impostor, sprite, which is an entity's own picture
 
 **Material**:
@@ -175,6 +175,30 @@ _Avoid_: option, keyword, flag, define
 **Variant**:
 A shader compiled for one set of what a mesh has, what a material gives and what is turned on.
 _Avoid_: permutation, version, specialization
+
+**Shadow map**:
+A picture of how far from a light the nearest surfaces are, drawn from the light's place, by which a surface farther away is told to be in shadow.
+_Avoid_: depth map, shadow texture, shadow buffer
+
+**Cascade**:
+One of the parts a sun's shadow is split into by distance from the camera, each with a shadow map of its own, so that what is near has the finer shadow.
+_Avoid_: split, slice, level, which is a thing's level of detail
+
+**Soft edge**:
+A shadow's border blurred in place of a hard one, and no wider where what casts is farther off.
+_Avoid_: soft shadow, penumbra, both of which widen with the distance from what casts
+
+**Bias**:
+How far what is looked up in a shadow map is moved off the surface it lies on, so that no surface darkens itself in stripes.
+_Avoid_: offset, epsilon, peter-panning, which is what too much of it gives
+
+**Swept slice**:
+All that can darken a cascade's part of the view: what stands in that part, and what stands toward the sun from it.
+_Avoid_: shadow frustum, caster volume, the cascade's box, which its map covers and which holds more
+
+**Kept map**:
+A shadow map not drawn again in a frame, since nothing it would show has changed since it was drawn.
+_Avoid_: cached shadow, static shadow, baked shadow, which never changes
 
 **Fog**:
 What a camera sees fade into a colour, the more the farther away it is, and by height where that is asked. It is the camera's, so another camera over the same world may see none.

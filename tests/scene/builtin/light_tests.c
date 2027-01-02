@@ -3,8 +3,8 @@
 // process; then, each in a child stepping an offscreen cog_test_run, a shader reading each visible light's fields
 // through cog:wgsl/scene with its defaults applied, a spot light on a turned child entity placed and aimed by its world
 // transform, lights culled per camera by range and back once in range, a hidden light or a hidden parent switching it
-// off, a light's layers leaving entities outside them unlit, and cast_shadows changing nothing the forward pipeline
-// draws.
+// off, a light's layers leaving entities outside them unlit, and cast_shadows, where no shadows are registered,
+// changing nothing the forward pipeline draws and logged once.
 
 #include "scene/builtin/scene.h"
 #include "cog.h"
@@ -255,7 +255,7 @@ static const char summing_wgsl[] =
 // The red a sum of intensities draws, in BGRA order, within one step of rounding.
 #define SUM(sum) {0, 0, srgb_byte((sum) / 16.0), 255}, 1
 
-// ---- culled per camera by range, back once in range; directional lights always listed; cast_shadows ignored
+// ---- culled per camera by range, back once in range; directional lights always listed; cast_shadows logged and ignored
 
 // Whether entity is among the count entities of list.
 static bool listed(cog_entity entity, const cog_entity *list, uint32_t count) {
@@ -354,7 +354,11 @@ TEST_CHILD(light_culls) {
 TEST(each_camera_sees_the_lights_whose_range_reaches_its_view_and_every_directional_light_whatever_shadows_they_ask) {
     struct test_child child;
     SPAWN(light_culls, &child);
-    check_child(&child);
+    CHECK_EQ_INT(0, child.exit_code);
+    // Two that may cast ask, and no shadows are registered: one line says so, once.
+    const char *logged = after_version(&child), *end = strchr(logged, '\n');
+    CHECK(end && !end[1]);
+    CHECK(strstr(logged, "WARN") && strstr(logged, "cog_shadows_register"));
 }
 
 // ---- hiding a light's entity, or a node above it, switches the light off until it is shown again

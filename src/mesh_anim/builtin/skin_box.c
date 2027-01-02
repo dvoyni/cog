@@ -12,10 +12,6 @@
 
 typedef mesh_anim_vector vector;
 
-// So many poses are taken for each second of a motion: between them a body leaves the box by over 1% of its height in
-// 0.3% of moments, by the research (https://github.com/dvoyni/cog/issues/2293).
-constexpr float poses_a_second = 15;
-
 // ---- a box and what is put in it
 
 bool mesh_anim_is_empty_box(const cog_box *box) {
@@ -84,7 +80,9 @@ static void add_pose(mesh_anim_worn_box *worn_box, const mesh_anim_worn_skin *wo
     }
 }
 
-// The box of worn's skin in all of motion, or in the rest pose for NULL.
+// The box of worn's skin in all of motion, or in the rest pose for NULL. It is made of box_poses poses for each second:
+// between those of 15 a body leaves it by over 1% of its height in 0.3% of moments, by the research
+// (https://github.com/dvoyni/cog/issues/2293).
 static mesh_anim_worn_box make_box(const mesh_anim_worn_skin *worn, const mesh_anim_motion *motion,
                                    const mesh_anim_match *match) {
     const mesh_anim_skeleton *skeleton = worn->skeleton;
@@ -102,7 +100,7 @@ static mesh_anim_worn_box make_box(const mesh_anim_worn_skin *worn, const mesh_a
     const size_t pose_mark = core_api->arena_mark(arena);
     const float length = mesh_anim_get_motion_length(motion);
     // The first pose and the last are the motion's own ends.
-    const uint32_t step_count = (uint32_t)ceilf(length * poses_a_second);
+    const uint32_t step_count = (uint32_t)ceilf(length * mesh_anim_get_settings().box_poses);
     for (uint32_t i = 0; i <= step_count; i++) {
         memcpy(places, skeleton->rest.places, group_count * sizeof *places);
         mesh_anim_read_places(motion, i ? length * (float)i / (float)step_count : 0, match, places);

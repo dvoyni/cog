@@ -295,21 +295,26 @@ static void check_heights_and_repeats(void) {
     // As much of the first ground as of the second, everywhere.
     uint8_t weights[5][5][4];
     for (uint32_t i = 0; i < 25; i++) memcpy(weights[i / 5][i % 5], (const uint8_t[]){100, 100, 0, 0}, 4);
+    const cog_material look = create_sharp_look(colors, heights, nullptr);
     const cog_entity land = show_at((cog_vec3){-32, 0, -32}, create_terrain(
         (cog_terrain_desc){.squares = 64, .grid_step = 1, .lowest = 0, .highest = 1, .splat_points = 5,
-                           .splat_maps = {&weights[0][0][0]}}, give_level),
-        create_sharp_look(colors, heights, nullptr));
+                           .splat_maps = {&weights[0][0][0]}}, give_level), look);
     CHECK(settle_shader(gfx_api->shader_get("cog:shaders/terrain")) && step_until_drawn(land));
     static uint8_t target[target_width * target_height * 4];
     CHECK(read_whole_target(target));
-    // Half a height is 2 to the power of 6 times the weight, 64 parts of 65, and 2 of 3 where HEIGHT_BLEND is 2.
+    // Half a height is 2 to the power of 6 times the weight, 64 parts of 65, and 2 of 3 where height_blend is 2.
     CHECK(is_showing(target, 1, 253, 33));
     CHECK(is_showing(target, 3, 33, 253));
     CHECK(is_showing(target, 5, 253, 33));
-    CHECK(wear(land, create_sharp_look(colors, heights, "HEIGHT_BLEND=2")));
+    // Changed, it is in the next picture, and at 0 the grounds are as even as their weights.
+    scene_api->material_set_var(look, "height_blend", &(float){2}, 1);
     CHECK(read_whole_target(target));
     CHECK(is_showing(target, 1, 213, 156));
     CHECK(is_showing(target, 3, 156, 213));
+    scene_api->material_set_var(look, "height_blend", &(float){0}, 1);
+    CHECK(read_whole_target(target));
+    CHECK(is_showing(target, 1, 188, 188));
+    CHECK(is_showing(target, 3, 188, 188));
 
     // The larger pattern turns at 11.7 metres: 1 is in the first half of both, 3 and 13 in that of one, 15 of neither.
     CHECK(wear(land, create_sharp_look(create_set(COG_BYTES(stripes), (cog_size){2, 1}, 3, true),
@@ -378,9 +383,16 @@ static bool see_picture(cog_vec3 world, cog_vec3 facing, float metres, struct se
     return fabsf(u - 0.5f) > margin && fabsf(v - 0.5f) > margin && fminf(u, v) > margin && fmaxf(u, v) < 1 - margin;
 }
 
+typedef struct steep_look {
+    const char *features[2];
+    uint32_t feature_count;
+    bool is_triplanar, has_repeats_hidden, has_heights;
+    float height_blend, triplanar_sharpness;
+} steep_look;
+
 // From which sides the land is laid where its normal is normal, and how much of each.
-static uint32_t find_sides(cog_vec3 normal, bool is_triplanar, cog_vec3 facings[3], float weights[3]) {
-    if (!is_triplanar) {
+static uint32_t find_sides(const steep_look *look, cog_vec3 normal, cog_vec3 facings[3], float weights[3]) {
+    if (!look->is_triplanar) {
         const float angle = roundf(atan2f(normal.x, normal.z) / (pi / 4)) * (pi / 4);
         facings[0] = normal.y > 0.7071f ? (cog_vec3){0, 1, 0} : (cog_vec3){sinf(angle), 0, cosf(angle)};
         weights[0] = 1;
@@ -388,8 +400,8 @@ static uint32_t find_sides(cog_vec3 normal, bool is_triplanar, cog_vec3 facings[
     }
     const float parts[3] = {normal.x, normal.y, normal.z};
     float sum = 0, kept = 0;
-    for (uint32_t i = 0; i < 3; i++) sum += powf(parts[i], 4);
-    for (uint32_t i = 0; i < 3; i++) kept += weights[i] = fmaxf(powf(parts[i], 4) / sum - 0.05f, 0);
+    for (uint32_t i = 0; i < 3; i++) sum += weights[i] = powf(fabsf(parts[i]), look->triplanar_sharpness);
+    for (uint32_t i = 0; i < 3; i++) kept += weights[i] = fmaxf(weights[i] / sum - 0.05f, 0);
     for (uint32_t i = 0; i < 3; i++) {
         weights[i] /= kept;
         const float toward = parts[i] < 0 ? -1 : 1;
@@ -398,17 +410,11 @@ static uint32_t find_sides(cog_vec3 normal, bool is_triplanar, cog_vec3 facings[
     return 3;
 }
 
-typedef struct steep_look {
-    const char *features[2];
-    uint32_t feature_count;
-    bool is_triplanar, has_repeats_hidden, has_heights;
-} steep_look;
-
 // The red and green that look's land has at world, from 0 to 1; false where a pattern turns too near to tell.
 static bool find_steep_color(const steep_look *look, cog_vec3 world, cog_vec3 normal, float color[2]) {
     cog_vec3 facings[3];
     float weights[3], left = 0, top = 0;
-    const uint32_t sides = find_sides(normal, look->is_triplanar, facings, weights);
+    const uint32_t sides = find_sides(look, normal, facings, weights);
     const uint32_t reads = look->has_repeats_hidden ? 2 : 1;
     for (uint32_t i = 0; i < sides * reads; i++) {
         const float weight = weights[i / reads] / (float)reads;
@@ -420,7 +426,7 @@ static bool find_steep_color(const steep_look *look, cog_vec3 world, cog_vec3 no
         top += seen.top ? weight : 0;
     }
     // The first ground is as high as the picture's top is, and the second half as high.
-    const float share = 1 / (1 + exp2f(12 * (128 / 255.0f - top)));
+    const float share = 1 / (1 + exp2f(look->height_blend * (128 / 255.0f - top)));
     color[0] = look->has_heights ? share : 0.25f + 0.75f * left;
     color[1] = look->has_heights ? 1 - share : 0.25f + 0.75f * top;
     return true;
@@ -453,7 +459,7 @@ static bool is_cone_laid(const uint8_t *target, const steep_look *look) {
             if (!find_steep_color(look, world, get_cone_normal(from_middle), color)) continue;
             told++;
             const uint8_t expected[] = {pixel[0], encode_srgb(color[1]), encode_srgb(color[0]), 255};
-            // TRIPLANAR's weights are the normal's parts to the power of 4, which makes more of how coarsely a GPU
+            // TRIPLANAR's weights are the normal's parts to a power, which makes more of how coarsely a GPU
             // filters it: arm64's lavapipe is up to 15 off, and x86_64's 6.
             if (probe_near(pixel, expected, look->is_triplanar ? 20 : 6)) continue;
             char message[128];
@@ -481,21 +487,26 @@ static cog_gfx_texture create_halves(void) {
     return texture;
 }
 
-static cog_material create_steep_look(const steep_look *look, cog_gfx_texture halves) {
+// Gives material the textures of look, and a sampler that mixes no texels.
+static void bind_steep_look(cog_material material, const steep_look *look, cog_gfx_texture halves) {
     static const uint8_t high_tops[2][2][4] = {{{255}, {}}, {{128}, {128}}};
-    cog_material_texture textures[2] = {{"base_color_texture", halves}};
+    const cog_gfx_texture colors =
+        look->has_heights ? create_set(COG_BYTES(plain_colors), (cog_size){1, 1}, 3, false) : halves;
+    scene_api->material_set_binding(material, "base_color_texture", (cog_gfx_bind){.texture = colors});
     if (look->has_heights) {
-        textures[0].texture = create_set(COG_BYTES(plain_colors), (cog_size){1, 1}, 3, false);
-        textures[1] = (cog_material_texture){"height_texture",
-                                             create_set(COG_BYTES(high_tops), (cog_size){1, 2}, 2, false)};
+        const cog_gfx_texture heights = create_set(COG_BYTES(high_tops), (cog_size){1, 2}, 2, false);
+        scene_api->material_set_binding(material, "height_texture", (cog_gfx_bind){.texture = heights});
     }
-    const cog_material material = scene_api->material_create(
-        core_api->new_resource_id(),
-        &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/terrain"), .textures = textures,
-                             .texture_count = look->has_heights ? 2 : 1, .features = look->features,
-                             .feature_count = look->feature_count});
     const cog_gfx_sampler nearest = gfx_api->sampler_get("cog:samplers/nearest_repeat");
     scene_api->material_set_binding(material, "material_sampler", (cog_gfx_bind){.sampler = nearest});
+}
+
+static cog_material create_steep_look(const steep_look *look, cog_gfx_texture halves) {
+    const cog_material material = scene_api->material_create(
+        core_api->new_resource_id(),
+        &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/terrain"), .features = look->features,
+                             .feature_count = look->feature_count});
+    bind_steep_look(material, look, halves);
     scene_api->material_set_var(material, "repeat_every", (const float[]){cone_repeat, cone_repeat}, 2);
     return material;
 }
@@ -515,16 +526,25 @@ static bool has_turned_normals(const uint8_t *target, bool is_to_top) {
     return true;
 }
 
+// The last of the looks below, as a file has it, with other vars.
+static const char *get_steep_file(const char *path) {
+    return strcmp(path, "steep.material.json") == 0
+               ? "{\"shader\": \"cog:shaders/terrain\", \"features\": [\"TRIPLANAR\", \"HIDE_REPEATS\"],"
+                 " \"vars\": {\"repeat_every\": [3, 3], \"height_blend\": 5, \"triplanar_sharpness\": 1}}"
+               : nullptr;
+}
+
 static void check_steep(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     scene_api->set_ambient_light(scene, (cog_vec3){1, 1, 1});
     look_down_at((cog_vec3){cone_middle.x, 40, cone_middle.z}, cone_pixels);
     static const steep_look looks[] = {
         {},
-        {.features = {"HIDE_REPEATS"}, .feature_count = 1, .has_repeats_hidden = true, .has_heights = true},
-        {.features = {"TRIPLANAR"}, .feature_count = 1, .is_triplanar = true},
+        {.features = {"HIDE_REPEATS"}, .feature_count = 1, .has_repeats_hidden = true, .has_heights = true,
+         .height_blend = 12},
+        {.features = {"TRIPLANAR"}, .feature_count = 1, .is_triplanar = true, .triplanar_sharpness = 4},
         {.features = {"TRIPLANAR", "HIDE_REPEATS"}, .feature_count = 2, .is_triplanar = true,
-         .has_repeats_hidden = true, .has_heights = true},
+         .has_repeats_hidden = true, .has_heights = true, .height_blend = 12, .triplanar_sharpness = 4},
     };
     const cog_gfx_texture halves = create_halves();
     // As much of the first ground as of the second, everywhere.
@@ -550,6 +570,23 @@ static void check_steep(void) {
         CHECK(is_cone_laid(target, &looks[i]));
     }
 
+    // The last look's vars from a material's file, and then changed, which is in the next picture.
+    steep_look changed = looks[3];
+    changed.height_blend = 5;
+    changed.triplanar_sharpness = 1;
+    mount_text_files(get_steep_file);
+    material = scene_api->material_get("steep.material.json");
+    bind_steep_look(material, &changed, halves);
+    for (uint32_t k = 0; k < 4; k++) put(scene_world, shown[k], scene_api->material_component(), &material);
+    CHECK(settle_id("steep.material.json"));
+    CHECK(platform_api->test_step() && settle_variants());
+    CHECK(read_whole_target(target));
+    CHECK(is_cone_laid(target, &changed));
+    changed.triplanar_sharpness = 16;
+    scene_api->material_set_var(material, "triplanar_sharpness", &changed.triplanar_sharpness, 1);
+    CHECK(read_whole_target(target));
+    CHECK(is_cone_laid(target, &changed));
+
     static const uint8_t leaning[2][2][4] = {{{204, 128, 230, 255}, {204, 128, 230, 255}},
                                             {{128, 204, 230, 255}, {128, 204, 230, 255}}};
     const cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), normals_wgsl, nullptr, 0);
@@ -570,10 +607,11 @@ BODY(check_steep)
 
 TEST_CHILD(draws_steep_land) {
     compose_drawn();
+    cog_material_loader_register();
     run_offscreen(body_check_steep);
 }
 
-TEST(steep_land_is_laid_from_the_nearest_of_8_sides_or_from_three_mixed_and_its_normals_and_heights_with_it) {
+TEST(steep_land_is_laid_from_the_nearest_of_8_sides_or_from_three_mixed_as_sharply_as_told_and_its_maps_with_it) {
     struct test_child child;
     SPAWN(draws_steep_land, &child);
     check_child(&child);
@@ -1105,7 +1143,10 @@ static void check_after_loss(void) {
     CHECK(probe_near(pixel_in(before, AT(-40, -40)), blue, 1) && probe_near(pixel_in(before, AT(40, -40)), yellow, 1));
     CHECK(probe_near(pixel_in(before, AT(-8, 8)), yellow, 1));
 
-    // The game's own shader goes with the device, and is the game's to make again.
+    // The game's own shader goes with the device, and is the game's to make again. The settings stay.
+    cog_terrain_settings settings = terrain_api->get_settings();
+    settings.picture_start = 500, settings.picture_end = 600;
+    terrain_api->set_settings(&settings);
     platform_api->test_lose_device();
     while (gfx_api->shader_get_state(shader) == COG_RESOURCE_READY) CHECK(platform_api->test_step());
     gfx_api->shader_create((cog_resource){shader.id}, weights_wgsl, nullptr, 0);
@@ -1115,6 +1156,10 @@ static void check_after_loss(void) {
     CHECK(read_whole_target(after));
     CHECK(has_same_pixels(after, before, 0));
     look_down_at((cog_vec3){0, 400, 0}, 2);
+    CHECK(read_whole_target(after));
+    CHECK(probe_near(pixel_in(after, AT(40, 40)), green, 1));
+    settings.picture_start = 200, settings.picture_end = 300;
+    terrain_api->set_settings(&settings);
     CHECK(read_whole_target(after));
     CHECK(probe_near(pixel_in(after, AT(40, 40)), magenta, 1));
 }

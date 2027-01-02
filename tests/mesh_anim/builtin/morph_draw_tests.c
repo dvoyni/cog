@@ -2,8 +2,8 @@
 // each test in a child stepping an offscreen cog_test_run: the moved vertices read back from the GPU beside the sum
 // worked out here, with all of a mesh's targets on; by pixels, through lit and in a pass of depth alone, after a lost
 // device too; and on headless which entities are moved and by how many dispatches, once a frame for two views, and all
-// of them again as their buffer grows, what the profiler counts of them, which are moved less than a pixel and so left
-// as they are, and what else is once a frame has no room for more.
+// of them again as their buffer grows, what the profiler counts of them, which are moved less than a pixel, or than the
+// game's smallest_morph, and so left as they are, and what else is once a frame has no room for more.
 
 #include "mesh_anim/builtin/mesh_anim.h"
 #include "mesh_anim/characters.h"
@@ -185,15 +185,16 @@ static void make_depth(void) {
 }
 
 // Gives the first of each row its weight once the scene is updated, having taken it away before. Then a pass of depth
-// alone, and the color pass over it.
+// alone, a little deeper, and the color pass over it.
 static void render_after_depth(void *, cog_gfx_texture target) {
     for (int row = 0; row < 2; row++) set(rows[row][0], "Right", 0);
     scene_api->update(scene);
     for (int row = 0; row < 2; row++) set(rows[row][0], "Right", 2);
-    cog_scene_pass pass = {.name = "depth", .camera = scene_camera,
+    cog_scene_pass pass = {.name = "depth", .camera = scene_camera, .depth_bias = 16,
                            .targets.depth = {.texture = depth, .clear = {1}}};
     scene_api->draw(scene, &pass);
     pass.name = "color";
+    pass.depth_bias = 0;
     pass.targets = (cog_gfx_pass){.color[0] = {.texture = target, .clear = {0, 0, 0, 1}},
                                   .depth = {.texture = depth, .keep = true}};
     scene_api->draw(scene, &pass);
@@ -210,9 +211,9 @@ static void check_pixels(void) {
     scene_api->material_set_var(red, "base_color", (const float[]){1, 0, 0, 1}, 4);
     const cog_material shadowed =
         scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shadow});
-    const cog_material white =
-        scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = unlit});
-    // A white floor behind them, which shows but where the pass of depth drew.
+    const cog_material white = scene_api->material_create(
+        core_api->new_resource_id(), &(cog_material_desc){.shader = unlit, .no_depth_write = true});
+    // A white floor behind them, which shows but where the pass of depth drew, without it.
     put_shape((cog_transform){{0, 0, -5}, unturned, {target_width, target_height, 1}},
               scene_api->mesh_get("cog:meshes/quad"), white);
     cog_mesh mesh = make_square();
@@ -239,8 +240,8 @@ static void check_pixels(void) {
     PROBE(ROW(30, RED), ROW(-60, BLACK));
     const scene_inspected_pass *passes = passes_drawn(2);
     CHECK(passes);
-    // Moved or not, the three are one draw; the floor is the other.
-    CHECK_EQ_UINT(1, passes[0].draw_count);
+    // Moved or not, the three are one draw, in each pass; the floor is the other.
+    CHECK_EQ_UINT(2, passes[0].draw_count);
     CHECK_EQ_UINT(2, passes[1].draw_count);
 
     // What the game made without an id is the game's to make again; the dispatch comes back by itself.
@@ -405,9 +406,19 @@ TEST(what_a_view_shows_with_a_weight_on_is_moved_once_a_frame_by_a_dispatch_a_me
 // The frame's two views, each of all that stands there but for what its projection leaves out.
 static cog_scene_pass measured_views[2];
 
+// What the game sets as the frame begins, and between its views.
+static float smallest_morph = 1, smallest_between = 1;
+
+static void set_smallest_morph(float pixels) {
+    cog_mesh_anim_settings settings = mesh_anim_api->get_settings();
+    settings.smallest_morph = pixels;
+    mesh_anim_api->set_settings(&settings);
+}
+
 static void render_measured(void *, cog_gfx_texture target) {
     scene_api->update(scene);
     for (int i = 0; i < 2; i++) {
+        set_smallest_morph(i ? smallest_between : smallest_morph);
         cog_scene_pass *pass = &measured_views[i];
         pass->targets.color[0].texture = target;
         pass->targets.color[0].keep = true;
@@ -498,11 +509,26 @@ static void check_pixel_measure(void) {
     const cog_entity entity = shown[2].entity;
     measured_views[0] = (cog_scene_pass){.name = "color", .camera = scene_camera};
     for (int scale = 1; scale <= 2; scale++) {
-        scene_api->set_detail((float)scale);
+        CHANGE_DETAIL(detail, (float)scale);
         measured_views[1] = make_view(
             10, scene_api->camera_get_detail(scene, scene_camera, (cog_size){target_width, target_height}));
         CHECK(platform_api->test_step());
         for (int view = 0; view < 2; view++) CHECK_EQ_INT(scale == 2, given[view][entity.index] != 0);
+    }
+
+    // At the detail of 2 a weight of 0.6 moves it by 1.2 pixels in both views, and one of 0.001 by 0.002. What is set
+    // between the views counts for neither.
+    static const struct {
+        float weight, smallest, between;
+        bool is_moved;
+    } steps[] = {{0.6f, 1.5f, 1.5f, false}, {0.6f, 1.5f, 0, false}, {0.6f, 1.1f, 1.1f, true},
+                 {0.001f, 0.01f, 0.01f, false}, {0.001f, 0, 0, true}};
+    for (size_t i = 0; i < sizeof steps / sizeof *steps; i++) {
+        CHECK(set(entity, "Up", steps[i].weight));
+        smallest_morph = steps[i].smallest;
+        smallest_between = steps[i].between;
+        CHECK(platform_api->test_step());
+        for (int view = 0; view < 2; view++) CHECK_EQ_INT(steps[i].is_moved, given[view][entity.index] != 0);
     }
 }
 
@@ -513,7 +539,7 @@ TEST_CHILD(measures_pixels) {
     run_offscreen(body_check_pixel_measure);
 }
 
-TEST(a_mesh_is_moved_in_the_first_view_where_its_targets_together_take_a_vertex_a_pixel_far_or_turn_normals_alone) {
+TEST(a_mesh_is_moved_in_the_first_view_where_its_targets_together_take_a_vertex_as_far_as_is_set_or_turn_normals_alone) {
     struct test_child child;
     SPAWN(measures_pixels, &child);
     check_child(&child);

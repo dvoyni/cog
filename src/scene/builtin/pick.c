@@ -8,25 +8,12 @@
 
 #include <math.h>
 
-// Whether ray enters box, by the slab method, with how far along it in *distance: not for a box behind its origin,
-// nor for one holding its origin, which the ray leaves without entering. A ray in a slab's plane is inside it or not.
+// Whether ray enters box, with how far along it in *distance: not for a box behind its origin, nor for one holding its
+// origin, which the ray leaves without entering.
 static bool enters(cog_ray ray, cog_box box, float *distance) {
-    const float origin[3] = {ray.origin.x, ray.origin.y, ray.origin.z};
-    const float direction[3] = {ray.direction.x, ray.direction.y, ray.direction.z};
-    const float min[3] = {box.min.x, box.min.y, box.min.z}, max[3] = {box.max.x, box.max.y, box.max.z};
-    float enter = -INFINITY, leave = INFINITY;
-    for (int axis = 0; axis < 3; axis++) {
-        if (direction[axis] == 0) {
-            if (origin[axis] < min[axis] || origin[axis] > max[axis]) return false;
-            continue;
-        }
-        float to_min = (min[axis] - origin[axis]) / direction[axis];
-        float to_max = (max[axis] - origin[axis]) / direction[axis];
-        enter = fmaxf(enter, fminf(to_min, to_max));
-        leave = fminf(leave, fmaxf(to_min, to_max));
-    }
-    *distance = enter;
-    return enter >= 0 && enter <= leave;
+    float leave = INFINITY;
+    *distance = -INFINITY;
+    return scene_cross_box(ray, box, distance, &leave) && *distance >= 0;
 }
 
 // The hits of ray in scene's entities sharing a bit with layers, the nearest max of them into hits, nearest first, and

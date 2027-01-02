@@ -250,7 +250,7 @@ static model create_model(const shape *made, bool has_joints) {
     const cog_bytes vertices = pack_vertices(made, has_joints),
                     indices = {made->indices, made->index_count * sizeof *made->indices};
     model created = {.whole = scene_api->mesh_create(core_api->new_resource_id(), layout, vertices, indices),
-                     .lods = cog_mesh_lods_make(core_api->new_resource_id(), layout, vertices, indices)};
+                     .lods = cog_mesh_lods_make(core_api->new_resource_id(), layout, vertices, indices, NULL)};
     cog_mesh_lod alike[COG_MESH_MAX_LODS] = {{created.whole, 0}};
     const uint32_t count = scene_api->mesh_lods_get_count(created.lods);
     for (uint32_t i = 1; i < count; i++) alike[i] = (cog_mesh_lod){created.whole, 400.f / (float)(1u << i)};
@@ -297,8 +297,7 @@ void create_separate_levels(void) {
 }
 
 cog_material create_shaded_material(cog_gfx_texture texture, float alpha_cutoff) {
-    static cog_gfx_shader shader;
-    if (!shader.id) shader = create_shader();
+    const cog_gfx_shader shader = gfx_api->shader_get("cog:shaders/lit");
     const cog_gfx_texture white = gfx_api->texture_get("cog:textures/white");
     const float color[] = {.62f, .58f, .5f, 1}, roughness = .8f;
     const cog_material_var vars[] = {{"base_color", color, 4}, {"roughness", &roughness, 1}};

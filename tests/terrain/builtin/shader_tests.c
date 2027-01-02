@@ -82,8 +82,9 @@ static const struct {
     uint8_t wetness[8]; // of each ground
     float rain;         // the guide's RAIN
     bool is_dark;       // where wet
+    float height_blend; // 0 where it is never set
 } looks[] = {
-    {.guides = {"TRIPLANAR", "HIDE_REPEATS", "HEIGHT_BLEND=3"}, .cogs = {"TRIPLANAR", "HIDE_REPEATS", "HEIGHT_BLEND=3"},
+    {.guides = {"TRIPLANAR", "HIDE_REPEATS"}, .cogs = {"TRIPLANAR", "HIDE_REPEATS"}, .height_blend = 3,
      .wetness = {230, 200, 170, 140, 110, 80, 50, 20}, .rain = 1},
     // As wet everywhere, since the blend is darkened and not each ground.
     {.guides = {"DARK_WHERE_WET", "RAIN=0.4"}, .wetness = {255, 255, 255, 255, 255, 255, 255, 255}, .rain = 0.4f,
@@ -102,7 +103,7 @@ static void check_guides_shader(void) {
     put(scene_world, scene_camera, scene_api->camera_component(), &(cog_camera){.fov_y = pi / 3});
     *transform_of(scene_world, scene_camera) =
         (cog_transform){{0, 60, 70}, cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, -pi / 4), {1, 1, 1}};
-    scene_api->set_detail(0.3f);
+    CHANGE_DETAIL(detail, 0.3f);
     const cog_entity land = show_terrain(scene_world, (cog_entity){},
                                          (cog_vec3){-(float)squares / 2, 0, -(float)squares / 2}, create_land());
 
@@ -144,6 +145,10 @@ static void check_guides_shader(void) {
             {"height_texture", height_map}};
         cogs_look = create_look(cogs, of_cogs, looks[i].cogs);
         guides_look = create_look(guides, of_guides, looks[i].guides);
+        if (looks[i].height_blend > 0) {
+            scene_api->material_set_var(cogs_look, "height_blend", &looks[i].height_blend, 1);
+            scene_api->material_set_var(guides_look, "height_blend", &looks[i].height_blend, 1);
+        }
         CHECK(take_picture(land, cogs_look, expected));
         CHECK(take_picture(land, guides_look, target));
         CHECK(has_same_pixels(target, expected, 2));

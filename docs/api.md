@@ -112,8 +112,8 @@ void cog_plugin_register_builtins(void);
 
 // Registers what of cog's only a 3D game needs, after cog_plugin_register_builtins, or after the plugins of core, ecs
 // and scene: skeletal animation, cog_mesh_anim_builtin_register, then the loader of materials' files,
-// cog_material_loader_register, then that of glTF models, cog_gltf_loader_register. No more than those calls, and
-// those later 3D work adds. A game with terrain calls cog_terrain_builtin_register too.
+// cog_material_loader_register, then that of glTF models, cog_gltf_loader_register, then shadows, cog_shadows_register.
+// No more than those calls, and those later 3D work adds. A game with terrain calls cog_terrain_builtin_register too.
 void cog_plugin_register_builtins_3d(void);
 
 // Registers the tools for an agent of each of cog's modules the game registered, each as its cog_<module>_mcp_register
@@ -122,7 +122,7 @@ void cog_plugin_register_builtins_3d(void);
 void cog_plugin_register_builtin_mcp_tools(void);
 ```
 
-`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's, right after gfx's its default font, by `cog_gfx_default_font_register`, and right after ecs's the loader of prefabs' files, by `cog_prefab_loader_register`. `cog_plugin_register_builtins_3d`, which that one leaves out, registers what a 3D game alone needs, by `cog_mesh_anim_builtin_register` (see mesh_anim), then `cog_material_loader_register` (see scene) and then `cog_gltf_loader_register` (see gltf). gfx's, audio's and localization's register their loaders with core, as that one does, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor, lifetime or subscriber's function, a subscription once the loop has started, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
+`cog_plugin_register_builtins` registers every module's builtin, core's first, then platform's, gfx's, network's, audio's, ecs's, scene's, ui's, tween's, storefront's, `standalone`, and localization's, right after gfx's its default font, by `cog_gfx_default_font_register`, and right after ecs's the loader of prefabs' files, by `cog_prefab_loader_register`. `cog_plugin_register_builtins_3d`, which that one leaves out, registers what a 3D game alone needs, by `cog_mesh_anim_builtin_register` (see mesh_anim), then `cog_material_loader_register` (see scene), then `cog_gltf_loader_register` (see gltf) and then `cog_shadows_register` (see scene). gfx's, audio's and localization's register their loaders with core, as that one does, so each comes after it: before core, the process ends at once, the console saying that core is missing. A NULL name, constructor, lifetime or subscriber's function, a subscription once the loop has started, or a phase that is none of the enum's, does nothing and sets the last error (see core, Errors and version), as does a NULL, empty or absolute folder.
 
 ## core
 
@@ -536,24 +536,25 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:textures/white_array`, `cog:textures/white_cube`, `cog:textures/white_3d` | texture | white, RGBA8, 1×1: a 2D array of one layer, a cube and a 3D texture of one slice |
 | `cog:samplers/linear_clamp`, `cog:samplers/linear_repeat`, `cog:samplers/linear_mirror` | sampler | linear filtering and mips |
 | `cog:samplers/nearest_clamp`, `cog:samplers/nearest_repeat`, `cog:samplers/nearest_mirror` | sampler | nearest filtering, for pixel art |
-| `cog:shaders/unlit`, `cog:shaders/lit`, `cog:shaders/sprite`, `cog:shaders/text` | shader | built-in scene shaders; lit is metallic-roughness |
+| `cog:shaders/unlit`, `cog:shaders/lit`, `cog:shaders/sprite`, `cog:shaders/text` | shader | built-in scene shaders; lit is metallic-roughness. unlit and lit have a pass named `depth` too, which has a fragment stage only where there is a cutoff or a fade to cut out |
 | `cog:shaders/terrain` | shader | a terrain's, painted by its splat maps with a material's set of grounds, and far away by its colour picture where it has one, through `cog:wgsl/ground` and lit through `cog:wgsl/lighting`, with a pass named `depth` too, which has a fragment stage only where there are holes to cut; there, as terrain's others here are, once `terrain_api->create`, `terrain_api->get`, the loading of a terrain's file or, with terrain registered, `scene_api->update` has first run |
 | `cog:shaders/debug` | shader | debug lines and text, for `scene_api->draw_debug`; not a material shader |
 | `cog:shaders/clear` | shader | a camera's clear over a viewport that leaves part of its target out, for `scene_api->render_forward`; not a material shader |
 | `cog:shaders/morph_dispatch`, `cog:pipelines/morph_dispatch` | shader, pipeline | the compute dispatch that moves vertices by morph targets, there once the first mesh with targets is made; not a material shader |
 | `cog:wgsl/scene` | WGSL source | group 0 of the scene shader contract: `CogScene`, `CogAnimation`, `CogAnimations`, `CogLight`, their bindings and the mirror's helpers |
 | `cog:wgsl/lighting` | WGSL source | the metallic-roughness lighting functions of `cog:shaders/lit` |
+| `cog:wgsl/shadows` | WGSL source | `cog_shadow`, how much of a light reaches a point; included by `cog:wgsl/lighting` |
 | `cog:wgsl/material` | WGSL source | `CogLitMaterial`, the struct of `cog:shaders/lit`'s `material` |
 | `cog:wgsl/moved` | WGSL source | the binding in group 0 of what moves meshes' vertices, joints' matrices and moved vertices, the one `cog:wgsl/sprite` and `cog:wgsl/text` give theirs; included by the two below, and by no shader itself |
 | `cog:wgsl/morph` | WGSL source | `cog_morph`, a vertex's position, normal and tangent, a `CogShape`, as its entity's morph targets have it; it includes `cog:wgsl/moved` and `cog:wgsl/packed_normal` |
 | `cog:wgsl/skin` | WGSL source | `cog_skin`, the matrix an instance's joints bend a vertex by; it includes `cog:wgsl/moved` |
-| `cog:wgsl/face_camera` | WGSL source | `cog_face_camera`, an entity's world transform turned so that its card, a flat mesh, faces the camera; it includes `cog:wgsl/scene` |
+| `cog:wgsl/face_camera` | WGSL source | `cog_face_camera`, an entity's world transform turned so that its card, a flat mesh, faces the camera, and `cog_face_camera_fully`, the same about all axes; it includes `cog:wgsl/scene` |
 | `cog:wgsl/fade` | WGSL source | `cog_fade`, which drops the pixels that one of two levels of detail leaves to the other while an entity fades between them, or those that one too small to be drawn has lost; it includes `cog:wgsl/scene` |
 | `cog:wgsl/packed_normal` | WGSL source | `cog_pack_normal` and `cog_unpack_normal`, a normal in 4 bytes, as a `cog_moved_vertex` has it, and `cog_no_normal`; with no binding, for a compute shader that writes moved vertices too |
 | `cog:wgsl/sprite` | WGSL source | `CogSprite`, an entity's `cog_sprite_data`, its binding in group 0, the atlas in group 3, and functions for its place, color, UV, 9-slice, wrapping and flipbook frame |
 | `cog:wgsl/text` | WGSL source | `CogText`, an entity's `cog_text_data`, its binding in group 0, the font's and the icons' atlases in group 3, and functions for SDF, bitmap and pixel glyphs and for icons |
 | `cog:wgsl/terrain` | WGSL source | `cog_terrain_place`, where a vertex of a terrain stands in the world, `cog_terrain_normal`, the land's smooth normal at a pixel, for the fragment stage in uniform control flow, `cog_terrain_splat`, a `CogSplat`, the numbers in the material's set of the grounds there and their weights, which add up to 1, `COG_SPLAT_GROUNDS` of each, 4, or 8 for a terrain with two splat maps, called as `cog_terrain_normal` is, `cog_terrain_picture`, its colour picture's colour, linear, and in `a` how much of the grounds' place it takes, 0 near by and without one, called so too, `cog_terrain_cut_holes`, which discards a fragment in a hole, called after anything taking derivatives, and terrain's bindings in group 3; it includes `cog:wgsl/scene` |
-| `cog:wgsl/ground` | WGSL source | `cog_ground_place`, how the grounds lie at a pixel, for the fragment stage in uniform control flow, `cog_ground_blend`, the blend of any `texture_2d_array<f32>` with a layer for each ground, `cog_ground_blend_normals`, the land's normal with an array of normal maps on it, `cog_ground_weigh`, a splat with its weights changed by the grounds' heights, and `repeat_every` and `material_sampler`, bindings 0 and 1 of group 1; the features `HEIGHT_BLEND`, 12 left out, `HIDE_REPEATS` and `TRIPLANAR` of a shader that includes it are read here; it includes `cog:wgsl/terrain` and `cog:wgsl/lighting` |
+| `cog:wgsl/ground` | WGSL source | `cog_ground_place`, how the grounds lie at a pixel, for the fragment stage in uniform control flow, `cog_ground_blend`, the blend of any `texture_2d_array<f32>` with a layer for each ground, `cog_ground_blend_normals`, the land's normal with an array of normal maps on it, `cog_ground_weigh`, a splat with its weights changed by the grounds' heights, and bindings 0 and 1 of group 1, `ground_material`, a `CogGroundMaterial`, the struct of the vars `repeat_every`, `height_blend` and `triplanar_sharpness`, and `material_sampler`; the features `HIDE_REPEATS` and `TRIPLANAR` of a shader that includes it are read here; it includes `cog:wgsl/terrain` and `cog:wgsl/lighting` |
 | `cog:sprites/white` | sprite | 1×1 white, in an atlas of its own, so a `cog_sprite` of it in a colour draws a rectangle of its size in that colour; ready from the first update |
 | `cog:materials/default` | material | `cog:shaders/lit`, white; used by an entity with a mesh and no material |
 | `cog:materials/terrain` | material | `cog:shaders/terrain`, white and rough; given to an entity with a `cog_terrain` and no material |
@@ -569,24 +570,24 @@ The built-in scene shaders read group 1 of their materials by these names. A bin
 - `base_color_texture`, default white; for lit also `metallic_roughness_texture`, with roughness in G and metallic in B as glTF has them, default white, `normal_texture`, in tangent space, default flat, whose Z lit works out from its X and Y, so that one of two channels works, `emissive_texture`, times `emissive`, default white, and `occlusion_texture`, whose R darkens the ambient light alone, default white. One left unset is not sampled at all. The first time one is set on a material already drawn, its meshes may be missing for a few frames; `cog:textures/white` or `cog:textures/black` set from the start counts as set and avoids it. One that reads FAILED, its image missing, not decoded or unloaded, is drawn as its default. A mesh without UV draws without these textures, and one without normals, UV or tangents without `normal_texture`; lit shades a mesh without normals flat, each triangle by its own normal.
 - `material_sampler`, for every texture above; default `cog:samplers/linear_repeat`.
 - Where the material's desc has an `alpha_cutoff`, both leave out the fragments whose alpha is below it: the alpha of `material`'s `base_color` times `base_color_texture`'s, the vertex colour's and the entity's `cog_tint`'s.
-- Under the feature `FACE_CAMERA` both turn a card, a flat mesh with plain normals, to the camera, about the world's upright axis alone, as `cog_face_camera` below does, its normals and tangents with it; a mesh without normals stays as it is.
+- Under the feature `FACE_CAMERA` both turn a card, a flat mesh with plain normals, to the camera, about the world's upright axis alone, as `cog_face_camera` below does, its normals and tangents with it; a mesh without normals stays as it is. Under `FACE_CAMERA_FULLY` they turn it about all axes, its top to the top of the view, as `cog_face_camera_fully` does. A material with both features has the full turn.
 - A material is a shader, its state and its own bindings, with no atlas. Sprite and text materials, scene's own and custom ones, read the atlas from group 3, `cog_atlas`, a `texture_2d_array<f32>` with a layer per page, and `cog_atlas_sampler`, which `cog:wgsl/sprite` and `cog:wgsl/text` declare. Scene binds them itself for each batch, its sprites' atlas or its text's font's, with a sampler of the atlas's filter, nearest for pixel art and pixel fonts, so one material serves every atlas, and a batch breaks where the atlas changes. For a text it binds its icons' atlas beside them the same way, `cog_icon_atlas` and `cog_icon_atlas_sampler`, which `cog:wgsl/text` alone declares, `cog:sprites/white`'s where the text has none, and a batch breaks where that one changes too. A render pipeline's own group 2 stays its own beside it.
 - A custom sprite shader reads an instance's `CogSprite` with `cog:wgsl/sprite`'s `cog_sprite(instance)`, places its quad with `cog_sprite_position(instance, position)` and samples its atlas with `cog_sprite_sample(instance, uv)`, which reads `cog_atlas` and `cog_atlas_sampler` itself, with no binding of the material's; both slice and wrap the sprite as the built-in shader does, and show a flipbook's current frame while its entity plays one; `cog_sprite_sample` also clips it by its entity's `cog_clip`. `cog_sprite_sample` takes derivatives, so the fragment stage calls it in uniform control flow, before any `discard`. A shader reading the sprite's UV itself, through `cog_sprite_uv(sprite, uv)` or `cog_sprite_pixel(sprite, uv)`, first takes `cog_sprite_frame(instance)`, the sprite its entity shows. `cog_sprite_pixel` gives the point of the sprite in its design pixels, and `cog_sprite_design_size(sprite)` how many it has, so a shader counting in them draws alike whatever size its image is packed at. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
 - A custom text shader includes `cog:wgsl/text` after `cog:wgsl/scene`, reads an instance's `CogText` with its `cog_text(instance)`, and takes each fragment's colour from `cog_text_sample(text, uv, page)`, which samples the font's atlas or the icons', a letter's colour in `text`'s colour and outline and an icon's its own at `text`'s alpha, so a shader that changes `text.color` first, such as a gradient, leaves icons their colours. It takes derivatives, so the fragment stage calls it in uniform control flow, before any `discard`. The glyph mesh holds each corner's position at location 0, its UV at location 2 and its page, a `u32`, at location 7, whose top bit, `COG_TEXT_ICON`, says it is a page of the icons' atlas; the shader passes the UV and the page, flat, on to the fragment stage as they are. One that samples `cog_atlas` itself, whose red channel holds the letters, and gives it to `cog_text_color(text, sample)` draws a text without icons right, and icons wrongly. It clips by passing the position on to the fragment stage and calling `cog:wgsl/scene`'s `cog_clip(instance, position.xy)` after `cog_text_sample`, as a custom mesh shader clips with its own vertex positions. Its own fields are its material's instance component, read as `instances[cog_slot(instance)]`.
 
-`cog:wgsl/lighting` includes `cog:wgsl/scene` and gives a custom shader `cog:shaders/lit`'s lighting: `CogSurface`, a point's world position, unit world normal, linear base colour, metallic, roughness and occlusion, how much of the ambient light reaches it, 1 where nothing darkens it; `cog_lighting(surface, layers)`, the light it sends toward the pass's viewer, the ambient light times its base colour and its occlusion, which a metal reflects as a sky, a horizon and a ground (architecture.md, Scene), plus each visible light sharing a bit with `layers`, an entity's, emission left to the shader; and the pieces lit is made of: `cog_handedness(world)`, `cog_normal_to_world(world, normal)`, `cog_tangent_to_world(world, tangent)`, `cog_flat_normal(position)`, `cog_normal_from_map(normal, tangent, texel, scale)`, which takes a normal texture's RG and works out its Z, `cog_view_direction(position)`, `cog_light_sample(light, position)` and `cog_brdf(surface, view, to_light)`. With no ambient light, the default, a metal that no light's highlight falls on is near black.
+`cog:wgsl/lighting` includes `cog:wgsl/scene` and gives a custom shader `cog:shaders/lit`'s lighting: `CogSurface`, a point's world position, unit world normal, linear base colour, metallic, roughness and occlusion, how much of the ambient light reaches it, 1 where nothing darkens it; `cog_lighting(surface, layers)`, the light it sends toward the pass's viewer, the ambient light times its base colour and its occlusion, which a metal reflects as a sky, a horizon and a ground (architecture.md, Scene), plus each visible light sharing a bit with `layers`, an entity's, emission left to the shader; and the pieces lit is made of: `cog_handedness(world)`, `cog_normal_to_world(world, normal)`, `cog_tangent_to_world(world, tangent)`, `cog_flat_normal(position)`, `cog_normal_from_map(normal, tangent, texel, scale)`, which takes a normal texture's RG and works out its Z, `cog_view_direction(position)`, `cog_light_sample(light, position)` and `cog_brdf(surface, view, to_light)`. It brings `cog:wgsl/shadows` too, whose `cog_shadow(light, position, normal)` gives how much of the light at place `light` in `lights` reaches a point, from 0, in shadow, to 1, lit, `normal` being the surface's there, of length 1, in the world: with the cascades, the soft edge, the bias and the fades in it, so a shader does nothing about them. It gives 1 for a light that casts none, past where a light's shadows reach, in any pass without shadows and in a game that registers none, so one shader serves every pipeline. It says nothing of the light's range, its cone or its layers, nor whether the surface faces it, which `cog_light_sample`, `layers` and the normal do. It is called in the fragment stage alone, and may stand in a loop or a branch. A whole shader over it is in architecture.md, Scene, Shadows. What `cog:wgsl/shadows` declares in group 2, at bindings 4 to 7, is cog's own, and only under the flag `IS_SHADOWED`, which scene sets in a pass that `scene_api->draw_shadows` has given them. With no ambient light, the default, a metal that no light's highlight falls on is near black.
 
 `cog:wgsl/skin` includes `cog:wgsl/scene` and bends a mesh on a custom shader as `cog:shaders/lit` does, by one call: `let world = cog_world(instance) * cog_skin(instance, joints, weights);`, with the vertex's joints, a `vec4u` at location 5, and their weights, a `vec4f` at 6. The position, `cog_normal_to_world` and `cog_tangent_to_world` then take `world`. `cog_skin` divides the weights by their sum, and gives the matrix that moves nothing for weights that are all 0 and for an entity given no joints' matrices, so such a mesh stands as it is. A mesh without locations 5 and 6 gives zeros there, so one shader draws every mesh of a model, those with no joints too. A shader that does not call it draws every mesh so. A shader includes one of it, `cog:wgsl/sprite` and `cog:wgsl/text` at most, as they share a binding.
 
 `cog:wgsl/morph` includes `cog:wgsl/scene` and draws a mesh in the shape its morph targets give it, as `cog:shaders/lit` does, by one call before `cog_skin`: `let shape = cog_morph(instance, vertex, CogShape(position, normal, tangent));`, with the entry point's own `@builtin(instance_index)` and `@builtin(vertex_index)`. `shape.position`, `shape.normal` and `shape.tangent`, its `w` the sign it had, then stand for the vertex's own; a shader that needs less gives zeros for the rest. A mesh without targets, whose flag `HAS_MORPH_TARGETS` it tests itself, and an entity given no moved vertices come back as they are, so one shader draws every mesh of a model. A shader that does not call it draws every mesh in its own shape. It stands beside `cog:wgsl/skin`, and with `cog:wgsl/sprite` or `cog:wgsl/text` no more than that does.
 
-`cog:wgsl/face_camera` includes `cog:wgsl/scene` and turns a card, a flat mesh, to the camera on a custom shader as `cog:shaders/lit` does under `FACE_CAMERA`, by one call: `let world = cog_face_camera(cog_world(instance), normal);`, with the vertex's own normal. The world transform it gives is the entity's, turned about the world's upright axis through the entity's place until the normal points to the camera's place, or against the way an orthographic camera looks; in a light's view, whose pass gives its camera's detail, to that camera. The position, `cog_normal_to_world` and `cog_tangent_to_world` then take `world`, and `cog_skin` is multiplied in after it. Where the normal stands upright or is zeros, and where the camera is straight above, the transform comes back as it is. It tests no flag, so the shader calls it under one of its own, or always.
+`cog:wgsl/face_camera` includes `cog:wgsl/scene` and turns a card, a flat mesh, to the camera on a custom shader as `cog:shaders/lit` does under `FACE_CAMERA`, by one call: `let world = cog_face_camera(cog_world(instance), normal);`, with the vertex's own normal. The world transform it gives is the entity's, turned about the world's upright axis through the entity's place until the normal points to the camera's place, or against the way an orthographic camera looks; in a light's view, whose pass gives its camera's detail, to that camera. The position, `cog_normal_to_world` and `cog_tangent_to_world` then take `world`, and `cog_skin` is multiplied in after it. Where the normal stands upright or is zeros, and where the camera is straight above, the transform comes back as it is. `cog_face_camera_fully(world, normal)`, called in its place, turns the card about all axes, as `cog:shaders/lit` does under `FACE_CAMERA_FULLY`: the normal points to the camera's place from above and below too, or against the way an orthographic camera looks, and the card's top, the mesh's +Y, or -Z where the normal lies along Y, to the top of that camera's view, `scene.up`. Nothing is left of the entity's own turn, and its scale stays, one that mirrors, along whichever axis, showing the card's picture with left and right changed over. Where the normal is zeros, and where the camera is at the card's very place, the transform comes back as it is. Neither tests a flag, so the shader calls it under one of its own, or always.
 
 `cog:wgsl/fade` includes `cog:wgsl/scene` and fades a mesh from one level of detail into the next on a custom shader as `cog:shaders/lit` does, by one call in the fragment stage, after anything that takes derivatives: `cog_fade(instance, position.xy);`, with the fragment's `@builtin(position)` and the instance, which the vertex stage passes on flat. While an entity fades scene draws both levels, each in the variant with the flag `IS_FADING`, and each keeps the pixels that the other drops, told by blue noise fixed to the screen. What gets too small to be drawn goes alone, in the same variant, and loses pixels by the same noise. The call tests the flag itself and does nothing without it, so what does not fade has no `discard` of it. A shader that does not call it has its levels switched at once. It writes no alpha, so blended materials fade by it too.
 
-`cog:shaders/terrain` reads these of its material, each an array with a ground's number as its layer, and each only where it is set: `base_color_texture`, white where it is not, `normal_texture`, `metallic_roughness_texture`, rough and no metal where it is not, whose red darkens the ambient light under the feature `OCCLUSION`, and `height_texture`, whose red is how high a ground stands, by which grounds meet as sharply as the feature `HEIGHT_BLEND=<number>` says, 12 left out; under the feature `HIDE_REPEATS` each is read a second time, laid larger; ground steeper than 45° is laid from the side, from the nearest of 8 directions, or under the feature `TRIPLANAR` mixed from up to three sides; `material_sampler`, as the shaders above; and `repeat_every`, a uniform of 256 numbers, how many metres of land one copy of each ground's textures covers, 4 where it is 0 or not set, which `scene_api->material_set_var` sets.
+`cog:shaders/terrain` reads these of its material, each an array with a ground's number as its layer, and each only where it is set: `base_color_texture`, white where it is not, `normal_texture`, `metallic_roughness_texture`, rough and no metal where it is not, whose red darkens the ambient light under the feature `OCCLUSION`, and `height_texture`, whose red is how high a ground stands, by which grounds meet as sharply as `height_blend` says; under the feature `HIDE_REPEATS` each is read a second time, laid larger; ground steeper than 45° is laid from the side, from the nearest of 8 directions, or under the feature `TRIPLANAR` mixed from up to three sides; `material_sampler`, as the shaders above; and `ground_material`, a uniform struct with these fields in this order, each of which `scene_api->material_set_var` sets by its own name, and which has its default where it is not set, in a game's shader over `cog:wgsl/ground` too: `repeat_every`, 256 numbers, how many metres of land one copy of each ground's textures covers, 4 where it is 0 or not set; `height_blend: f32`, default 12, the power of 2 that a whole height multiplies a ground's weight by, so that at 0 grounds meet by the splat maps alone; and `triplanar_sharpness: f32`, default 4, above 0 and at most 64, the power that how much the land faces each side is raised to under `TRIPLANAR`.
 
-Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own. Scene embeds its own, `cog:wgsl/scene`, `cog:wgsl/lighting`, `cog:wgsl/material`, `cog:wgsl/moved`, `cog:wgsl/packed_normal`, `cog:wgsl/morph`, `cog:wgsl/skin`, `cog:wgsl/face_camera`, `cog:wgsl/fade`, `cog:wgsl/sprite` and `cog:wgsl/text`, through `gfx_api->embed_wgsl` at its first call that may need them, `scene_api->create`, `scene_api->mesh_get`, `scene_api->material_create` or `scene_api->material_get`: a game's shader including them is created after one of those. terrain embeds `cog:wgsl/terrain` and `cog:wgsl/ground` the same way, and `cog:shaders/terrain` with them, at the first `terrain_api->create`, `terrain_api->get`, terrain's file loaded or `scene_api->update` once it is registered: a material's file on that shader is had after a terrain, not before.
+Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own. Scene embeds its own, `cog:wgsl/scene`, `cog:wgsl/lighting`, `cog:wgsl/shadows`, `cog:wgsl/material`, `cog:wgsl/moved`, `cog:wgsl/packed_normal`, `cog:wgsl/morph`, `cog:wgsl/skin`, `cog:wgsl/face_camera`, `cog:wgsl/fade`, `cog:wgsl/sprite` and `cog:wgsl/text`, through `gfx_api->embed_wgsl` at its first call that may need them, `scene_api->create`, `scene_api->mesh_get`, `scene_api->material_create` or `scene_api->material_get`: a game's shader including them is created after one of those. terrain embeds `cog:wgsl/terrain` and `cog:wgsl/ground` the same way, and `cog:shaders/terrain` with them, at the first `terrain_api->create`, `terrain_api->get`, terrain's file loaded or `scene_api->update` once it is registered: a material's file on that shader is had after a terrain, not before.
 
 ### Metrics
 
@@ -3035,9 +3036,9 @@ COG_THREADSAFE void cog_json_write_json(cog_json_writer *out, const char *name, 
 
 ## gltf
 
-In `cog/gltf.h`, which includes `cog/core.h`.
+In `cog/gltf.h`, which includes `cog/core.h` and `cog/plugins/scene.h`.
 
-The loader of glTF models, `.glb` and `.gltf`. It is no api and no plugin: two plain exports, the first of which `cog_plugin_register_builtins_3d` calls and `cog_plugin_register_builtins` does not, and a static or web game that does not register it links none of it. A model is had and put into a world as any prefab (see ecs, Prefabs). See architecture.md, Models.
+The loader of glTF models, `.glb` and `.gltf`. It is no api and no plugin: three plain exports, the first of which `cog_plugin_register_builtins_3d` calls and `cog_plugin_register_builtins` does not, and a static or web game that does not register it links none of it. A model is had and put into a world as any prefab (see ecs, Prefabs). See architecture.md, Models.
 
 ```c
 // Registers the loader of glTF 2.0 models with core, for "*.gltf" and "*.glb": each a prefab, had by
@@ -3045,17 +3046,40 @@ The loader of glTF models, `.glb` and `.gltf`. It is no api and no plugin: two p
 // "hero.glb#material/2" and "hero.glb#image/3", with its skeletons, its skins and its motions, "hero.glb#skeleton/0",
 // "hero.glb#skin/0" and "hero.glb#motion/Walk", with the lists of its levels of detail, the artist's or cog's,
 // "hero.glb#mesh_lods/3/0" and "hero.glb#material_lods/3/0", and with its lights, a cog_light each, their intensities
-// times the "light_scale" of its traits, 1/683 where they have none. cog_plugin_register_builtins_3d calls it.
+// times light_scale, of cog_gltf_settings below. cog_plugin_register_builtins_3d calls it.
 // It needs core registered before it, and ecs, scene and gfx by the time a model loads. Without mesh_anim a model's
 // bones are plain nodes, and its meshes have no morph targets. Images are read by the decoders the game registers. See
 // architecture.md, Models.
 void cog_gltf_loader_register(void);
 
-// Whether models loaded from now on get simpler levels of detail made of their meshes: true by default.
-// {"make_mesh_lods": false}, or true, in a model's traits stands in its place for that model. It counts once a model's
-// file is read, so one still loading as it is called may go by either; one loaded stays as it is, through a device loss
-// too. See architecture.md, Levels in a file, and those cog makes.
-COG_THREADSAFE void cog_gltf_loader_set_make_mesh_lods(bool is_on);
+// How models load, for the whole game. What a new game has is beside each field. A model's traits have a key for each,
+// of the same name and range, which stands in its place for that model, "mesh_lods" an object of its fields, one by one,
+// whose "errors" is an array as long as its count: {"mesh_lods": {"errors": [0.01, 0.05], "least_triangles": 500}}.
+typedef struct cog_gltf_settings {
+    bool                   make_mesh_lods;   // whether simpler levels of detail are made of meshes that have none; true
+    cog_mesh_lods_settings mesh_lods;        // how
+    // What the intensities of a file's lights are multiplied by, 0 or more, 0 = they are left out: 1/683 makes Blender's
+    // watts of glTF's lumens, and 1 is for a file exported as Unitless. 1/683
+    float                  light_scale;
+    // How bright a white surface that faces a lamp with no range of its own is, as a part of full white, where its range
+    // is made to end, above 0 and up to 1: at a hundredth of it the lamp reaches 10 times as far. 0.01
+    float                  light_range_end;
+    // How much of what is behind it the clearest glass still covers, 0 to 1: at 0 it is not seen, its highlights gone
+    // with it, and at 1 no glass is see-through. 0.25
+    float                  least_glass_cover;
+    // Keys a second that a CUBICSPLINE curve is turned into, above 0, and no more than 31 between two of the file's. 60
+    float                  curve_rate;
+} cog_gltf_settings;
+
+COG_STATIC_ASSERT(sizeof(cog_gltf_settings) == 64 && offsetof(cog_gltf_settings, mesh_lods) == 4 &&
+                  offsetof(cog_gltf_settings, light_scale) == 48, "cog_gltf_settings' layout");
+
+// For models whose file is read from now on: one still loading as it is called may go by either, and one loaded stays as
+// it is, through a device loss too. Refused whole, with the last error and nothing changed, for a field outside its
+// range, not finite, and for NULL. A struct filled from nothing is not the defaults: begin from
+// cog_gltf_loader_get_settings. Both need core registered, and no loader. See architecture.md, Models.
+COG_THREADSAFE void cog_gltf_loader_set_settings(const cog_gltf_settings *settings);
+COG_THREADSAFE cog_gltf_settings cog_gltf_loader_get_settings(void);   // what was last set, or the defaults
 ```
 
 **Requires:** core, as it registers; ecs, scene and gfx as a model loads, which fails, naming the one missing, in a composition without it; and fs, through which its files are read. **Uses if present:** none.
@@ -3736,11 +3760,29 @@ typedef struct cog_mesh_lod {
     cog_mesh mesh;     // 0 = nothing is drawn at this level; not for the first
     float    pixels;   // it is drawn under this size, in pixels (cog_scene_detail): the diagonal of the first mesh's own
                        // box, times the entity's largest scale in the world, at the nearest point of the entity's box. 0 =
-                       // where the triangles of the level before would cover less than about 8 pixels each. Not read of
-                       // the first
+                       // where the triangles of the level before would cover less than about triangle_pixels each, by the
+                       // cog_detail_settings there were as the list was made. Not read of the first
 } cog_mesh_lod;
 
 #define COG_MESH_MAX_LODS 8   // in a list, the full mesh among them
+
+// How cog makes the simpler levels of a mesh, each from the one before: for cog_mesh_lods_make, cog_morph_mesh_lods_make
+// and the loader of models. The defaults are beside each field, and NULL to those two; a struct filled from nothing is
+// not the defaults, so fill all, or begin from cog_gltf_loader_get_settings().mesh_lods.
+typedef struct cog_mesh_lods_settings {
+    float    errors[7];            // how far each level is off, as a part of the diagonal of the mesh's box, each above 0 and
+                                   // below 1 and above the one before: it takes over where that is a pixel, at 1 over it.
+                                   // Those past error_count are not looked at; 0.005, 0.01, 0.02, 0.05, 0.1
+    uint32_t error_count;          // 0 to 7, 0 = no simpler level; 5
+    uint32_t least_triangles;      // a mesh with fewer gets none; 100
+    float    most_triangles_kept;  // a level with more than this part of the last kept one's triangles is skipped, 0 to 1;
+                                   // 0.6
+    float    least_area_kept;      // a level with less than this part of the mesh's area is refused, and no more are made,
+                                   // 0 to 1; 0.8
+} cog_mesh_lods_settings;
+
+COG_STATIC_ASSERT(sizeof(cog_mesh_lods_settings) == 44 && offsetof(cog_mesh_lods_settings, error_count) == 28,
+                  "cog_mesh_lods_settings' layout");
 
 // A value of a shader's, by its name there, as scene_api->material_set_var takes it.
 typedef struct cog_material_var {
@@ -3760,7 +3802,8 @@ typedef struct cog_material_sampler { const char *name; cog_gfx_sampler sampler;
 //   0 position, 1 normal, 2 UV, 3 tangent, 4 color, 5 joints, 6 weights.
 // Joints, 4 a vertex, are UINT8X4 or UINT16X4, and their weights any of those formats of 4 components: unlit and lit
 // bend a mesh that has both, by the matrices a subscriber of COG_SCENE_DRAW_HOOK gives its entity. Under the feature
-// FACE_CAMERA both turn a card, a flat mesh with normals, to the camera, about the world's upright axis alone.
+// FACE_CAMERA both turn a card, a flat mesh with normals, to the camera, about the world's upright axis alone, and under
+// FACE_CAMERA_FULLY, which goes before it, about all axes, its top to the view's.
 // Any shader, cog's or a game's, is compiled once for each set of the flags it tests that what it draws has: a variant.
 // A flag counts where an #if tests it, or a #const gives it a default, in the shader or in what it includes, so a
 // shader that tests none is compiled once. From the mesh: HAS_NORMAL, HAS_UV, HAS_TANGENT, HAS_COLOR, HAS_JOINTS and
@@ -3786,7 +3829,7 @@ typedef struct cog_material_desc {
                                           // it; laid out as the shader's instance struct; 0 = none; one not
                                           // registered, or of size 0, refuses the desc
     const char *const *features;     // flags the shader tests, "HIDE_REPEATS", or with a value for its #const,
-    uint32_t        feature_count;   // "HEIGHT_BLEND=12"; copied. Fixed once the material is made. One the shader
+    uint32_t        feature_count;   // "RAIN=0.5"; copied. Fixed once the material is made. One the shader
                                      // never tests is warned of once. Each set is compiled apart, so use few values
     const cog_material_var *vars;    // what the shader's vars start at, copied, as scene_api->material_set_var sets them,
     uint32_t        var_count;       // before anything set by it or by material_set_binding, while the id loads too
@@ -3798,7 +3841,8 @@ typedef struct cog_material_desc {
 
 // Scene shader contract (WGSL):
 //   @group(0) @binding(0) var<uniform> scene: CogScene;           // view, projection, camera position, scene time,
-//                                                                 // ambient light, light count, measure of detail
+//                                                                 // ambient light, light count, measure of detail,
+//                                                                 // the way its top points
 //   @group(0) @binding(1) var<storage> indices: array<u32>;       // each instance's slot in the mirror, a draw's
 //                                                                 // from its first instance_index, not from 0;
 //                                                                 // cog's own numbers may follow them
@@ -3822,7 +3866,9 @@ typedef struct cog_material_desc {
 //                                                                 // #include cog:wgsl/skin, for its cog_skin, and
 //                                                                 // by #include cog:wgsl/morph, for its cog_morph
 //   @group(1) ...                                                 // the material's bindings
-//   @group(2) ...                                                 // the render pipeline's bindings, e.g. shadow maps
+//   @group(2) ...                                                 // the render pipeline's bindings, 0 to 3 its own; 4
+//                                                                 // to 7 are scene's shadows', declared by
+//                                                                 // #include cog:wgsl/lighting under IS_SHADOWED
 //   @group(3) @binding(0) var cog_atlas: texture_2d_array<f32>;   // the batch's atlas, of its sprites or its texts'
 //   @group(3) @binding(1) var cog_atlas_sampler: sampler;         // font, set by scene for each batch; declared by
 //                                                                 // cog:wgsl/sprite and by cog:wgsl/text
@@ -3834,11 +3880,12 @@ typedef struct cog_material_desc {
 //                                                                 // subscriber of COG_SCENE_DRAW_HOOK gives with the
 //                                                                 // entity's drawing; declared outside every #if
 //   Pass <name> uses entry points vs_<name> and fs_<name>; without fs_<name> it draws depth only. A material
-//   without vs_<name> is skipped in that pass. A mesh without locations 5 and 6, the joints and the weights, gives a
-//   shader that reads them, as a vec4u and a vec4f, zeros, so cog_skin leaves it as it is; one lacking any other
-//   location vs_<name> reads is not drawn, which is logged. Index instances with @builtin(instance_index), and find an
-//   instance's data in the mirror through the helpers, which follow its indices. @builtin(front_facing) is true on a
-//   mesh's front faces, mirrored by its world transform or not; a sprite's or a text's read false where it is flipped.
+//   without vs_<name> is skipped in that pass, but in "depth" (cog_scene_pass). A mesh without locations 5 and 6, the
+//   joints and the weights, gives a shader that reads them, as a vec4u and a vec4f, zeros, so cog_skin leaves it as it
+//   is; one lacking any other location vs_<name> reads is not drawn, which is logged. Index instances with
+//   @builtin(instance_index), and find an instance's data in the mirror through the helpers, which follow its indices.
+//   @builtin(front_facing) is true on a mesh's front faces, mirrored by its world transform or not; a sprite's or a
+//   text's read false where it is flipped.
 //   #include cog:wgsl/scene declares group 0 except instances, the helpers cog_slot(instance), the instance's
 //   slot, read as instances[cog_slot(instance)], cog_world(instance), cog_layers(instance),
 //   cog_animations(instance) and cog_tint_get(instance), its cog_tint in linear RGB with its alpha, a vec4f, white
@@ -3850,7 +3897,8 @@ typedef struct cog_material_desc {
 //   whose position in the entity's local space lies outside its cog_clip, called in the fragment stage after anything
 //   taking derivatives. The built-in sprite and text shaders clip, and cog:wgsl/sprite's cog_sprite_sample does.
 //   #include cog:wgsl/face_camera gives cog_face_camera(world, normal), which turns an entity's world transform so that
-//   its card faces the camera, as lit and unlit do under FACE_CAMERA.
+//   its card faces the camera, as lit and unlit do under FACE_CAMERA, and cog_face_camera_fully(world, normal), as they
+//   do under FACE_CAMERA_FULLY.
 //   #include cog:wgsl/fade gives cog_fade(instance, position), by which a shader fades from a level of detail into the
 //   next, as lit and unlit do: it discards a fragment, whose @builtin(position) is position, that is the other level's,
 //   called in the fragment stage after anything taking derivatives, under the flag IS_FADING, which scene sets for what
@@ -3876,7 +3924,9 @@ typedef struct cog_camera {
 
 // Lights: entities carrying cog_light. The world transform scene_api->update derives places it, so its entity needs
 // cog_transform; directional and spot lights shine down its -Z axis.
-// A light only describes itself; how it is shaded and whether it casts shadows is up to the render pipeline.
+// A light only describes itself; how it is shaded and whether it casts shadows is up to the render pipeline. The first
+// that asks for shadows in a scene has every shader that reads them compiled once more, whether its entity is shown or
+// not.
 // Its intensity is as Blender counts a light's strength: watts per square metre for a directional light, so that 1 lights
 // a white surface facing it to 1/pi of full white, and watts per steradian for a point or a spot, a lamp of W watts
 // being W / 4 pi.
@@ -3891,7 +3941,8 @@ typedef struct cog_light {
     float    range;           // point, spot: no light beyond this distance; 0 = default 10
     float    inner_angle;     // spot: full light inside this half-angle, radians; 0 = default 30 degrees
     float    outer_angle;     // spot: no light outside this half-angle; 0 = default 45 degrees
-    bool     cast_shadows;    // a request; pipelines without shadows ignore it
+    bool     cast_shadows;    // a request, which a directional or a spot light makes and a point light's is ignored;
+                              // pipelines without shadows ignore it
     uint32_t layers;          // lights entities whose layers share a bit; 0 = default 1
 } cog_light;
 
@@ -3941,11 +3992,30 @@ typedef struct cog_local_bounds {
     cog_box box;
 } cog_local_bounds;
 
-// The size under which this entity is not drawn in a view, in place of what scene_api->set_smallest_size gave. It counts
-// for its entity alone, and not for those below it.
+// The size under which this entity is not drawn in a view, in place of the game's, by scene_api->set_detail_settings. It
+// counts for its entity alone, and not for those below it.
 typedef struct cog_smallest_size {
     float pixels;   // 0 = drawn however small it stands
 } cog_smallest_size;
+
+// How levels of detail are picked and change, for the whole game. What a new game has is beside each field. Every number
+// means what it says, 0 among them, and each is finite.
+typedef struct cog_detail_settings {
+    float detail;            // scales every size on the screen, terrain's too, above 0: at 0.5 everything counts as half as
+                             // large, and so is drawn simpler sooner; 1
+    float smallest_size;     // an entity with a mesh that stands under so many pixels in a view is not drawn there, 0 or
+                             // more, unless it has a cog_smallest_size. Its size is as a cog_mesh_lod's, but of the box it
+                             // is culled by, its cog_local_bounds where it has one. Sprites, texts, and a mesh whose box
+                             // has no size, are always drawn; 1
+    float fade;              // the part of its size over which a level fades into the next, and a thing too small
+                             // vanishes, 0 or more and below 1: what begins at 200 pixels has ended at 160, and at the next
+                             // level's size at the latest. 0 = at once, as where a shader does not call cog:wgsl/fade's
+                             // cog_fade; 0.2
+    float switch_margin;     // where levels switch at once, the part of its size that a thing has to fall below it by to go
+                             // simpler, while it goes fuller at the size itself, 0 or more and below 1; 0.1
+    float triangle_pixels;   // pixels that a triangle of the level before covers where a level given no size takes over,
+                             // above 0, for lists made and models loaded after it is set; 8
+} cog_detail_settings;
 
 // Each update moves its voice to its entity's world position, visible or not, playing or not; on an entity without
 // cog_transform the voice stays where it is. Nothing removes it, and removing it or destroying its entity leaves its
@@ -4067,6 +4137,7 @@ COG_STATIC_ASSERT(sizeof(cog_clip) == 16, "cog_clip's layout");
 COG_STATIC_ASSERT(sizeof(cog_tint) == 4, "cog_tint's layout");
 COG_STATIC_ASSERT(sizeof(cog_local_bounds) == 24, "cog_local_bounds' layout");
 COG_STATIC_ASSERT(sizeof(cog_smallest_size) == 4, "cog_smallest_size's layout");
+COG_STATIC_ASSERT(sizeof(cog_detail_settings) == 20, "cog_detail_settings' layout");
 COG_STATIC_ASSERT(sizeof(cog_mesh) == 8 && sizeof(cog_material) == 8, "cog_mesh's and cog_material's handles");
 COG_STATIC_ASSERT(sizeof(cog_mesh_lods) == 8 && sizeof(cog_material_lods) == 8, "cog_mesh_lods' and cog_material_lods' handles");
 COG_STATIC_ASSERT(sizeof(cog_mesh_lod) == 16 && offsetof(cog_mesh_lod, pixels) == 8, "cog_mesh_lod's layout");
@@ -4096,10 +4167,12 @@ COG_STATIC_ASSERT(sizeof(cog_text_data) == 64 && offsetof(cog_text_data, outline
 typedef struct cog_scene_detail {
     cog_vec3   position;          // the view's place in the world
     float      pixels;            // that a metre covers, one metre from there, or anywhere where is_orthographic, times
-                                  // what scene_api->set_detail gave
+                                  // the detail of scene_api->set_detail_settings
     bool       is_orthographic;   // it is the same at any distance
     cog_vec3   direction;         // the way the view looks, of length 1: what a card turns against where
                                   // is_orthographic
+    cog_vec3   up;                // the way the view's top points, of length 1: where a card's top goes under
+                                  // FACE_CAMERA_FULLY; {0} = the world's
     cog_entity camera;            // whose it is: the levels this camera chose are the view's too; {0} = no camera's
 } cog_scene_detail;
 
@@ -4117,18 +4190,103 @@ typedef enum cog_scene_level_choice {
 
 // A pass of a render pipeline, which scene_api->draw draws and scene_api->draw_debug draws the debug shapes of.
 typedef struct cog_scene_pass {
-    const char     *name;              // entry points vs_<name> and fs_<name>
+    const char     *name;              // entry points vs_<name> and fs_<name>; a material whose shader lacks the first
+                                       // is skipped. "depth" is for what is solid: blended materials, those with
+                                       // no_depth_write, sprites and texts are left out of it, and no shader is
+                                       // skipped: one without vs_depth draws by its vs_color, and one without fs_depth,
+                                       // where its material has an alpha_cutoff or the thing fades, by its vs_color and
+                                       // fs_color, for what they discard. It takes no colour attachment, and as any
+                                       // pass it gives the group 2 that the shaders it draws by declare
     cog_entity      camera;            // view, projection, viewport and layers from this camera entity
     cog_mat4        view, projection;  // used when camera is {0}, e.g. a light's shadow view
     uint32_t        layers;            // used when camera is {0}; 0 = default 1
     cog_gfx_pass    targets;           // color and depth attachments; a clear covers the whole target, not the viewport
-    cog_gfx_bind    bindings[8];       // group 2, array index = @binding
+    cog_gfx_bind    bindings[8];       // group 2, array index = @binding: 0 to 3 are the pipeline's own, and 4 to 7
+                                       // scene_api->draw_shadows's in a pass given to it. A place with nothing in it is
+                                       // passed over
     uint32_t        binding_count;     // at most 8
     cog_scene_detail detail;   // pixels 0 = its own: its camera's, or by its matrices and its targets' size. A shadow's
                                // view gives that of the camera it serves, by scene_api->camera_get_detail
     cog_scene_level_choice level_choice;   // what is too small for the camera is left out by all three, and by the last
                                            // two goes at once
+    bool  is_shadowed;        // materials draw by the variants that read shadows, IS_SHADOWED, from bindings 4 to 7.
+                              // scene_api->draw_shadows sets it as it fills them; a game does not
+    bool  shows_both_faces;   // both faces of everything are drawn, whatever a material's cull says
+    float depth_bias;         // cog_gfx_pipeline_desc's two, for everything drawn: 0 = none. Finite, and not
+                              // to be changed at every frame, since each material keeps a pipeline for each
+    float depth_bias_slope;
 } cog_scene_pass;
+
+// How a shadow's edge is read: samples by samples of the map round the point, spacing apart, each blending 4 texels.
+typedef struct cog_shadow_edge {
+    uint32_t samples;   // a side, 1 to 9: 1 is a hard edge; 3 by default
+    float    spacing;   // texels between two, 0 to 16; 1 by default. 3 samples 1 apart cost the least but for 1
+} cog_shadow_edge;
+
+// Which shadows a camera shows: the whole game's, in cog_shadow_settings, and, as a component on a camera's entity, its
+// own in their place. All zeros is a camera with none. Every number means what it says, 0 among them, but where 0 is said
+// to be something else. In a component a number out of range counts as the nearest in it; a field that a prefab's file
+// leaves out has the default here, and not the game's. In code begin from scene_api->get_shadow_settings().camera.
+typedef struct cog_camera_shadows {
+    uint32_t cascades;          // the parts the sun's shadow is split into by distance, 0 to 4, each with a map: 4 by
+                                // default, 0 = the sun casts none, and nothing else here of the sun's is looked at. An
+                                // orthographic camera has one map for any number above 0
+    float    distance;          // metres from the camera to where the sun's shadows end, cut by its far plane, 0 or
+                                // more: 500 by default, 0 = the sun casts none. An orthographic camera's do not end
+    float    cascade_split;     // where each cascade ends, as a share of where the next does, above 0 and below 1: a
+                                // third by default, so 18, 55, 166 and 500 m
+    float    cascade_ends[3];   // the ends themselves, in metres and rising, in place of the share: of each cascade but
+                                // the last, which ends at distance, and below that. Those past it are not looked at. All
+                                // 0 = by the share, the default. In a component one that does not rise leaves its cascade
+                                // out, and one past distance ends there
+    float    cascade_blend;     // the last share of a cascade over which it goes over into the next, 0 to 1; 0.1 by
+                                // default
+    float    distance_fade;     // the last share of the last cascade over which the shadows end, 0 to 1; 0.1 by default
+    float    caster_distance;   // metres toward the sun from what is seen within which things cast, 0 or more: 0 = all,
+                                // the default
+    uint32_t suns;              // how many directional lights that ask cast, the brightest first, 0 to 4; 1 by default.
+                                // The others light without a shadow
+    bool     spot_lights;       // whether spot lights cast; true by default
+} cog_camera_shadows;
+
+// The whole game's shadows, for every scene and pipeline. What a new game has is beside each field. Every number means
+// what it says, 0 among them, but where 0 is said to be something else, and each float is finite.
+typedef struct cog_shadow_settings {
+    cog_camera_shadows camera;          // for each camera without a cog_camera_shadows of its own
+    cog_shadow_edge    sun_edge, spot_edge;
+    uint32_t           sun_size;        // texels a side of a cascade's map, 1 to 8192; 2048
+    uint32_t           spot_size;       // and of a spot light's; 1024
+    uint32_t           depth_bits;      // of a texel, 32 or 16; 32. 16 takes half the memory, and is no faster
+    uint32_t           most_spots;      // spot lights that cast at once, those largest on the screen, 0 to 64; 8. More do
+                                        // for spot_fade_time after it was lowered
+    float              spot_takeover;   // how many times larger another has to be to take a light's map, 1 or more; 1.25
+    float              spot_fade_time;  // seconds over which the shadow of a spot light in view that is lost or gained
+                                        // fades, 0 or more: 0 = at once; 0.25. One that is gained waits for the one
+                                        // lost. A light that comes into view has its own whole, where a place was to
+                                        // spare in the frame before
+    float              spot_near;       // the share of a spot light's range nearer than which nothing casts in it, above 0
+                                        // and below 1; 0.01
+    float              spot_widest_angle; // the widest half-angle a map covers, radians, above 0 and below a quarter
+                                        // turn; 80 degrees. A wider light shines on past it, with no shadow there
+    float              normal_bias;     // how far along its normal a point is moved before it is looked up, in texels,
+                                        // times how far the edge's samples reach, the less the more it faces the
+                                        // light; 1
+    float              slope_bias;      // how much deeper a map's triangles are drawn, by their slope to the light, and
+    float              constant_bias;   // by a constant, in whole steps, 2^24 either way at most: cog_scene_pass's
+                                        // depth_bias_slope and depth_bias; 1, 0
+    cog_scene_level_choice level_choice;   // the level of detail that casts; COG_SCENE_LEVEL_FADING
+    float              smallest_size;   // a thing that stands under so many pixels in the camera's picture, by the
+                                        // measure of cog_smallest_size, casts nothing, 0 or more; 0
+    float              unused_time;     // seconds, by platform_api->loop_time, that the suns' maps, or the spot lights',
+                                        // are kept once no light uses them, or not as many, 0 or more: 0 = let go of at
+                                        // once; 5
+    bool               always_redraw;   // every map is drawn in every frame, and none kept while nothing that it shows
+                                        // changes, for what cog cannot tell of: a mesh's buffer or a cutout's texture
+                                        // that a game writes through gfx_api; false
+} cog_shadow_settings;
+
+COG_STATIC_ASSERT(sizeof(cog_shadow_edge) == 8 && sizeof(cog_camera_shadows) == 44 && sizeof(cog_shadow_settings) == 120,
+                  "the shadows' settings' layouts");
 
 // Picking: nearest first; tests the ray against cog_bounds as the last scene_api->update left them, on the entities it
 // derived shown whose layers share a bit with layers, one without cog_visibility on layer 1: an entity moved since is
@@ -4202,6 +4360,16 @@ typedef struct cog_scene_draw_data {
                                          // given in an earlier view of the frame is still good
     cog_mat4         view, projection;   // the view's
     cog_scene_detail detail;             // its measure
+    const cog_vec4     *planes;        // what the view is culled by, each an inward normal of length 1 and its offset: what
+                                       // lies wholly where dot(normal, place) + offset < 0 for one of them is not drawn.
+                                       // The six of its matrices, but for a light's view of scene_api->draw_shadows, which
+                                       // shows only what can darken the picture
+    uint32_t            plane_count;   // 16 at most
+    uint64_t           *versions;      // for each row, a number that is another once what the subscriber writes to the GPU
+                                       // for it alone is, its moved vertices or a buffer its drawing binds: by it a
+                                       // shadow's map is kept while nothing in it changes. 0 as each view begins: where
+                                       // it stays so, the row's shadow is what it was until something else in the map
+                                       // changes. Joints' matrices, and what a drawing is given, cog compares itself
 } cog_scene_draw_data;
 
 typedef struct cog_scene_move_vertices_data {
@@ -4392,7 +4560,8 @@ typedef struct cog_scene_api {
     // Render pipelines: main thread, inside the render callback. A pipeline is a function that draws passes.
     // Built-in pipelines; a game's own pipeline is its own function made of the calls below.
     void (*render_forward)(cog_scene scene, cog_gfx_texture target);
-    // Forward pipeline: one "color" pass per camera, in order; no group 2. Shadows come later (see the roadmap).
+    // Forward pipeline: one "color" pass per camera, in order, each after its shadows, by scene_api->draw_shadows. Of
+    // group 2 it has what that call fills, bindings 4 to 7, and else nothing.
 
     // Culls, sorts and batches the visible entities, then draws them in one gfx pass, each material through its pipeline for
     // the pass's name, the mesh's layout and the targets' formats, made once. A NULL pass or name, more than 8 bindings or
@@ -4478,10 +4647,11 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
     // of 0, it gives NULL, with 0 in *first, and sets the last error.
     cog_joint_matrix *(*joint_matrices_add)(cog_scene scene, uint32_t count, uint32_t *first);
 
-    // Scales the measure of detail in every view, from the next frame drawn: 1 by default, and at 0.5 everything counts
-    // as half as large, and so is drawn simpler sooner. One not above 0, or not finite, is refused, setting the last
-    // error.
-    COG_THREADSAFE void (*set_detail)(float detail);
+    // Every field counts from the next frame drawn, but triangle_pixels. Refused whole, with the last error and nothing
+    // changed, for a field outside its range and for NULL. A struct filled from nothing is not the defaults: begin from
+    // get_detail_settings.
+    COG_THREADSAFE void (*set_detail_settings)(const cog_detail_settings *settings);
+    COG_THREADSAFE cog_detail_settings (*get_detail_settings)(void);   // what was last set, or the defaults
     // The measure of detail of camera's view, as it stands now, in a target of size pixels: its viewport's height
     // counts. For the detail of a cog_scene_pass with matrices of its own. All zero for an entity without a camera,
     // which sets the last error, and, silently, where its viewport there has no size.
@@ -4500,7 +4670,8 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
     // struct there, "roughness" and not "material.roughness". values: count floats, copied, turned into whole numbers
     // where the field is i32 or u32; an array is filled number by number, whatever its step, from its first, and what
     // is beyond count stays. The rest of the struct stays too. What was never set is the default of cog's shader, or of
-    // a CogLitMaterial in a game's own, and else 0. Every entity with the material has it from the next frame drawn.
+    // its struct in a game's own, as CogLitMaterial has them, and else 0. Every entity with the material has it from the
+    // next frame drawn.
     // Held while the material or its shader loads; then, or at once, a name the shader does not have or two structs
     // have, a matrix, one in a uniform bound to a buffer, and a count that is more than it holds are each logged, and
     // change nothing.
@@ -4554,17 +4725,40 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
     COG_THREADSAFE void (*material_lods_destroy)(cog_material_lods lods);
 
     cog_component (*smallest_size_component)(void);   // holds a cog_smallest_size
-    // An entity with a mesh that stands smaller than pixels in a view is not drawn there, from the next frame drawn: 1 by
-    // default, 0 = none is left out. Its size is as a cog_mesh_lod's, but of the box it is culled by, its cog_local_bounds
-    // where it has one. Sprites, texts, and a mesh whose box has no size, are always drawn. One below 0, or not finite,
-    // is refused, setting the last error.
-    COG_THREADSAFE void (*set_smallest_size)(float pixels);
 
-    // How long one level takes to fade into the next, and a thing too small to vanish, as a part of the size where it
-    // begins, from the next frame drawn: 0.2 by default, so what begins at 200 pixels has ended at 160. It ends at the
-    // next level's size at the latest. 0 = levels switch at once, as they do where a shader does not call
-    // cog:wgsl/fade's cog_fade. One below 0, 1 or more, or not finite, is refused, setting the last error.
-    COG_THREADSAFE void (*set_detail_fade)(float part);
+    // Shadows. They need cog_shadows_register, which cog_plugin_register_builtins_3d calls.
+    // A cog_light with cast_shadows, a directional or a spot light, casts the shadow of what it lights: each entity with a
+    // mesh, and each terrain, that shares a layer with it, whatever layers the camera shows, by both faces, unless its
+    // material is blended or writes no depth. The first such light a scene has, hidden or not, has every shader that
+    // receives compiled once more: a lamp to be lit later is placed as the level loads, its entity hidden.
+    cog_component (*no_shadow_component)(void);   // no data: its entity casts nothing. Not those below it. It still receives
+    cog_component (*camera_shadows_component)(void);   // holds a cog_camera_shadows, on a camera's entity
+    // Every field counts from the next frame drawn. Refused whole, with the last error and nothing changed, for a field
+    // outside its range, for NULL, and where no shadows are registered. A struct filled from nothing is not the
+    // defaults: begin from get_shadow_settings.
+    // Each depth_bits, slope_bias and constant_bias that is new has each material make a pipeline, which it keeps, so
+    // they are not for changing at every frame. While those compile, maps are drawn by the old ones.
+    COG_THREADSAFE void (*set_shadow_settings)(const cog_shadow_settings *settings);
+    COG_THREADSAFE cog_shadow_settings (*get_shadow_settings)(void);   // what was last set, or the defaults; all zeros where no shadows are registered
+    // For a pipeline of the game's own, as scene_api->render_forward calls it: draws the maps that camera's picture
+    // reads, a pass for each that shows another than it holds, and makes pass, its colour pass, read them, by
+    // is_shadowed and bindings 4 to 7. Before the call pass has its camera, which is camera, its targets' textures,
+    // whose size is size, and its detail and its level_choice where it gives them, since what it shows is found first:
+    // a light that lights nothing in it has no map. And it has its own bindings, 0 to 3, which the maps' passes get
+    // too, for the shaders that declare them: a spot light's map is drawn once in a frame, with those of one of the
+    // cameras that see it, so all of a scene's give the same ones.
+    // Called in the render, outside any pass, once for each camera, and that camera's pass is drawn before it is called for
+    // the next, by scene_api->render_forward too, since cameras share the maps. In a scene that never had a light that
+    // asks pass is left as it is, and where no shadows are registered the call does nothing. Refused, with the last error
+    // and pass as it is, for an entity without a camera, for a pass of another camera or of matrices of its own, for one
+    // that has one of those bindings set, as one given them before has, for another size than its targets', and inside a
+    // pass.
+    void (*draw_shadows)(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass);
+    // For a plugin whose include declares a struct that materials' uniforms have: values are what such a uniform of group 1
+    // holds where a material sets none of it, in every shader, by type, the struct's name in WGSL, its bytes as WGSL lays
+    // them out, copied, and zeros past their end. Called once, before a shader with the struct is made. Refused, with the
+    // last error, for a NULL type, and for values that are empty.
+    COG_THREADSAFE void (*material_set_struct_defaults)(const char *type, cog_bytes values);
 } cog_scene_api;
 ```
 
@@ -4593,17 +4787,22 @@ void cog_scene_builtin_register(void);
 // until there is a device.
 void cog_material_loader_register(void);
 
-// A list whose first level is the mesh scene_api->mesh_create would make of the same arguments, and the rest made from
-// it: up to 5 simpler ones, off by 0.5, 1, 2, 5 and 10 % of its box's diagonal, each taking over where that is a pixel.
-// They share its buffers and go with the list. A mesh of under 100 triangles, or one that loses over a fifth of its area
-// as it is simplified, as leaves and hair do, has fewer, or none, and the list is then of the mesh alone. It is worked
-// out in the call, about 1 ms for 1000 triangles natively. Each level's triangles are in an order of cog's, so a mesh
-// whose own order shows, a blended one, is better given levels of the game's. What joints bend is made so that it still
-// bends, but its sizes go by its box as it is stored: one that its skin draws much larger or smaller is better stored as
-// large as it is drawn. Refused as mesh_create is; scene_api->mesh_update refuses its meshes. Needs scene and gfx
-// registered. A static or web game that does not call it, and registers no loader of models, carries nothing of what
-// makes them.
-COG_THREADSAFE cog_mesh_lods cog_mesh_lods_make(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices);
+// Registers shadows with scene, after cog_scene_builtin_register and before any other call of scene's: after one that
+// makes or gets a scene, a mesh or a material, it ends the process with a fatal log. cog_plugin_register_builtins_3d
+// calls it, and cog_plugin_register_builtins does not: a static or web game that calls neither carries nothing of them,
+// its lights cast none, and the first that asks is logged, once, with what to call.
+void cog_shadows_register(void);
+
+// A list whose first level is the mesh scene_api->mesh_create would make of the same arguments, and the rest made from it
+// by settings, NULL = the defaults of a cog_mesh_lods_settings. They share its buffers and go with the list. A mesh of too
+// few triangles, or one that loses too much of its area as it is simplified, as leaves and hair do, has fewer, or none, and
+// the list is then of the mesh alone. It is worked out in the call, about 1 ms for 1000 triangles natively. Each level's
+// triangles are in an order of cog's, so a mesh whose own order shows, a blended one, is better given levels of the game's.
+// What joints bend is made so that it still bends, but its sizes go by its box as it is stored: one that its skin draws
+// much larger or smaller is better stored as large as it is drawn. Refused as mesh_create is, and, with 0 and the last
+// error, for settings out of their range; scene_api->mesh_update refuses its meshes. Needs scene and gfx registered. A
+// static or web game that does not call it, and registers no loader of models, carries nothing of what makes them.
+COG_THREADSAFE cog_mesh_lods cog_mesh_lods_make(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, const cog_mesh_lods_settings *settings);
 ```
 
 **Requires:** core, ecs, gfx, platform, audio. **Uses if present:** none.
@@ -4777,6 +4976,23 @@ typedef struct cog_morph_weights {
 } cog_morph_weights;
 ```
 
+### Its settings
+
+```c
+// How the boxes of characters are made, and which morph targets are too small to show, for the whole game. What a new game
+// has is beside each field.
+typedef struct cog_mesh_anim_settings {
+    float box_margin;       // what a character's box grows by on each side while motions mix, as a part of its height, 0 or
+                            // more; 0.15
+    float box_poses;        // poses for each second of a motion that its box is made from, above 0 and up to 1000, for boxes
+                            // made after it is set, each at a motion's first play with a skin; 15
+    float smallest_morph;   // pixels: a mesh none of whose vertices its targets move so far in a view is drawn there in its
+                            // own shape, 0 or more; 1
+} cog_mesh_anim_settings;
+
+COG_STATIC_ASSERT(sizeof(cog_mesh_anim_settings) == 12, "cog_mesh_anim_settings' layout");
+```
+
 ### Its struct
 
 ```c
@@ -4891,6 +5107,12 @@ typedef struct cog_mesh_anim_api {
     // many there are, so a capacity of 0, with NULL, asks. A mesh still loading has none. 0 for scene 0 and for an entity
     // not alive in its world.
     uint32_t (*morph_get_targets)(cog_scene scene, cog_entity entity, const char **names, uint32_t capacity);
+
+    // Every field counts from the next frame drawn, but box_poses. Refused whole, with the last error and nothing changed,
+    // for a field outside its range, not finite, and for NULL. A struct filled from nothing is not the defaults: begin from
+    // get_settings.
+    COG_THREADSAFE void (*set_settings)(const cog_mesh_anim_settings *settings);
+    COG_THREADSAFE cog_mesh_anim_settings (*get_settings)(void);   // what was last set, or the defaults
 } cog_mesh_anim_api;
 ```
 
@@ -4942,10 +5164,10 @@ void cog_mesh_anim_builtin_register(void);
 
 // cog_mesh_lods_make for a mesh with targets: its first level is what mesh_anim_api->morph_mesh_create would make of the
 // same arguments, and each simpler one has the same targets, by their names, over its own vertices. Refused as that one
-// is. Needs scene, gfx and mesh_anim registered, and with a mesh_anim of the game's in the place of cog's gives a list of
-// the mesh alone. A static or web game that does not call it, and registers no loader of models, carries nothing of what
-// makes levels.
-COG_THREADSAFE cog_mesh_lods cog_morph_mesh_lods_make(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, const cog_morph_target *targets, uint32_t target_count);
+// is, and for settings as cog_mesh_lods_make is. Needs scene, gfx and mesh_anim registered, and with a mesh_anim of the
+// game's in the place of cog's gives a list of the mesh alone. A static or web game that does not call it, and registers
+// no loader of models, carries nothing of what makes levels.
+COG_THREADSAFE cog_mesh_lods cog_morph_mesh_lods_make(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, const cog_morph_target *targets, uint32_t target_count, const cog_mesh_lods_settings *settings);
 ```
 
 **Requires:** core, platform, ecs, scene. **Uses if present:** none.
@@ -5012,6 +5234,18 @@ typedef struct cog_terrain_area {
     int32_t  x, z;           // its least corner
     uint32_t width, depth;   // points along x and along z
 } cog_terrain_area;
+
+// How land is drawn, for the whole game, since terrains side by side with other numbers would part along their edge.
+// What a new game has is beside each field.
+typedef struct cog_terrain_settings {
+    float picture_start, picture_end;   // metres from the camera from where a colour picture is mixed in, 0 or more,
+                                        // and from where it is alone, above picture_start; 200, 300
+    float square_pixels;                // a square that covers fewer pixels doubles in size, above 0; 6
+    float slide;                        // the last part of a level's range over which its vertices slide to the next,
+                                        // above 0 and up to 0.5; 0.15
+} cog_terrain_settings;
+
+COG_STATIC_ASSERT(sizeof(cog_terrain_settings) == 16, "cog_terrain_settings' layout");
 ```
 
 ### The api
@@ -5057,6 +5291,12 @@ typedef struct cog_terrain_api {
     // and is not painted, which is warned of once: list it in grounds from the start. All else is as for heights.
     void (*read_ground)(cog_world world, cog_terrain_area area, uint32_t ground, uint8_t *weights);
     void (*write_ground)(cog_world world, cog_terrain_area area, uint32_t ground, const uint8_t *weights);
+
+    // Every field counts from the next frame drawn, and nothing is compiled for it. Refused whole, with the last error
+    // and nothing changed, for a field outside its range, not finite, and for NULL. A struct filled from nothing is not
+    // the defaults: begin from get_settings.
+    COG_THREADSAFE void (*set_settings)(const cog_terrain_settings *settings);
+    COG_THREADSAFE cog_terrain_settings (*get_settings)(void);   // what was last set, or the defaults
 } cog_terrain_api;
 ```
 
@@ -5066,7 +5306,7 @@ With `holes` a height of 65535 is no height but the mark of a hole, which takes 
 
 A splat map says how much there is of each of 4 grounds at each of its points, a second one of 4 more, and the weights at a point count by their share of the sum of both. Points with no weight at all have the first channel's ground. A ground is a layer of the textures of the entity's `cog_material`, its set, most often one of `cog:shaders/terrain`, and `grounds` gives its number there. One the set does not have is drawn as its last, by the layers of the material's `base_color_texture`, which is warned of once, naming the terrain and the number. A channel past `ground_count` counts for nothing, whatever it holds. Without a splat map all of the land is the set's ground 0.
 
-`color_picture`, a 2D texture of any size, takes the grounds' place far away: mixed in from 200 metres from the camera and alone from 300. Its first pixel is the land's corner of least x and z, its rows run towards +Z and each towards +X, and the middles of its outermost pixels stand on the terrain's edges, so terrains side by side have those in common. The terrain holds no more than its handle: it is drawn once the picture has loaded, and where that failed, or was destroyed, the grounds are drawn far away too.
+`color_picture`, a 2D texture of any size, takes the grounds' place far away: mixed in from `picture_start` metres from the camera and alone from `picture_end`, 200 and 300 by default (`terrain_api->set_settings`). Its first pixel is the land's corner of least x and z, its rows run towards +Z and each towards +X, and the middles of its outermost pixels stand on the terrain's edges, so terrains side by side have those in common. The terrain holds no more than its handle: it is drawn once the picture has loaded, and where that failed, or was destroyed, the grounds are drawn far away too.
 
 `terrain_api->get` gives the terrain of a file, `*.terrain.json`, PENDING until it is whole:
 

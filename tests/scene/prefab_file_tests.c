@@ -15,8 +15,9 @@ static const char turret_text[] =
     "[{\"entity\": 1, \"cog_node\": {}, \"cog_transform\": {\"position\": [1, 0, 0], \"scale\": [2, 2, 2]}},\n"
     " {\"entity\": 2, \"name\": \"barrel\", \"cog_node\": {\"parent\": 1},\n"
     "  \"cog_transform\": {\"position\": [0, 3, 0]}, \"cog_sprite\": {\"sprite\": \"cog:sprites/white\",\n"
-    "   \"color\": \"#ffcc00\", \"size\": [4, 5]}},\n"
+    "   \"color\": \"#ffcc00\", \"size\": [4, 5]}, \"cog_no_shadow\": {}},\n"
     " {\"entity\": 3, \"cog_node\": {\"parent\": 1}, \"cog_visibility\": {\"visible\": false}, \"cog_tint\": {},\n"
+    "  \"cog_camera_shadows\": {\"cascades\": 2, \"cascade_ends\": [9, 0, 0]},\n"
     "  \"cog_light\": {\"type\": \"spot\", \"color\": [1, 0.5, 0]}}]";
 
 // Another file, whose root is a copy of it, moved.
@@ -69,11 +70,15 @@ static void check_turret(void) {
     const cog_sprite *sprite = ecs_api->entity_read(world, barrel, scene_api->sprite_component());
     CHECK(sprite && sprite->size.y == 5 && sprite->color.g == 204 && sprite->color.a == 255);
     CHECK(ecs_api->entity_read(world, barrel, scene_api->sprite_data_component())); // drawn
+    CHECK(ecs_api->entity_read(world, barrel, scene_api->no_shadow_component()));
     cog_entity lamp = scene_api->node_get_next_sibling(world, barrel);
     const cog_visibility *visibility = ecs_api->entity_read(world, lamp, scene_api->visibility_component());
     CHECK(visibility && !visibility->visible && visibility->layers == 1);
     const cog_tint *tint = ecs_api->entity_read(world, lamp, scene_api->tint_component());
     CHECK(tint && tint->color.r == 255 && tint->color.a == 255); // white
+    const cog_camera_shadows *shadows = ecs_api->entity_read(world, lamp, scene_api->camera_shadows_component());
+    CHECK(shadows && shadows->cascades == 2 && shadows->cascade_ends[0] == 9 && shadows->distance == 500 &&
+          shadows->cascade_blend == .1f && shadows->suns == 1 && shadows->spot_lights);
     const cog_light *light = ecs_api->entity_read(world, lamp, scene_api->light_component());
     CHECK(light && light->type == COG_LIGHT_SPOT && light->color.y == 0.5f);
     scene_api->destroy(scene);
@@ -186,14 +191,15 @@ static void check_written(void) {
                                          {"moved.prefab.json", "again_moved.prefab.json"},
                                          {"label.prefab.json", "again_label.prefab.json"}};
     const cog_component components[] = {scene_api->transform_component(), scene_api->sprite_component(),
-                                        scene_api->visibility_component(), scene_api->light_component()};
+                                        scene_api->visibility_component(), scene_api->light_component(),
+                                        scene_api->no_shadow_component()};
     for (int i = 0; i < 3; i++) {
         cog_prefab prefab = load(ids[i][0]);
         char *text = cog_prefab_serialize(prefab);
         CHECK(text && !strstr(text, "\"prefab\""));
         written_text = text;
         cog_prefab again = load(ids[i][1]);
-        for (int j = 0; j < 4; j++) {
+        for (int j = 0; j < 5; j++) {
             check_same_value(prefab, (cog_entity){}, again, (cog_entity){}, components[j]);
             if (i < 2)
                 check_same_value(prefab, ecs_api->prefab_find(prefab, (cog_entity){}, "barrel"), again,
@@ -270,6 +276,8 @@ static void check_world(void) {
     for (int i = 0; i < 3; i++)
         ecs_api->command_buffer_add(buffer, &children[i], 1, scene_api->transform_component(),
                                     &(cog_transform){{(float)i, 2, 0}, {0, 0, 0, 1}, {2, 2, 2}});
+    const cog_component no_shadow = scene_api->no_shadow_component();
+    ecs_api->command_buffer_add(buffer, &children[0], 1, no_shadow, nullptr);
     ecs_api->world_submit(world, buffer);
     ecs_api->world_drain_buffers(world);
     scene_api->update(scene);
@@ -296,8 +304,10 @@ static void check_world(void) {
              get_drawn_width(other, scene_api->node_get_first_child(other, again)) < 0);
     CHECK(get_drawn_width(world, ordered[1]) > 0);
     cog_entity child = scene_api->node_get_first_child(other, again);
-    for (int i = 0; i < 2; i++, child = scene_api->node_get_next_sibling(other, child))
+    for (int i = 0; i < 2; i++, child = scene_api->node_get_next_sibling(other, child)) {
         check_drawn_alike(world, ordered[i], other, child);
+        CHECK(!ecs_api->entity_read(other, child, no_shadow) == !i); // the second's alone
+    }
     CHECK(child.index && get_drawn_width(other, child) < 0); // the label whose font has no id
     CHECK(!scene_api->node_get_next_sibling(other, child).index);
     scene_api->destroy(other_scene);

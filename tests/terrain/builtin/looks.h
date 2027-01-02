@@ -77,11 +77,12 @@ static inline void draw_depth_first(void) {
     platform_api->on_render(render_after_depth, nullptr);
 }
 
-// Lays a level white square, side metres a side, its middle at place, to be seen through holes; returns its shader.
+// Lays a level white square, side metres a side, its middle at place, to be seen through holes, which the pass named
+// depth leaves out; returns its shader.
 static inline cog_gfx_shader lay_white_floor(cog_vec3 place, float side) {
     const cog_gfx_shader unlit = gfx_api->shader_get("cog:shaders/unlit");
-    const cog_material white = scene_api->material_create(core_api->new_resource_id(),
-                                                          &(cog_material_desc){.shader = unlit});
+    const cog_material white = scene_api->material_create(
+        core_api->new_resource_id(), &(cog_material_desc){.shader = unlit, .no_depth_write = true});
     const cog_mesh quad = scene_api->mesh_get("cog:meshes/quad");
     make_entity((const cog_component[]){scene_api->transform_component(), scene_api->mesh_component(),
                                         scene_api->material_component()},

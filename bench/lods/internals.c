@@ -1,6 +1,5 @@
-// What only cog's private headers tell (bench.h): which entities a view drew twice, by scene's inspection;
-// lit's own source, to add a pass of depth to; and the levels that cog makes of a mesh, before they come to share
-// a pair of buffers.
+// What only cog's private headers tell (bench.h): which entities a view drew twice, by scene's inspection; and the
+// levels that cog makes of a mesh, before they come to share a pair of buffers.
 
 #include "bench.h"
 
@@ -9,18 +8,6 @@
 
 #include <stdlib.h>
 #include <string.h>
-
-// A shadow's pass for what lit draws, which places a vertex as lit does, and has a fragment stage only where it fades.
-static const char shader_text[] = {
-#embed "scene/builtin/wgsl/lit.wgsl"
-    ,
-    '\n',
-#embed "depth.wgsl"
-    , 0};
-
-cog_gfx_shader create_shader(void) {
-    return gfx_api->shader_create(core_api->new_resource_id(), shader_text, NULL, 0);
-}
 
 drawn_counts count_drawn(void) {
     scene_inspect(true);
@@ -72,7 +59,7 @@ cog_mesh_lods create_separate_lods(cog_mesh_layout layout, size_t vertex_size, c
     gltf_mesh_levels levels;
     cog_mesh_lod lods[COG_MESH_MAX_LODS];
     uint32_t count = 1;
-    if (gltf_mesh_levels_make(layout, vertices, indices, NULL, 0, false, &levels)) {
+    if (gltf_mesh_levels_make(layout, vertices, indices, NULL, 0, false, &gltf_default_mesh_lods_settings, &levels)) {
         count = levels.count;
         for (uint32_t i = 0; i < count; i++)
             lods[i] = (cog_mesh_lod){create_part(layout, &levels, &levels.parts[i], vertex_size), levels.pixels[i]};

@@ -196,12 +196,18 @@ TEST(a_mark_on_the_edge_of_two_terrains_has_the_same_land_stand_in_for_it_on_bot
 
 // ---- out of view
 
-static bool is_all_shown; // whether terrain is told of a view that shows everything, by the hook's subscriber below
+// Whether terrain is told of a view that shows everything, and of one that shows all to x = 100 by its ninth plane
+// alone, by the hook's subscriber below.
+static bool is_all_shown, is_cut;
 
 static void show_all(void *, void *data) {
     cog_scene_draw_data *draw = data;
-    constexpr float reach = 1e5f;
-    if (is_all_shown) draw->projection = cog_mat4_ortho(-reach, reach, -reach, reach, -reach, reach);
+    if (is_all_shown) draw->plane_count = 0;
+    static const cog_vec4 cutting[9] = {[8] = {-1, 0, 0, 100}};
+    if (is_cut) {
+        draw->planes = cutting;
+        draw->plane_count = 9;
+    }
 }
 
 // Reads the target, and gives how many patches were drawn in it.
@@ -259,7 +265,7 @@ static void check_culled(void) {
         camera.fov_y = looks[i].fov_y;
         camera.height = 60;
         put(scene_world, scene_camera, scene_api->camera_component(), &camera);
-        scene_api->set_detail(looks[i].detail);
+        CHANGE_DETAIL(detail, looks[i].detail);
         uint32_t count, all_count;
         is_all_shown = false;
         CHECK(draw_patches(target, &count));
@@ -272,6 +278,11 @@ static void check_culled(void) {
         // All but those that are nothing but a hole.
         if (i == sizeof looks / sizeof *looks - 1) CHECK_EQ_UINT(32 * 32 - 4, all_count);
     }
+    is_all_shown = false;
+    is_cut = true;
+    uint32_t count;
+    CHECK(draw_patches(target, &count));
+    CHECK(count > 32 && count <= 32 * 7); // 7 columns of 16 m begin before it
 }
 
 BODY(check_culled)

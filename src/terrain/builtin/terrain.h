@@ -21,6 +21,14 @@ void terrain_read_heights(cog_world world, cog_terrain_area area, float *heights
 void terrain_write_heights(cog_world world, cog_terrain_area area, const float *heights);
 void terrain_read_ground(cog_world world, cog_terrain_area area, uint32_t ground, uint8_t *weights);
 void terrain_write_ground(cog_world world, cog_terrain_area area, uint32_t ground, const uint8_t *weights);
+COG_THREADSAFE void terrain_set_settings(const cog_terrain_settings *given);
+COG_THREADSAFE cog_terrain_settings terrain_get_settings(void);
+
+// ---- settings (settings.c)
+
+// What land is drawn by in the frame that is drawn now: the same in all of it, whatever is set meanwhile, so that its
+// views agree, and what chooses a patch's level with what slides its vertices. The main thread's.
+cog_terrain_settings terrain_get_drawn_settings(void);
 
 // ---- the component and the resource (terrain.c)
 
@@ -88,6 +96,7 @@ typedef struct terrain_resource {
     // Where heights changed (changes.c): since the last scene_api->update; during one, what it follows, a neighbour's
     // near the edge among it, whose areas may lie past the terrain's own; and that since, until the GPU's copy has it.
     terrain_area_list changed_areas, areas_to_follow, undrawn_areas;
+    uint32_t drawn_change_count; // how many times those went into it, paint not among them
     terrain_area_list undrawn_paint; // where splat maps changed, in their points, until the GPU's copy has it
     bool is_warned_of_hole, is_warned_of_paint; // atomically
     uint32_t splat_map_count;
@@ -401,7 +410,7 @@ COG_THREADSAFE void terrain_free_gpu_copy(terrain_gpu_copy *copy); // nothing fo
 cog_resource_state terrain_get_picture_state(const terrain_resource *terrain);
 
 // What scene binds in group 3 for a terrain that has one, *count of them, the colour picture among them for
-// has_picture, until it is freed or asked again. The main thread's.
+// has_picture, until it is freed or asked again. Its uniform has the frame's settings from then on. The main thread's.
 const cog_gfx_bind *terrain_get_gpu_bindings(const terrain_resource *terrain, bool has_picture, uint32_t *count);
 
 // ---- patches (patches.c)

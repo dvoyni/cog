@@ -1,6 +1,6 @@
 # Levels of detail, measured
 
-`bench.c` draws a field of props and a crowd of characters, offscreen at 1920 × 1080 on the machine's GPU, under one sun, with a camera's view and three of depth alone for the sun's shadows, and times whole frames, what choosing levels takes and what loading does. `stage.c` holds the scenes, `models.c` the props and the characters, `loading.c` the files that are loaded, and `internals.c` what only cog's private headers tell. All of it is made in code: nothing is downloaded and nothing is written. It runs by hand, outside the suite, and fails only where a scene does not come to draw what it should, or a model does not load. What it is held to, and what it gave, is in [architecture.md](../../docs/architecture.md#what-levels-cost), What levels cost.
+`bench.c` draws a field of props and a crowd of characters, offscreen at 1920 × 1080 on the machine's GPU, under one sun, with a camera's view and three of depth alone for the sun's shadows, and times whole frames, what choosing levels takes and what loading does. `program.c` runs the parts, `turns.c` tells how long frames take, `stage.c` holds the scenes, `models.c` the props and the characters, `loading.c` the files that are loaded, and `internals.c` what only cog's private headers tell. All of it is made in code: nothing is downloaded and nothing is written. It runs by hand, outside the suite, and fails only where a scene does not come to draw what it should, or a model does not load. What it is held to, and what it gave, is in [architecture.md](../../docs/architecture.md#what-levels-cost), What levels cost.
 
 - **Natively,** in ReleaseFast: `zig build bench-lods`. No window opens. It takes about two minutes, most of it the search. It is two programs, one after the other: what choosing takes is held to one thread, so the second has cog in single-thread mode and times that alone.
 - **On the web,** in ReleaseSmall, as a web game ships: `zig build bench-lods -Dtarget=wasm32-wasi`. It runs in Playwright's Chromium, as the web's test programs do but on the machine's GPU, so it needs node, with Playwright where `NODE_PATH` points, and on Linux a display: put `xvfb-run` before it.
@@ -51,7 +51,7 @@ A row of frames has:
 |---|---|
 | levels, by every default | a fade of 0.2, and what is under a pixel not drawn |
 | no fade | levels that switch at once |
-| a detail of 0.5 | `set_detail(0.5)` alone |
+| a detail of 0.5 | `detail` alone, in `cog_detail_settings` |
 | shadows by the simplest level | each thing's simplest level in the three views of depth, and nothing else changed |
 | by a phone's settings, all three | no fade and those two, what architecture.md says a game sets there |
 | no levels | the same things with their full meshes alone |
@@ -67,4 +67,4 @@ What levels save hangs on how many triangles models have and how well those simp
 - **A pack's prop** is posts, cones and balls of a few sides stood about a body, mostly with flat faces. **A dense one** is 8 to 32 bumpy balls grown together.
 - **They simplify as real ones do.** Of a field of packs' props alone the levels cog makes draw 33 % of the triangles, and of dense ones 10 %, where real ones gave 36 and 10 %.
 - **The four characters** have 836, 5288, 8900 and 14,318 triangles and 50 joints, four to a vertex, as the research's had.
-- **They are lit** by `cog:shaders/lit`, one texture each. cog has no shadows yet, so nothing reads the three views of depth, which the benchmark's own copy of that shader draws.
+- **They are lit** by `cog:shaders/lit`, one texture each. Nothing reads the three views of depth, which that shader's pass `depth` draws: what cog's own shadows cost is `bench/shadows/`'s, which draws these props too.

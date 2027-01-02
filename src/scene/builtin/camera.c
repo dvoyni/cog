@@ -122,17 +122,21 @@ cog_rect scene_camera_viewport(const cog_camera *camera, cog_size size) {
     return (cog_rect){left, top, fmaxf(right - left, 0), fmaxf(bottom - top, 0)};
 }
 
+cog_vec2 scene_camera_get_planes(const cog_camera *camera) {
+    const bool is_orthographic = camera->projection == COG_CAMERA_ORTHOGRAPHIC;
+    return (cog_vec2){camera->near_plane ? camera->near_plane : is_orthographic ? default_ortho_near : default_near,
+                      camera->far_plane ? camera->far_plane : is_orthographic ? default_ortho_far : default_far};
+}
+
 cog_mat4 scene_camera_projection(const cog_camera *camera, float width, float height) {
+    const cog_vec2 planes = scene_camera_get_planes(camera);
     if (camera->projection == COG_CAMERA_ORTHOGRAPHIC) {
         float visible_height = camera->height ? camera->height : height;
         float half_width = visible_height * width / height / 2, half_height = visible_height / 2;
-        return cog_mat4_ortho(-half_width, half_width, -half_height, half_height,
-                              camera->near_plane ? camera->near_plane : default_ortho_near,
-                              camera->far_plane ? camera->far_plane : default_ortho_far);
+        return cog_mat4_ortho(-half_width, half_width, -half_height, half_height, planes.x, planes.y);
     }
     return cog_mat4_perspective(camera->fov_y ? camera->fov_y : cog_deg_to_rad(default_fov_y_degrees), width / height,
-                                camera->near_plane ? camera->near_plane : default_near,
-                                camera->far_plane ? camera->far_plane : default_far);
+                                planes.x, planes.y);
 }
 
 bool scene_camera_get_view(cog_world world, cog_entity entity, const cog_camera *camera, cog_rect viewport,

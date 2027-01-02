@@ -1,6 +1,7 @@
 // The scenes of the benchmark, and what draws them (bench.h): a camera's view in colour, as scene's forward pipeline
 // has it, and before it three of the sun's in depth alone, which hold 6, 25 and 100% of how far things stand, each at
-// the levels of that camera. cog draws no shadows of its own yet, so nothing reads the three.
+// the levels of that camera, and which nothing reads. cog's own shadows are timed by bench/shadows/, which has these
+// scenes drawn by scene's pipeline instead.
 
 #include "bench.h"
 
@@ -11,6 +12,7 @@ const level_settings default_settings = {.fade = .2f, .detail = 1, .smallest_siz
                                    .shadow_choice = COG_SCENE_LEVEL_FADING};
 
 static const stage *drawn; // NULL = nothing
+static void (*draw_stage)(const stage *shown, cog_gfx_texture target);
 static cog_scene_level_choice shadow_choice;
 static bool is_read_asked;
 static cog_gfx_readback read_back;
@@ -23,7 +25,7 @@ static cog_gfx_texture create_depth(cog_size size) {
                                                            .render_target = true});
 }
 
-static void draw_shadows(void) {
+static void draw_depth_views(void) {
     const cog_scene_detail detail =
         scene_api->camera_get_detail(drawn->scene, drawn->camera, gfx_api->target_size());
     const float ends[4] = {0, drawn->range * .06f, drawn->range * .25f, drawn->range};
@@ -43,16 +45,24 @@ static void draw_shadows(void) {
     }
 }
 
+void draw_with_depth_views(const stage *shown, cog_gfx_texture target) {
+    if (!depth.id) {
+        depth = create_depth((cog_size){1920, 1080});
+        for (int i = 0; i < 3; i++) shadow_maps[i] = create_depth((cog_size){SHADOW_SIDE, SHADOW_SIDE});
+    }
+    draw_depth_views();
+    scene_api->draw(shown->scene,
+                    &(cog_scene_pass){.name = "color",
+                                      .camera = shown->camera,
+                                      .targets.color[0] = {.texture = target, .clear = {.5f, .65f, .85f, 1}},
+                                      .targets.depth = {.texture = depth, .clear = {1, 0, 0, 0}}});
+}
+
 static void render(void *, cog_gfx_texture target) {
     if (drawn) {
         const double began = core_api->get_time();
         scene_api->update(drawn->scene);
-        draw_shadows();
-        scene_api->draw(drawn->scene,
-                        &(cog_scene_pass){.name = "color",
-                                          .camera = drawn->camera,
-                                          .targets.color[0] = {.texture = target, .clear = {.5f, .65f, .85f, 1}},
-                                          .targets.depth = {.texture = depth, .clear = {1, 0, 0, 0}}});
+        draw_stage(drawn, target);
         scene_seconds = core_api->get_time() - began;
     }
     if (!is_read_asked) return;
@@ -60,18 +70,19 @@ static void render(void *, cog_gfx_texture target) {
     read_back = gfx_api->read_texture(target, &(cog_gfx_texture_region){.size = {1, 1}});
 }
 
-void start_rendering(void) {
-    depth = create_depth((cog_size){1920, 1080});
-    for (int i = 0; i < 3; i++) shadow_maps[i] = create_depth((cog_size){SHADOW_SIDE, SHADOW_SIDE});
+void start_rendering(void (*draw)(const stage *shown, cog_gfx_texture target)) {
+    draw_stage = draw;
     platform_api->on_render(render, NULL);
 }
 
 void show(const stage *shown, const level_settings *set) {
     drawn = shown;
     if (!set) return;
-    scene_api->set_detail_fade(set->fade);
-    scene_api->set_detail(set->detail);
-    scene_api->set_smallest_size(set->smallest_size);
+    cog_detail_settings settings = scene_api->get_detail_settings();
+    settings.fade = set->fade;
+    settings.detail = set->detail;
+    settings.smallest_size = set->smallest_size;
+    scene_api->set_detail_settings(&settings);
     shadow_choice = set->shadow_choice;
     scene_is_sorted_by_mesh = set->is_sorted_by_mesh;
 }
@@ -123,8 +134,8 @@ stage open_empty(float range, cog_vec3 eye, float tilt) {
                                (const void *[]){&place, &camera}, 2);
     const cog_transform sun_place = {.rotation = cog_quat_from_euler(-.87f, .9f, 0), .scale = {1, 1, 1}};
     const cog_light sun = {.type = COG_LIGHT_DIRECTIONAL, .intensity = 2.6f};
-    put_entity(world, (cog_component[]){scene_api->transform_component(), scene_api->light_component()},
-               (const void *[]){&sun_place, &sun}, 2);
+    opened.sun = put_entity(world, (cog_component[]){scene_api->transform_component(), scene_api->light_component()},
+                            (const void *[]){&sun_place, &sun}, 2);
     scene_api->set_ambient_light(opened.scene, (cog_vec3){.25f, .28f, .33f});
     return opened;
 }
@@ -170,13 +181,17 @@ static cog_component get_mesh_component(const model *of, showing shown, const vo
 }
 
 stage open_field(uint32_t count, float range, showing shown) {
+    return open_mixed_field(count, range, .2f, shown);
+}
+
+stage open_mixed_field(uint32_t count, float range, float dense_share, showing shown) {
     create_props();
     const stage opened = open_empty(range, (cog_vec3){0, 6, 0}, -.06f);
     put_ground(&opened);
     cog_rng rng = core_api->rng_seed(2474);
     const cog_command_buffer buffer = ecs_api->world_get_command_buffer(opened.world);
     for (uint32_t i = 0; i < count; i++) {
-        const bool is_dense = core_api->rng_float(&rng) < .2f;
+        const bool is_dense = core_api->rng_float(&rng) < dense_share;
         const float chosen = core_api->rng_float(&rng);
         const model *of = is_dense ? &props[PACK_MODEL_COUNT + (uint32_t)(chosen * DENSE_MODEL_COUNT)]
                                    : &props[(uint32_t)(chosen * PACK_MODEL_COUNT)];
