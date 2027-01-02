@@ -32,6 +32,8 @@ static const cog_mesh_anim_api api = {
     .morph_clear_weight = mesh_anim_morph_clear_weight,
     .morph_get_weight = mesh_anim_morph_get_weight,
     .morph_get_targets = mesh_anim_morph_get_targets,
+    .set_settings = mesh_anim_set_settings,
+    .get_settings = mesh_anim_get_settings,
 };
 
 // cog's mesh_anim, in the place of whatever is there.

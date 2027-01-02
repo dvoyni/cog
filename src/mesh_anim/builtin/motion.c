@@ -500,7 +500,7 @@ static void destroy(void *object) {
     motion_resource *resource = object;
     mesh_anim_unlist_motion(&resource->listed);
     __atomic_store_n(&resource->destroyed, true, __ATOMIC_RELEASE);
-    mesh_anim_tell_resource_changed();
+    mesh_anim_tell_boxes_outdated();
     let_go(resource);
 }
 
@@ -569,7 +569,7 @@ static void finish(motion_resource *resource, const mesh_anim_skeleton *skeleton
         return;
     }
     core_api->resource_ready(resource->handle, resource);
-    mesh_anim_tell_resource_changed();
+    mesh_anim_tell_boxes_outdated();
 }
 
 // The queued making: tries again at the next frame while the skeleton loads, then lets go of its hold.

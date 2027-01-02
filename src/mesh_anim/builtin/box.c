@@ -29,16 +29,12 @@
 
 static const char call[] = "scene_api->update";
 
-// How much a box is grown on each side while several poses are mixed, of the character's height: by the research a body
-// then leaves it by over 1% of its height in 0.35% of moments, and in 2% with one on a part of it.
-constexpr float mixed_margin = 0.15f;
+// ---- what has every box worked out again
 
-// ---- resources that change
+static uint32_t pose_box_changes; // atomic
 
-static uint32_t resource_changes; // atomic
-
-void mesh_anim_tell_resource_changed(void) {
-    __atomic_add_fetch(&resource_changes, 1, __ATOMIC_RELEASE);
+void mesh_anim_tell_boxes_outdated(void) {
+    __atomic_add_fetch(&pose_box_changes, 1, __ATOMIC_RELEASE);
 }
 
 // ---- the meshes of a world
@@ -102,8 +98,11 @@ static cog_box grow_alike(cog_box box, float margin) {
     return (cog_box){cog_vec3_sub(box.min, grown), cog_vec3_add(box.max, grown)};
 }
 
-// The box of worn on moving, empty for a skin that no vertex follows.
-static mesh_anim_worn_box work_out_worn_box(const moving_character *moving, const mesh_anim_worn_skin *worn) {
+// The box of worn on moving, empty for a skin that no vertex follows. While several poses are mixed it is box_margin of
+// the character's height larger on each side: at 0.15, by the research, a body leaves it by over 1% of its height in
+// 0.35% of moments, and in 2% with one on a part of it.
+static mesh_anim_worn_box work_out_worn_box(const moving_character *moving, const mesh_anim_worn_skin *worn,
+                                            float box_margin) {
     mesh_anim_worn_box all = mesh_anim_get_motion_box(worn, nullptr, nullptr);
     if (mesh_anim_is_empty_box(&all.box)) return all;
     if (!moving->is_rest_showing) all = (mesh_anim_worn_box){.box = mesh_anim_empty_box};
@@ -114,7 +113,7 @@ static mesh_anim_worn_box work_out_worn_box(const moving_character *moving, cons
                                    fmaxf(all.stretch, of_motion.stretch)};
     }
     const uint32_t pose_count = moving->on_joint_count + moving->is_rest_showing;
-    float margin = pose_count > 1 ? mixed_margin * mesh_anim_get_height(worn) : 0;
+    float margin = pose_count > 1 ? box_margin * mesh_anim_get_height(worn) : 0;
     for (uint32_t i = 0; i < moving->turns.count; i++)
         margin += mesh_anim_get_swing(worn, &moving->turns.turns[i]);
     all.box = grow_alike(all.box, margin);
@@ -137,6 +136,7 @@ typedef struct box_update {
     cog_world handle;
     const cog_world_head *world;
     bool is_tree_settled;
+    float box_margin; // the game's
     mesh_anim_box_state now; // what a box worked out in it is told by, but for until and what is the mesh's
     moving_character moving; // the last mesh's character, as those of one stand beside one another as a rule
     cog_mesh mesh;           // the last read, as a crowd's are the same, and its targets
@@ -193,7 +193,7 @@ static above_mesh find_above(const cog_world_head *world, cog_entity entity) {
 
 // Whether what state was worked out of, last written at version, is as it was.
 static bool is_settled(const mesh_anim_box_state *state, const mesh_anim_box_state *now, uint64_t version) {
-    return version <= state->version && state->resource_changes == now->resource_changes &&
+    return version <= state->version && state->pose_box_changes == now->pose_box_changes &&
            (now->time == state->time || (now->time > state->time && now->time < state->until));
 }
 
@@ -256,11 +256,11 @@ static wearing find_worn_skin(const moving_character *moving, cog_skin skin, mes
 }
 
 // Works out the box of skin on moving, NULL for no character, leaving it as it was for WEARING_LATER.
-static wearing update_worn(const moving_character *moving, cog_skin skin, mesh_anim_worn_box *box) {
+static wearing update_worn(const moving_character *moving, cog_skin skin, float box_margin, mesh_anim_worn_box *box) {
     mesh_anim_worn_skin worn;
     const wearing found = moving ? find_worn_skin(moving, skin, &worn) : WEARING_NONE;
     if (found == WEARING_NONE) box->box = mesh_anim_empty_box;
-    if (found == WEARING_FITS) *box = work_out_worn_box(moving, &worn);
+    if (found == WEARING_FITS) *box = work_out_worn_box(moving, &worn, box_margin);
     return found;
 }
 
@@ -283,7 +283,8 @@ static void update_mesh(box_update *update, const boxed_mesh *mesh, cog_entity c
     state.until = is_pose_settled ? before->until : INFINITY;
     if (moving) state.until = morphs ? moving->until.on_all : moving->until.on_joints;
     state.worn = mesh->skin && before ? before->worn : (mesh_anim_worn_box){.box = mesh_anim_empty_box};
-    const bool is_unworn = is_worn_due && update_worn(moving, *mesh->skin, &state.worn) == WEARING_NONE;
+    const bool is_unworn =
+        is_worn_due && update_worn(moving, *mesh->skin, update->box_margin, &state.worn) == WEARING_NONE;
     mesh_anim_morph_growth growth = {};
     if (morphs)
         growth = mesh_anim_work_out_morph_growth(update->world, mesh->entity, morphs,
@@ -362,8 +363,10 @@ void mesh_anim_update_boxes(void *, void *data) {
                          .world = world,
                          .now = {.version = cog_world_version(world),
                                  .time = scene_api->get_time(scene),
-                                 .resource_changes = __atomic_load_n(&resource_changes, __ATOMIC_ACQUIRE),
+                                 .pose_box_changes = __atomic_load_n(&pose_box_changes, __ATOMIC_ACQUIRE),
                                  .morph_mesh_changes = mesh_anim_count_morph_mesh_changes()}};
+    // After the changes were counted, so that one set meanwhile counts at the next update at the latest.
+    update.box_margin = mesh_anim_get_settings().box_margin;
     update_kind(&update, KIND_SKINNED);
     update_kind(&update, KIND_MORPHED);
     uint32_t *seen_changes = &find_query(handle, KIND_UNKNOWN)->seen_changes;

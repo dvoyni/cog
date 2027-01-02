@@ -4915,6 +4915,23 @@ typedef struct cog_morph_weights {
 } cog_morph_weights;
 ```
 
+### Its settings
+
+```c
+// How the boxes of characters are made, and which morph targets are too small to show, for the whole game. What a new game
+// has is beside each field.
+typedef struct cog_mesh_anim_settings {
+    float box_margin;       // what a character's box grows by on each side while motions mix, as a part of its height, 0 or
+                            // more; 0.15
+    float box_poses;        // poses for each second of a motion that its box is made from, above 0 and up to 1000, for boxes
+                            // made after it is set, each at a motion's first play with a skin; 15
+    float smallest_morph;   // pixels: a mesh none of whose vertices its targets move so far in a view is drawn there in its
+                            // own shape, 0 or more; 1
+} cog_mesh_anim_settings;
+
+COG_STATIC_ASSERT(sizeof(cog_mesh_anim_settings) == 12, "cog_mesh_anim_settings' layout");
+```
+
 ### Its struct
 
 ```c
@@ -5029,6 +5046,12 @@ typedef struct cog_mesh_anim_api {
     // many there are, so a capacity of 0, with NULL, asks. A mesh still loading has none. 0 for scene 0 and for an entity
     // not alive in its world.
     uint32_t (*morph_get_targets)(cog_scene scene, cog_entity entity, const char **names, uint32_t capacity);
+
+    // Every field counts from the next frame drawn, but box_poses. Refused whole, with the last error and nothing changed,
+    // for a field outside its range, not finite, and for NULL. A struct filled from nothing is not the defaults: begin from
+    // get_settings.
+    COG_THREADSAFE void (*set_settings)(const cog_mesh_anim_settings *settings);
+    COG_THREADSAFE cog_mesh_anim_settings (*get_settings)(void);   // what was last set, or the defaults
 } cog_mesh_anim_api;
 ```
 
