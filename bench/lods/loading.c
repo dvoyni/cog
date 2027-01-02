@@ -7,7 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-enum { ROUND_COUNT = 7, FACE_SIDE = 84, FACE_TARGET_COUNT = 52 };
+enum { LOADING_ROUND_COUNT = 7, FACE_SIDE = 84, FACE_TARGET_COUNT = 52 };
 
 static const char model_id[] = "model.glb";
 static const cog_fs_api *fs_api;
@@ -200,9 +200,9 @@ static bool time_file(const char *name, model_file *written) {
     static const cog_fs_reader reader = {.read = read_model, .stat = find_no_entry, .list = list_nothing};
     const cog_fs mounted = fs_api->create(&reader, &file);
     fs_api->mount_read_only(mounted, "", 0);
-    double wholes[2][ROUND_COUNT], frames[2][ROUND_COUNT];
+    double wholes[2][LOADING_ROUND_COUNT], frames[2][LOADING_ROUND_COUNT];
     bool is_loaded = true;
-    for (int i = 0; i < ROUND_COUNT && is_loaded; i++)
+    for (int i = 0; i < LOADING_ROUND_COUNT && is_loaded; i++)
         for (int has_levels = 0; has_levels < 2; has_levels++) {
             loading took;
             is_loaded = load_model(has_levels, &took) && is_loaded;
@@ -215,11 +215,11 @@ static bool time_file(const char *name, model_file *written) {
         printf("%s did not load\n", name);
         return false;
     }
-    const double without = sort_and_get_median(wholes[0], ROUND_COUNT),
-                 with = sort_and_get_median(wholes[1], ROUND_COUNT);
+    const double without = sort_and_get_median(wholes[0], LOADING_ROUND_COUNT),
+                 with = sort_and_get_median(wholes[1], LOADING_ROUND_COUNT);
     printf("%-46s  %8.1f %8.1f %+8.1f  %8.0f  %8.1f %8.1f\n", name, without, with, with - without,
-           (with - without) / 4 * 1000 / 60, sort_and_get_median(frames[0], ROUND_COUNT),
-           sort_and_get_median(frames[1], ROUND_COUNT));
+           (with - without) / 4 * 1000 / 60, sort_and_get_median(frames[0], LOADING_ROUND_COUNT),
+           sort_and_get_median(frames[1], LOADING_ROUND_COUNT));
     fflush(stdout);
     return true;
 }

@@ -1,8 +1,8 @@
 # cog v0.3.0 spec
 
 What v0.3.0 builds, framed for implementation: 3D, so that a small 3D game can ship on cog, and what it stands on.
-- Behaviour is in [architecture.md](architecture.md). For prefabs and JSON that is [Described components](architecture.md#described-components), [Prefabs](architecture.md#prefabs) and [A prefab's file](architecture.md#a-prefabs-file) in its ECS, [JSON](architecture.md#json), and what [Resources](architecture.md#resources), [Scene](architecture.md#scene), [UI](architecture.md#ui) and [The binding](architecture.md#the-binding) say of them. For glTF it is [Models](architecture.md#models), and what [Composition](architecture.md#composition), [Jobs](architecture.md#jobs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene) and [Resources](architecture.md#resources) say of it. For a world's save it is [A world's save](architecture.md#a-worlds-save) and, for what a module derived, the next sibling and the spawn time, [Described components](architecture.md#described-components). For an agent's tools over a world it is [cog's tools](architecture.md#cogs-tools), under A world, [Offering a tool](architecture.md#offering-a-tool) and, for one component read or written by itself, [A prefab's file](architecture.md#a-prefabs-file). For skeletal animation it is [Skeletal animation](architecture.md#skeletal-animation), and what [Hooks](architecture.md#hooks), [Scene](architecture.md#scene) and [Skeletons, skins and clips](architecture.md#skeletons-skins-and-clips), under Models, say of it. For terrain it is [Terrain](architecture.md#terrain), and what [Composition](architecture.md#composition), [Files](architecture.md#files), [Decoders](architecture.md#decoders), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene), [A shader of the game's own](architecture.md#a-shader-of-the-games-own) and [Resources](architecture.md#resources) say of it and of what it brought. For morph targets it is [Morph targets](architecture.md#morph-targets), and what [Scene](architecture.md#scene), under Morphing, and [Models](architecture.md#models) say of them. For levels of detail it is [Levels of detail](architecture.md#levels-of-detail) and the rest of [Scene](architecture.md#scene), and [Levels in a file, and those cog makes](architecture.md#levels-in-a-file-and-those-cog-makes), under Models.
-- The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. The [API surface](#the-api-surface) below is what each map adds to it, and until a map's tickets land, what api.md will hold. That of prefabs and JSON, that of glTF, that of saves, that of an agent's tools over a world and that of skeletal animation are built, and api.md has them, as it has those of terrain and of morph targets. That of levels of detail is being built.
+- Behaviour is in [architecture.md](architecture.md). For prefabs and JSON that is [Described components](architecture.md#described-components), [Prefabs](architecture.md#prefabs) and [A prefab's file](architecture.md#a-prefabs-file) in its ECS, [JSON](architecture.md#json), and what [Resources](architecture.md#resources), [Scene](architecture.md#scene), [UI](architecture.md#ui) and [The binding](architecture.md#the-binding) say of them. For glTF it is [Models](architecture.md#models), and what [Composition](architecture.md#composition), [Jobs](architecture.md#jobs), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene) and [Resources](architecture.md#resources) say of it. For a world's save it is [A world's save](architecture.md#a-worlds-save) and, for what a module derived, the next sibling and the spawn time, [Described components](architecture.md#described-components). For an agent's tools over a world it is [cog's tools](architecture.md#cogs-tools), under A world, [Offering a tool](architecture.md#offering-a-tool) and, for one component read or written by itself, [A prefab's file](architecture.md#a-prefabs-file). For skeletal animation it is [Skeletal animation](architecture.md#skeletal-animation), and what [Hooks](architecture.md#hooks), [Scene](architecture.md#scene) and [Skeletons, skins and clips](architecture.md#skeletons-skins-and-clips), under Models, say of it. For terrain it is [Terrain](architecture.md#terrain), and what [Composition](architecture.md#composition), [Files](architecture.md#files), [Decoders](architecture.md#decoders), [Graphics](architecture.md#graphics-gfx), [Scene](architecture.md#scene), [A shader of the game's own](architecture.md#a-shader-of-the-games-own) and [Resources](architecture.md#resources) say of it and of what it brought. For morph targets it is [Morph targets](architecture.md#morph-targets), and what [Scene](architecture.md#scene), under Morphing, and [Models](architecture.md#models) say of them. For levels of detail it is [Levels of detail](architecture.md#levels-of-detail) and the rest of [Scene](architecture.md#scene), and [Levels in a file, and those cog makes](architecture.md#levels-in-a-file-and-those-cog-makes), under Models. For shadows it is [Shadows](architecture.md#shadows) and the rest of [Scene](architecture.md#scene).
+- The public contract is [api.md](api.md). It changes with the headers, ticket by ticket, as the build lands. The [API surface](#the-api-surface) below is what each map adds to it, and until a map's tickets land, what api.md will hold. That of prefabs and JSON, that of glTF, that of saves, that of an agent's tools over a world and that of skeletal animation are built, and api.md has them, as it has those of terrain, of morph targets and of levels of detail. That of shadows is being built.
 - v0.3.0 is made of maps, one a feature, as the [Roadmap](architecture.md#roadmap) lists them. Each map's docs ticket adds its part under every heading below, beside those there, and its stories go on from the last number. Here so far:
   - **prefabs and JSON,** every decision of the map [cog: prefabs, a set of entities kept as a value and put into a world as often as a game asks](https://github.com/dvoyni/cog/issues/2116) and of [json: one reader for glTF, prefabs, localization and MCP, vendored or cog's own, and where it lives](https://github.com/dvoyni/cog/issues/2131).
   - **glTF models,** every decision of the map [cog: glTF models, a file's meshes, materials and nodes loaded and put into a world](https://github.com/dvoyni/cog/issues/2115).
@@ -12,6 +12,7 @@ What v0.3.0 builds, framed for implementation: 3D, so that a small 3D game can s
   - **terrain,** every decision of the map [cog: terrain, a large landscape in seamless chunks, simpler with distance and painted with blended materials](https://github.com/dvoyni/cog/issues/2332), and what it brought for any game: materials' files and variants for every shader, texture arrays and cubemaps from files, scene's measure of detail, and an entity drawn several times.
   - **morph targets,** every decision of the map [cog: morph targets, a mesh's shape moved between the ones its model holds](https://github.com/dvoyni/cog/issues/2118).
   - **levels of detail,** every decision of the map [cog: levels of detail, a mesh drawn simpler the smaller it stands on the screen](https://github.com/dvoyni/cog/issues/2123).
+  - **shadows,** every decision of the map [cog: shadows in the forward pipeline, from the sun and from spot lights](https://github.com/dvoyni/cog/issues/2119).
 - This spec restates none of the behaviour. It adds:
   - the user stories;
   - the API surface api.md is built to;
@@ -90,6 +91,13 @@ cog cannot see inside a component: it is bytes. So nothing of cog's can write a 
 - A game that swaps meshes by its own distances does so for one camera alone, pops at every change, and draws a shadow of another shape than the thing.
 - Making simpler meshes by hand for each model is work that small games leave undone.
 
+**Shadows.** Nothing in a scene darkens anything else.
+- A box stands on the ground as if it floated over it, and the sun lights a room through its walls.
+- `cog_light` has `cast_shadows`, and nothing reads it.
+- A game that draws shadows itself fits a map to what the camera sees, keeps its edges from crawling, keeps stripes off every surface and picks which lamps get a map, and then writes `lit` and terrain's shader anew to read it.
+- A shader of the game's own that moves its vertices or cuts holes would need a second one that casts.
+- Shadows drawn with no care are the dearest thing in a frame: over 10,000 props they take a small desktop GPU from 8 ms to 21.
+
 ## Solution
 
 **Prefabs.** A game describes its components' fields once, in a table, as cog's own are. It then keeps any set of entities as a prefab, made by the commands that make living ones, in code, by a loader, or in a JSON file, and one command puts any number of copies into a world, each pointing at its own parts.
@@ -164,6 +172,15 @@ cog cannot see inside a component: it is bytes. So nothing of cog's can write a 
 - What stands under a pixel large is not drawn, and a game says otherwise for all things or for one.
 - Characters and faces get simpler too, and still bend and smile.
 - A game's own pipeline gets all of it from `scene_api->draw`, and a game's own shader fades by one line.
+
+**Shadows.** A light with `cast_shadows` casts, and the game writes nothing more.
+- The sun's shadows reach 500 m, sharp near the camera and coarser far off, in up to four cascades. Spot lights cast too, the 8 largest on the screen of any number.
+- Everything solid casts, by the same placing of vertices it is drawn with: leaves with their holes, characters in their pose, land, and what a game's own shader moves. One component takes a thing out.
+- `lit`, terrain and every shader that calls `cog_lighting` receive with no change. A shader that wants a shadow by itself asks `cog_shadow`.
+- A lamp in a still room costs next to nothing, since its map is kept until something in it changes.
+- Every number is a setting with a default, for the game by one call and for a camera by a component. A phone's game sets a few.
+- A pipeline of the game's own has the same shadows by one call before its picture.
+- A game with no light that asks pays nothing it could measure, and a 2D game carries next to none of it.
 
 ## User Stories
 
@@ -444,6 +461,32 @@ Levels of detail:
 213. As a developer, I want the profiler to tell how many triangles a frame drew.
 214. As a game developer of a 2D game, I want to carry next to none of it.
 
+Shadows:
+
+215. As a game developer, I want a light to cast once I say so on it, with nothing else to write.
+216. As a player, I want shadows sharp at my feet and still there on the far hill.
+217. As a player, I want no edge to crawl as I move or look around, no stripes on a wall, and no light through it.
+218. As a player, I want a thing behind me, or outside the picture, to cast into it.
+219. As a game developer, I want street lamps, torches and headlights to cast, and as many of them as I like to ask, the ones that matter casting.
+220. As a player, I want no lamp's shadow to flicker as I walk down a street.
+221. As an artist, I want leaves to cast with their holes, a figure in its pose, and a face in its shape.
+222. As an artist, I want to say in Blender which lamp casts and which thing does not.
+223. As a game developer, I want to take one thing out of casting, such as a lamp's shade or the sky.
+224. As a game developer, I want a thing to show its shadow alone, such as the player's own body.
+225. As a game developer, I want the land to cast and to receive.
+226. As a game developer, I want to change how far shadows reach, how soft, how fine and how many they are while the game runs, and to read what they are for a page of options.
+227. As a game developer, I want a camera to have shadows of its own, or none, for a minimap, a split screen or a weapon in the hand.
+228. As a game developer, I want a game seen from above, by an orthographic camera, to have shadows as good as any.
+229. As a game developer, I want a game with two suns to have both cast.
+230. As a game developer, I want a still scene to pay for its shadows once.
+231. As a shader author, I want my shader to receive by the lighting it calls already, to cast with nothing written, and to ask for a shadow by itself.
+232. As an author of a render pipeline, I want cog's shadows by one call, with my own bindings beside them.
+233. As a plugin author, I want what I draw for an entity culled and kept in a light's map as meshes are.
+234. As a game developer, I want to be told which call is missing where a light asks and nothing casts.
+235. As a game developer of a phone's game, I want to know what to set and what each setting saves.
+236. As a developer, I want the profiler to tell how many maps were drawn and how many were kept.
+237. As a game developer of a 2D game, I want to carry next to none of it, and to wait for none of it.
+
 ## Implementation Decisions
 
 architecture.md holds every decision. The list below frames the build and says where to read.
@@ -451,7 +494,7 @@ architecture.md holds every decision. The list below frames the build and says w
 - **The contract:**
   - [api.md](api.md) is the headers under `include/cog/`, a section each. Each ticket changes api.md, the headers and the stubs together, for the functions it adds, as AGENTS.md requires and `zig build check-headers` checks.
   - [architecture.md](architecture.md) is the behaviour each function's tests check.
-- **Modules:** two are added, `mesh_anim`, with skeletal animation, and `terrain`, with terrain (both below); prefabs, saves, an agent's tools, glTF, morph targets and levels of detail add none. Descriptions and prefabs are ecs's, and part of every game with ecs. The code of prefabs' files is ecs's too, each of its three functions in an object file of its own, and so is that of a world's save, with its two, and `cog_component_write_json`. An agent's tools over a world are in `src/ecs/mcp.c`, as each module's are in its own. JSON stays plain functions, `src/json/`.
+- **Modules:** two are added, `mesh_anim`, with skeletal animation, and `terrain`, with terrain (both below); prefabs, saves, an agent's tools, glTF, morph targets, levels of detail and shadows add none. Descriptions and prefabs are ecs's, and part of every game with ecs. The code of prefabs' files is ecs's too, each of its three functions in an object file of its own, and so is that of a world's save, with its two, and `cog_component_write_json`. An agent's tools over a world are in `src/ecs/mcp.c`, as each module's are in its own. JSON stays plain functions, `src/json/`.
 - **ecs stays generic.** It names no scene, no tree, no component of another module's and no type of gfx's. The parent is a field a description marks, a resource any handle of core's, and a text in a file a form its field's row points at.
 - **Described components** are [Described components](architecture.md#described-components), from [ecs: a component's fields described, so an agent's tools can read and write a world and a game can save one](https://github.com/dvoyni/cog/issues/1995), on the research [ecs: how a component's fields can be described, from C, Zig and Go, and what each way costs](https://github.com/dvoyni/cog/issues/2143).
 - **Prefabs** are [Prefabs](architecture.md#prefabs), from:
@@ -518,7 +561,7 @@ architecture.md holds every decision. The list below frames the build and says w
 - **The shaders' part** is in [Scene](architecture.md#scene), under Morphing, from [morph: in lit, in unlit and in a game's own shader, before the skin, and in a pass of depth alone](https://github.com/dvoyni/cog/issues/2392).
 - **A mesh made in code, and a file's targets,** are in [A mesh with targets made in code](architecture.md#a-mesh-with-targets-made-in-code) and in Models' [Morph targets of a file](architecture.md#morph-targets-of-a-file), from [morph: a mesh with targets made in code, and what the glTF loader makes of a file's](https://github.com/dvoyni/cog/issues/2393).
 - **What proves it** is from [morph: what proves it, an example, the tests, its weight on the web and its time](https://github.com/dvoyni/cog/issues/2395).
-- **Levels of detail** are [Levels of detail](architecture.md#levels-of-detail), the last of Scene's sections, and under Models [Levels in a file, and those cog makes](architecture.md#levels-in-a-file-and-those-cog-makes), from:
+- **Levels of detail** are [Levels of detail](architecture.md#levels-of-detail), a section of Scene, and under Models [Levels in a file, and those cog makes](architecture.md#levels-in-a-file-and-those-cog-makes), from:
   - what holds them: [lod: what holds a thing's levels, and how a game gives them in code](https://github.com/dvoyni/cog/issues/2429);
   - what picks one: [lod: what chooses a level in each view, and what keeps it from flickering](https://github.com/dvoyni/cog/issues/2430);
   - the fade: [lod: the fade from one level to the next, judged by eye](https://github.com/dvoyni/cog/issues/2431);
@@ -532,6 +575,19 @@ architecture.md holds every decision. The list below frames the build and says w
   - on the researches [lod: how other engines hold, choose, fade and make levels, and what their users complain of](https://github.com/dvoyni/cog/issues/2426), [lod: what simplifying real models gives, how good, how small and how fast, and which come out badly](https://github.com/dvoyni/cog/issues/2427) and [lod: what levels save and cost, on a desktop, a phone and in the browser](https://github.com/dvoyni/cog/issues/2428).
 
   A later one of these wins over an earlier: the list takes sizes, the margin is for what switches alone, and the calls that make levels are plain functions.
+
+- **Shadows** are [Shadows](architecture.md#shadows), the last of Scene's sections, from:
+  - what casts: [shadows: what casts, and what a shader of the game's own does for it](https://github.com/dvoyni/cog/issues/2483);
+  - the sun's cascades: [shadows: the sun's cascades, how far they reach, how they are split and what each camera gets](https://github.com/dvoyni/cog/issues/2481);
+  - maps, and which lights get one: [shadows: where the maps are kept, which lights cast, and what is done when more ask than fit](https://github.com/dvoyni/cog/issues/2482);
+  - how they look: [shadows: hard and soft edges, cascades and bias, judged by eye](https://github.com/dvoyni/cog/issues/2484);
+  - how a surface finds its shadow, and a pipeline of the game's own: [shadows: how a surface finds its shadow, in lit, in a game's own shader and in a pipeline of its own](https://github.com/dvoyni/cog/issues/2485);
+  - maps kept: [shadows: whether a map is drawn again when nothing in it moved](https://github.com/dvoyni/cog/issues/2486);
+  - the settings: [shadows: what a game may set, where, and what each is called](https://github.com/dvoyni/cog/issues/2487);
+  - what proves it: [shadows: what proves them, an example, the tests, their weight and their time](https://github.com/dvoyni/cog/issues/2488);
+  - on the researches [shadows: how other engines draw them from the sun and from spot lights, and what their users complain of](https://github.com/dvoyni/cog/issues/2478), [shadows: what drawing and reading them costs, on a desktop, a phone and in the browser](https://github.com/dvoyni/cog/issues/2479) and [shadows: what WebGPU and cog's gfx allow, and what is missing](https://github.com/dvoyni/cog/issues/2480).
+
+  A later one of these wins over an earlier: both faces cast, a smallest size for shadows is a setting, and of the biases only the one along the normal is a number in the buffer.
 
 Settled as the docs were written, where the decisions left them open, each with the ticket that built it. For prefabs:
 
@@ -746,6 +802,55 @@ Where new code goes, where two tickets built at once would choose apart:
 | an artist's levels | `src/gltf/artist_levels.c`: which objects are levels of which, their parts, sizes and warnings; `loader.c` makes the meshes, and `skeletons.c` joins the skins | [gltf: an artist's own levels, told by their objects' names](https://github.com/dvoyni/cog/issues/2470), [gltf: an artist's level of several parts, and a card in their place](https://github.com/dvoyni/cog/issues/2471), [gltf: `lod_pixels`, and an artist's level with a skin of its own](https://github.com/dvoyni/cog/issues/2472) |
 | tests | `tests/scene/lods_tests.c`, `card_tests.c` and, in its `builtin/`, `level_tests.c`, `fade_tests.c` and `shared_mesh_tests.c`; `tests/gltf/mesh_lods_tests.c` and `artist_level_tests.c`; `tests/mesh_anim/builtin/level_tests.c`; `tests/gfx/builtin/triangle_tests.c` | the ticket whose code each tests |
 | the example and the benchmark | `examples/lods/`, its script `art.py`; `bench/lods/` | [lod: the `lods` example, the checklist's items and Zig's passage](https://github.com/dvoyni/cog/issues/2473), [lod: `bench-lods`, what levels save and cost, natively, on the web and on Android](https://github.com/dvoyni/cog/issues/2474) |
+
+For shadows, each with the ticket that builds it. What the decisions left open, and why it is settled so:
+
+| What | Ticket |
+|---|---|
+| **Scene reaches the shadows' code by a struct of hooks,** `scene_shadow_hooks` in `src/scene/builtin/scene.h`, empty until `cog_shadows_register` fills it, as `mesh_anim_morph_hooks` is filled. That function is defined in `shadows.c`, which names the rest of their code, and nothing of scene's names `shadows.c`, so a static or web game that does not call it links none of it. The calls of the api are in a file of scene's that goes through the hooks and has each refusal. Both components are scene's own and registered with its others, so a file or a save that holds one loads in any game | [scene: a shadowed variant of each shader, and shadows linked apart](https://github.com/dvoyni/cog/issues/2497) |
+| **The lookup's text comes by the hooks too.** `cog:wgsl/lighting` includes `cog:wgsl/shadows`, always, since the preprocessor takes no `#include` inside an `#if`. Scene embeds under that id the text the hooks give, or else a few lines of its own, `no_shadows.wgsl`, whose `cog_shadow` gives 1 and which tests no flag. So where shadows are not registered there is no second variant of anything either, with no rule for it | [scene: a shadowed variant of each shader, and shadows linked apart](https://github.com/dvoyni/cog/issues/2497) |
+| **The flag is `IS_SHADOWED`,** tested in `cog:wgsl/shadows` alone, as `IS_FADING` is in `cog:wgsl/fade`. Not `HAS_SHADOWS`, which a material's texture named `shadows` would set. A shader that does not include the lighting does not test it, as `unlit`, sprites' and texts' do not, and so has no second variant | [scene: a shadowed variant of each shader, and shadows linked apart](https://github.com/dvoyni/cog/issues/2497) |
+| **A pass says it takes the shadowed variant by `is_shadowed`** in `cog_scene_pass`, which `draw_shadows` sets with the bindings and nobody else needs to: without those bindings such a pass draws nothing | [scene: a shadowed variant of each shader, and shadows linked apart](https://github.com/dvoyni/cog/issues/2497) |
+| **Which variant is drawn:** the shadowed one where it is ready. Else the plain one where it was asked for before, drawn or not ready yet; where it never was, only the shadowed one is asked for, and the plain one once that has failed, which is logged once for the material. A thing that fades wants both flags, and falls back to its shadowed variant without the fade before the plain ones | [scene: a shadowed variant of each shader, and shadows linked apart](https://github.com/dvoyni/cog/issues/2497) |
+| **The scene remembers that a light asked:** `scene_api->update` notes the first `cog_light` with `cast_shadows` it meets, its entity hidden or not, and its intensity whatever it is. Until then `draw_shadows` leaves the pass as it is. `cog_light` reads an intensity of 0 as 1, so a lamp to be lit later is placed at load on a hidden entity, which is off, and not with an intensity of 0 | [scene: a shadowed variant of each shader, and shadows linked apart](https://github.com/dvoyni/cog/issues/2497) |
+| **A pass has its faces and its bias by three fields of `cog_scene_pass`,** `shows_both_faces`, `depth_bias` and `depth_bias_slope`, the two named and counted as `cog_gfx_pipeline_desc`'s are. They are part of what a material's pipeline is found by. Any pass of a game's own may set them, and 0 in all three is what a pass does today | [scene: the pass `depth`, in lit, in unlit and in a shader of the game's own](https://github.com/dvoyni/cog/issues/2496) |
+| **Where `depth` runs a shader's `fs_color`, it runs its `vs_color` too,** whether it has a `vs_depth` or not, since the two stages have to agree on what passes between them. What they write to no target is dropped, and so the pass takes no colour attachment: one that has any is refused | [scene: the pass `depth`, in lit, in unlit and in a shader of the game's own](https://github.com/dvoyni/cog/issues/2496) |
+| **What `depth` leaves out it leaves out for everyone:** blended materials, those with `no_depth_write`, sprites and texts are not drawn in a pass of that name, a game's own pass among them. `cog_no_shadow`, `smallest_size` and the swept slice are not the pass's: the shadows' code gives them to scene's drawing by a private call, so a game that draws `depth` for a camera has everything solid in it | [scene: the pass `depth`, in lit, in unlit and in a shader of the game's own](https://github.com/dvoyni/cog/issues/2496), [scene: `cog_no_shadow`, a thing that casts none](https://github.com/dvoyni/cog/issues/2500), [scene: each cascade draws only what can darken its slice](https://github.com/dvoyni/cog/issues/2502) |
+| **A plugin culls by planes it is given.** `cog_scene_draw_data` gains `planes` and `plane_count`, those a view is culled by: six for any view but a cascade's, whose swept slice has more, 16 at most. Terrain takes its patches through them in place of the six it works out from the matrices. Scene tests 8 planes at once today, and takes two such groups where there are more | [scene: each cascade draws only what can darken its slice](https://github.com/dvoyni/cog/issues/2502) |
+| **A map's near plane is found before the hook:** things are culled with no near plane, the nearest of what stays gives it, and only then is `cog.scene.draw` triggered, so the `projection` a subscriber reads is the one drawn with | [scene: each cascade draws only what can darken its slice](https://github.com/dvoyni/cog/issues/2502) |
+| **`cog_no_shadow` is a component with no type in C,** a tag, since C has no struct without a field: `scene_api->no_shadow_component()` gives its id, and a file writes it `"cog_no_shadow": {}` | [scene: `cog_no_shadow`, a thing that casts none](https://github.com/dvoyni/cog/issues/2500) |
+| **At most 9 `samples` a side, 4 `suns` and 64 `most_spots`.** 81 comparisons a pixel are past what any device here carries, and a wider edge is had by `spacing`. 4 suns of 4 cascades are 16 maps and with 64 spots 80, which with their matrices take 6.4 KB of a uniform buffer of at most 64, and 80 layers are far under the 256 a texture may have | [scene: `cog_shadow_settings`, a game's shadows set and read](https://github.com/dvoyni/cog/issues/2499), [scene: more than one sun casts](https://github.com/dvoyni/cog/issues/2505), [scene: which spot lights cast, where more ask than may](https://github.com/dvoyni/cog/issues/2509) |
+| **A light finds its map by its place in `lights`,** from a table of 256 in the buffer, four to a `vec4u`. Scene puts the lights that ask for shadows first in each view's list, so a light is past the table only in a view with more than 256 that ask, and then it lights without a shadow. `CogLight` stays as it is | [scene: a shadowed variant of each shader, and shadows linked apart](https://github.com/dvoyni/cog/issues/2497), [scene: spot lights cast shadows](https://github.com/dvoyni/cog/issues/2508) |
+| **`get_shadow_settings` gives zeros where no shadows are registered,** and never fails, so a game that reads, changes and sets gets its one refusal from the setter | [scene: `cog_shadow_settings`, a game's shadows set and read](https://github.com/dvoyni/cog/issues/2499) |
+| **With `cascades` 0 the rest of the sun's numbers are not looked at,** by the setter either, so that a `camera` of all zeros, no shadows but where a camera says so, is a setting and not a mistake | [scene: `cog_shadow_settings`, a game's shadows set and read](https://github.com/dvoyni/cog/issues/2499) |
+| **The brightest sun** is the one whose `intensity` times the largest of its colour's three is the largest, and of two alike the one whose entity has the lower index, so that they do not change places | [scene: the sun casts shadows, by one map](https://github.com/dvoyni/cog/issues/2498), [scene: more than one sun casts](https://github.com/dvoyni/cog/issues/2505) |
+| **Spot lights are picked once a frame,** at the first `draw_shadows` of it, by the cameras it was called for in the frame before and by this one, in all scenes together, since the maps are one set for the game. A camera new in the frame gets its lights' shadows a frame later. A light takes a place that was to spare as the frame before ended with its shadow whole, since no light then in view waited for one, so it is new: the first of a level or a flashlight. Where lights in view had all the places, whoever gains one fades in. A light's map shows the levels of detail of the camera that shows it largest. A light that is gained waits until the one it takes the place of has faded out, so no more than `most_spots` cast but where that was just lowered, and one that goes out of view keeps its place while there is room | [scene: which spot lights cast, where more ask than may](https://github.com/dvoyni/cog/issues/2509) |
+| **How large a spot light stands on the screen** is the diameter of the sphere round its cone times that camera's pixels a metre at the sphere's nearest point, as a thing's size is | [scene: which spot lights cast, where more ask than may](https://github.com/dvoyni/cog/issues/2509) |
+| **The bias of a pipeline changes as one:** while those of new `depth_bits`, `slope_bias` or `constant_bias` compile, maps are drawn with the old ones, all of them, and go over in the frame after one in which none is waited for. One that fails does not hold it up. What is asked for is what the frame's maps hold, so a thing that comes into one later waits for its own | [scene: shadow maps let go of, and settings changed while the game runs](https://github.com/dvoyni/cog/issues/2510) |
+| **What the GPU alone knows has a number from who wrote it.** What a map shows is told from what scene has on the CPU: the rows, their meshes, materials, matrices, shares of a fade, joints' matrices and drawings' numbers. For the rest `cog_scene_draw_data` has a column, `versions`, in which `mesh_anim` puts a number made of the weights that moved a row's vertices, and terrain one of how many times its land was raised, with the camera's place where points of it slide between levels | [scene: a shadow map kept while nothing in it changes](https://github.com/dvoyni/cog/issues/2512) |
+| **The number is made before a map is laid out,** so that one that is kept is neither sorted nor uploaded, and of a sun's map only where its camera stands where it stood, since a view that goes by whole texels may stay while the camera moves. While a new bias compiles each map is drawn, since drawing asks for the pipelines | [scene: a shadow map kept while nothing in it changes](https://github.com/dvoyni/cog/issues/2512) |
+| **A spot light holds its layer with its place,** the lowest that is free as something first casts in it. An array with layers to spare is let go of after `unused_time`, and the lights then take the first ones anew | [scene: a shadow map kept while nothing in it changes](https://github.com/dvoyni/cog/issues/2512) |
+| **A shader of the game's own is one whose id does not begin with `cog:`,** or that has none | [scene: a shadow map kept while nothing in it changes](https://github.com/dvoyni/cog/issues/2512) |
+| **The fades and `unused_time` count by `platform_api->loop_time`,** as scene's clock does, but not by any scene's time scale | [scene: which spot lights cast, where more ask than may](https://github.com/dvoyni/cog/issues/2509), [scene: shadow maps let go of, and settings changed while the game runs](https://github.com/dvoyni/cog/issues/2510) |
+| The names the decisions left open: `IS_SHADOWED`, `is_shadowed`, `shows_both_faces`, `depth_bias` and `depth_bias_slope` of a pass, `planes`, `plane_count`, `versions`, `camera_shadows_component`, `no_shadow_component`, `cog:wgsl/shadows` and what it declares, `cog.scene.shadow_maps` and `cog.scene.shadow_maps_kept`. Those they gave stay | [scene: the pass `depth`, in lit, in unlit and in a shader of the game's own](https://github.com/dvoyni/cog/issues/2496) on |
+
+Where new code goes, where two tickets built at once would choose apart. All of it that only a game with shadows needs is in files that `shadows.c` alone leads to:
+
+| What | Where | Ticket |
+|---|---|---|
+| the hooks, the calls of the api through them, the line for a light that asks where nothing is registered | `src/scene/builtin/shadow_calls.c`, which every game with scene has; the struct is in `scene.h` | [scene: a shadowed variant of each shader, and shadows linked apart](https://github.com/dvoyni/cog/issues/2497) |
+| `cog_shadows_register`, `draw_shadows`'s own work, the bindings and the buffer | `src/scene/builtin/shadows.c`, behind `shadows.h`, which the files below share | [scene: a shadowed variant of each shader, and shadows linked apart](https://github.com/dvoyni/cog/issues/2497), [scene: the sun casts shadows, by one map](https://github.com/dvoyni/cog/issues/2498) |
+| the settings, their defaults and checks | `src/scene/builtin/shadow_settings.c` | [scene: `cog_shadow_settings`, a game's shadows set and read](https://github.com/dvoyni/cog/issues/2499) |
+| a cascade's sphere, its texels, its swept slice; an orthographic camera's; a spot light's matrices. Arithmetic alone, with no GPU | `src/scene/builtin/shadow_fit.c` | [scene: the sun casts shadows, by one map](https://github.com/dvoyni/cog/issues/2498), [scene: cascades, sharp shadows near and coarse ones far off](https://github.com/dvoyni/cog/issues/2501), [scene: each cascade draws only what can darken its slice](https://github.com/dvoyni/cog/issues/2502), [scene: shadows under an orthographic camera](https://github.com/dvoyni/cog/issues/2503), [scene: spot lights cast shadows](https://github.com/dvoyni/cog/issues/2508) |
+| the two arrays, their growth and letting go, the pipelines' old bias | `src/scene/builtin/shadow_maps.c` | [scene: the sun casts shadows, by one map](https://github.com/dvoyni/cog/issues/2498), [scene: spot lights cast shadows](https://github.com/dvoyni/cog/issues/2508), [scene: shadow maps let go of, and settings changed while the game runs](https://github.com/dvoyni/cog/issues/2510) |
+| which spot lights cast, and their fades | `src/scene/builtin/shadow_spots.c` | [scene: spot lights cast shadows](https://github.com/dvoyni/cog/issues/2508), [scene: which spot lights cast, where more ask than may](https://github.com/dvoyni/cog/issues/2509) |
+| what each map holds, and whether it is kept; its number is made in `render.c`, which alone sees what a view shows | `src/scene/builtin/shadow_kept.c` | [scene: a shadow map kept while nothing in it changes](https://github.com/dvoyni/cog/issues/2512) |
+| the pass `depth`: what it draws, by which entry points; faces and bias | `src/scene/builtin/material.c` and `render.c` | [scene: the pass `depth`, in lit, in unlit and in a shader of the game's own](https://github.com/dvoyni/cog/issues/2496) |
+| the shadowed variant, and what stands in for it | `src/scene/builtin/variants.c` and `material.c` | [scene: a shadowed variant of each shader, and shadows linked apart](https://github.com/dvoyni/cog/issues/2497) |
+| the shaders' part | `src/scene/builtin/wgsl/shadows.wgsl`, and `no_shadows.wgsl`, which stands in for it | [scene: a shadowed variant of each shader, and shadows linked apart](https://github.com/dvoyni/cog/issues/2497), [scene: the sun casts shadows, by one map](https://github.com/dvoyni/cog/issues/2498) |
+| `cog_no_shadow` and `cog_camera_shadows` as components | `src/scene/builtin/components.c` | [scene: `cog_no_shadow`, a thing that casts none](https://github.com/dvoyni/cog/issues/2500), [scene: `cog_camera_shadows`, and a scene of several cameras](https://github.com/dvoyni/cog/issues/2504) |
+| tests | in `tests/scene/builtin/`, `depth_tests.c`, `shadow_variant_tests.c`, `shadow_tests.c` for what is read by pixels, `shadow_settings_tests.c`, `shadow_maps_tests.c` for settings changed while shadows are seen, `shadow_fit_tests.c`, `shadow_spot_tests.c` and `shadow_kept_tests.c`; `tests/terrain/builtin/shadow_tests.c` | the ticket whose code each tests |
+| the example and the benchmark | `examples/shadows/`; `bench/shadows/` | [shadows: the `shadows` example, the checklist's items and Zig's passage](https://github.com/dvoyni/cog/issues/2513), [shadows: `bench-shadows`, what they cost, natively, on the web and on Android](https://github.com/dvoyni/cog/issues/2514) |
 
 ### The API surface
 
@@ -2817,6 +2922,246 @@ The full mesh's targets and its simpler levels' are packed by one call and into 
 
 **For Zig** nothing is new, and an agent gets no new tool.
 
+**Shadows.** The versions move no more: scene's stays 2.0.0, which has moved since v0.2.0. gfx gains nothing. The fields of each struct and of the api stand in the order they have here, whichever ticket lands first, and each ticket adds those it has a use for.
+
+**The settings,** in `cog/plugins/scene.h`, after `cog_scene_pass`:
+
+```c
+// How a shadow's edge is read: samples by samples of the map round the point, spacing apart, each blending 4 texels.
+typedef struct cog_shadow_edge {
+    uint32_t samples;   // a side, 1 to 9: 1 is a hard edge; 3 by default
+    float    spacing;   // texels between two, 0 to 16; 1 by default. 3 samples 1 apart cost the least but for 1
+} cog_shadow_edge;
+
+// Which shadows a camera shows: the whole game's, in cog_shadow_settings, and, as a component on a camera's entity, its
+// own in their place. All zeros is a camera with none. Every number means what it says, 0 among them, but where 0 is said
+// to be something else. In a component a number out of range counts as the nearest in it; a field that a prefab's file
+// leaves out has the default here, and not the game's. In code begin from scene_api->get_shadow_settings().camera.
+typedef struct cog_camera_shadows {
+    uint32_t cascades;          // the parts a sun's shadow is split into by distance, 0 to 4, each with a map: 4 by
+                                // default, 0 = no sun casts. An orthographic camera has one map for any number above 0
+    float    distance;          // metres from the camera to where the sun's shadows end, cut by its far plane, 0 or more:
+                                // 500 by default, 0 = the sun casts none. An orthographic camera's do not end
+    float    cascade_split;     // where each cascade ends, as a share of where the next does, above 0 and below 1: a third
+                                // by default, so 18, 55, 166 and 500 m
+    float    cascade_ends[3];   // the ends themselves, in metres and rising, in place of the share: of each cascade but the
+                                // last, which ends at distance. All 0 = by the share, the default
+    float    cascade_blend;     // the last share of a cascade over which it goes over into the next, 0 to 1; 0.1 by default
+    float    distance_fade;     // the last share of the last cascade over which the shadows end, 0 to 1; 0.1 by default
+    float    caster_distance;   // metres toward the sun from what is seen within which things cast: 0 = all, the default
+    uint32_t suns;              // how many directional lights that ask cast, the brightest first, 0 to 4; 1 by default. The
+                                // others light without a shadow
+    bool     spot_lights;       // whether spot lights do; true by default
+} cog_camera_shadows;
+
+// The whole game's shadows, for every scene and pipeline. What a new game has is beside each field.
+typedef struct cog_shadow_settings {
+    cog_camera_shadows camera;         // for each camera without a cog_camera_shadows of its own
+    cog_shadow_edge sun_edge, spot_edge;
+    uint32_t sun_size, spot_size;      // texels a side of a cascade's map and of a spot light's, 1 to 8192; 2048 and 1024
+    uint32_t depth_bits;               // of a texel, 32 or 16; 32. 16 takes half the memory, and is no faster
+    uint32_t most_spots;               // spot lights that cast at once, those largest on the screen, 0 to 64; 8
+    float    spot_takeover;            // how many times larger another has to be to take a light's map, 1 or more; 1.25
+    float    spot_fade_time;           // seconds over which the shadow of a spot light in view that is lost or gained fades; 0.25
+    float    spot_near;                // the share of a spot light's range nearer than which nothing casts in it, above 0
+                                       // and below 1; 0.01
+    float    spot_widest_angle;        // the widest half-angle a map covers, radians, above 0 and below a quarter turn;
+                                       // 80 degrees. A wider light shines on past it, with no shadow there
+    float    normal_bias;              // how far along its normal a point is moved before it is looked up, in texels, times
+                                       // how far the edge's samples reach, the less the more it faces the light; 1
+    float    slope_bias;               // how much deeper a map's triangles are drawn, by their slope to the light, and by a
+    float    constant_bias;            // constant, in whole steps, 2^24 either way at most: cog_scene_pass's depth_bias_slope and
+                                       // depth_bias; 1, 0
+    cog_scene_level_choice level_choice;   // the level of detail that casts; COG_SCENE_LEVEL_FADING
+    float    smallest_size;            // a thing that stands under so many pixels in the camera's picture casts nothing; 0
+    float    unused_time;              // seconds the suns' maps, or the spot lights', are kept once no light uses them, or not as many; 5
+    bool     always_redraw;            // every map is drawn in every frame, for what cog cannot tell of; false
+} cog_shadow_settings;
+
+COG_STATIC_ASSERT(sizeof(cog_shadow_edge) == 8 && sizeof(cog_camera_shadows) == 44 && sizeof(cog_shadow_settings) == 120,
+                  "the shadows' settings' layouts");
+```
+
+"Finite" goes without saying for each `float`. What the whole-game call refuses is what lies outside these ranges, a `cascade_ends` that, of each cascade but the last, is not all 0 and does not rise below a `distance` above 0, and a `level_choice` that is none; with `cascades` 0 it looks at none of the camera's other numbers of the sun. `constant_bias` is limited to what a depth of 32 bits has steps, since gfx makes a whole number of it, and the other biases by nothing but that. A component's `cascade_ends` that does not rise counts as the end before it, and that cascade is then empty and passed over.
+
+**A pass,** at the end of `cog_scene_pass`:
+
+```c
+    bool  is_shadowed;        // materials draw by the variants that read shadows, IS_SHADOWED, from bindings 4 to 7.
+                              // scene_api->draw_shadows sets it as it fills them; a game does not
+    bool  shows_both_faces;   // both faces of everything are drawn, whatever a material's cull says
+    float depth_bias;         // cog_gfx_pipeline_desc's two, for everything drawn: 0 = none. Finite, and not
+                              // to be changed at every frame, since each material keeps a pipeline for each
+    float depth_bias_slope;
+```
+
+and `bindings` says `group 2, array index = @binding: 0 to 3 are the pipeline's own, and 4 to 7 scene_api->draw_shadows's in a pass given to it. A place with nothing in it is passed over`, as `gfx_api->set_group`, to which scene's `draw` hands all of them, does with one. The comment on `name` tells of `depth`:
+
+```c
+    const char     *name;   // entry points vs_<name> and fs_<name>; a material whose shader lacks the first is skipped.
+                            // "depth" is for what is solid: blended materials, those with no_depth_write, sprites and
+                            // texts are left out of it, and no shader is skipped: one without vs_depth draws by its
+                            // vs_color, and one without fs_depth, where its material has an alpha_cutoff or the thing
+                            // fades, by its vs_color and fs_color, for what they discard. It takes no colour
+                            // attachment, and as any pass it gives the group 2 that the shaders it draws by declare
+```
+
+**What a view tells its subscribers,** at the end of `cog_scene_draw_data`:
+
+```c
+    const cog_vec4     *planes;        // what the view is culled by, each an inward normal of length 1 and its offset: what
+                                       // lies wholly where dot(normal, place) + offset < 0 for one of them is not drawn.
+                                       // The six of its matrices, but for a light's view of scene_api->draw_shadows, which
+                                       // shows only what can darken the picture
+    uint32_t            plane_count;   // 16 at most
+    uint64_t           *versions;      // for each row, a number that is another once what the subscriber writes to the GPU
+                                       // for it alone is, its moved vertices or a buffer its drawing binds: by it a
+                                       // shadow's map is kept while nothing in it changes. 0 as each view begins: where
+                                       // it stays so, the row's shadow is what it was until something else in the map
+                                       // changes. Joints' matrices, and what a drawing is given, cog compares itself
+```
+
+**Scene's api,** after `set_detail_fade`:
+
+```c
+    // Shadows. They need cog_shadows_register, which cog_plugin_register_builtins_3d calls.
+    // A cog_light with cast_shadows, a directional or a spot light, casts the shadow of what it lights: each entity with a
+    // mesh, and each terrain, that shares a layer with it, whatever layers the camera shows, by both faces, unless its
+    // material is blended or writes no depth. The first such light a scene has, hidden or not, has every shader that
+    // receives compiled once more: a lamp to be lit later is placed as the level loads, its entity hidden.
+    cog_component (*no_shadow_component)(void);   // no data: its entity casts nothing. Not those below it. It still receives
+    cog_component (*camera_shadows_component)(void);   // holds a cog_camera_shadows, on a camera's entity
+    // Every field counts from the next frame drawn, and no frame is without its shadows meanwhile: sizes and most_spots
+    // make the maps again, and depth_bits, slope_bias and constant_bias pipelines, the old values holding until they are
+    // ready. Refused whole, with the last error and nothing changed, for a field outside its range, for NULL, and where no
+    // shadows are registered. A struct filled from nothing is not the defaults: begin from get_shadow_settings.
+    COG_THREADSAFE void (*set_shadow_settings)(const cog_shadow_settings *settings);
+    COG_THREADSAFE cog_shadow_settings (*get_shadow_settings)(void);   // what was last set, or the defaults; all zeros where no shadows are registered
+    // For a pipeline of the game's own, as scene_api->render_forward calls it: draws the maps that camera's picture reads, a
+    // pass for each that has changed, and makes pass, its colour pass, read them, by is_shadowed and bindings 4 to 7. Before
+    // the call pass has its camera, which is camera, its targets' textures, whose size is size, and its detail and its
+    // level_choice where it gives them, since what it shows is found first: a light that lights nothing in it has no map.
+    // And it has its own bindings, 0 to 3, which the maps' passes get too, for the shaders that declare them: a
+    // spot light's map is drawn once in a frame, with those of one of the cameras that see it, so all of a scene's give the
+    // same ones.
+    // Called in the render, outside any pass, once for each camera, and that camera's pass is drawn before it is called for
+    // the next, by scene_api->render_forward too, since cameras share the maps. In a scene that never had a light that
+    // asks pass is left as it is, and where no shadows are registered the call does nothing. Refused, with the last error
+    // and pass as it is, for an entity without a camera, for a pass of another camera or of matrices of its own, for one
+    // that has one of those bindings set, as one given them before has, for another size than its targets', and inside a
+    // pass.
+    void (*draw_shadows)(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass);
+```
+
+**The plain function,** after `cog_material_loader_register`:
+
+```c
+// Registers shadows with scene, after cog_scene_builtin_register and before any other call of scene's.
+// cog_plugin_register_builtins_3d calls it, and cog_plugin_register_builtins does not: a static or web game that calls
+// neither carries nothing of them, its lights cast none, and the first that asks is logged, once, with what to call.
+COG_API void cog_shadows_register(void);
+```
+
+`render_forward`'s comment says `one "color" pass per camera, in order, each after its shadows, by scene_api->draw_shadows`, `cast_shadows`'s `a request, which a directional or a spot light makes and a point light's is ignored`.
+
+| Added by | What |
+|---|---|
+| [scene: the pass `depth`, in lit, in unlit and in a shader of the game's own](https://github.com/dvoyni/cog/issues/2496) | the pass `depth`; `shows_both_faces`, `depth_bias`, `depth_bias_slope` |
+| [scene: a shadowed variant of each shader, and shadows linked apart](https://github.com/dvoyni/cog/issues/2497) | `cog_shadows_register`; `is_shadowed`; bindings 4 to 7; `cog:wgsl/shadows`, `IS_SHADOWED`, and `cog_shadow`, which gives 1 |
+| [scene: the sun casts shadows, by one map](https://github.com/dvoyni/cog/issues/2498) | `cog_shadow` gives the sun's |
+| [scene: `cog_shadow_settings`, a game's shadows set and read](https://github.com/dvoyni/cog/issues/2499) | `cog_shadow_edge`, `cog_camera_shadows`, `cog_shadow_settings`, `set_shadow_settings`, `get_shadow_settings`; of their fields `distance`, `distance_fade`, `caster_distance`, `sun_edge`, `sun_size`, `depth_bits` and the three biases |
+| [scene: `cog_no_shadow`, a thing that casts none](https://github.com/dvoyni/cog/issues/2500) | `no_shadow_component` |
+| [scene: cascades, sharp shadows near and coarse ones far off](https://github.com/dvoyni/cog/issues/2501) | `cascades`, `cascade_split`, `cascade_ends`, `cascade_blend` |
+| [scene: each cascade draws only what can darken its slice](https://github.com/dvoyni/cog/issues/2502) | `planes`, `plane_count` |
+| [scene: `cog_camera_shadows`, and a scene of several cameras](https://github.com/dvoyni/cog/issues/2504) | `camera_shadows_component` |
+| [scene: more than one sun casts](https://github.com/dvoyni/cog/issues/2505) | `suns` |
+| [scene: the level of detail that casts, and a smallest size for shadows](https://github.com/dvoyni/cog/issues/2507) | `level_choice`, `smallest_size` |
+| [scene: spot lights cast shadows](https://github.com/dvoyni/cog/issues/2508) | `spot_edge`, `spot_size`, `spot_near`, `spot_widest_angle` |
+| [scene: which spot lights cast, where more ask than may](https://github.com/dvoyni/cog/issues/2509) | `most_spots`, `spot_takeover`, `spot_fade_time`, `spot_lights` |
+| [scene: shadow maps let go of, and settings changed while the game runs](https://github.com/dvoyni/cog/issues/2510) | `unused_time` |
+| [scene: `draw_shadows` and `cog_shadow`, for a pipeline and a shader of the game's own](https://github.com/dvoyni/cog/issues/2511) | `draw_shadows`, until then scene's own; what `cog_shadow` promises a game |
+| [scene: a shadow map kept while nothing in it changes](https://github.com/dvoyni/cog/issues/2512) | `versions`, `always_redraw`, the two metrics |
+
+The assertion of the layouts grows with the fields, and has the numbers above once all are there. Until [scene: `cog_camera_shadows`, and a scene of several cameras](https://github.com/dvoyni/cog/issues/2504) lands `cog_camera_shadows` is a part of the settings alone.
+
+**`cog:wgsl/shadows`,** an include of scene's that `cog:wgsl/lighting` brings. What it declares is under its flag:
+
+```wgsl
+#include cog:wgsl/scene
+
+//#if IS_SHADOWED
+struct CogShadowMap {
+    from_world: mat4x4f, // the world to the map's u and v, 0 to 1, and depth, once divided by w
+    texel: f32,          // metres a texel covers: a sun's anywhere, a spot light's at 1 m along its axis
+}
+
+struct CogShadows {
+    maps: array<CogShadowMap, 80>,  // suns' first, a cascade each, one sun's after another's, then spot lights', from 16
+                                    // on: a map's layer in its array is its place here, less 16 for a spot light's
+    lights: array<vec4u, 64>,       // for each of the first 256 of lights, 4 to a row: in the low 16 bits its first map's
+                                    // place, and 1 more, 0 for none, in the high 16 how strong its shadow is, of 65535
+    cascade_ends: vec4f,            // along the view, in its units, those past the last as the last
+    cascade_count: u32,             // 1 for an orthographic camera, whose one map has no end
+    cascade_blend: f32,
+    distance_fade: f32,
+    normal_bias: f32,
+    sun_edge: vec2f,                // samples a side, and how many texels apart
+    spot_edge: vec2f,
+}
+
+@group(2) @binding(4) var<uniform> cog_shadows: CogShadows;
+@group(2) @binding(5) var cog_sun_maps: texture_depth_2d_array;
+@group(2) @binding(6) var cog_spot_maps: texture_depth_2d_array;
+@group(2) @binding(7) var cog_shadow_sampler: sampler_comparison;
+//#endif
+
+// How much of the light at place light in lights reaches position, from 0, in shadow, to 1, lit: with its cascade, its
+// edge, its bias and its fades. normal: the surface's, of length 1, in the world. 1 for a light that casts none, and in
+// any pass without shadows. It says nothing of the light's range, its cone or its layers. It may stand in a loop or a
+// branch, and in the fragment stage alone.
+fn cog_shadow(light: u32, position: vec3f, normal: vec3f) -> f32
+```
+
+- **The struct and the bindings are cog's own,** which a game's shader neither declares nor reads: it calls `cog_shadow`.
+- **Binding 7** is a comparison sampler, linear, clamped, `COG_GFX_COMPARE_LESS_EQUAL`. 5 and 6 are `DEPTH32F` or `DEPTH16`, or the empty map, 1 × 1 and of depth 1, where that array has nothing to show.
+- **The shift along the normal** is `normal_bias × texel × reach × √(1 − c²)`, where c is the cosine between the normal and the way the light points, a spot light's axis, and reach is `(samples − 1) ÷ 2 × spacing + 1`, so 2 texels for the default edge and 1 for a hard one. A spot light's texel is its `texel` times the distance from the light along its axis. The root counts as 0.1 at least: on a surface square to that way nothing else is between it and its own depth in the map, and rounding alone would put it in shadow, all of it or in specks.
+- **3 samples 1 apart** are read by 4 calls of `textureGatherCompare`, one sample by one call of `textureSampleCompareLevel`, and any others in a loop of it, never `textureSampleCompare`, which Chromium refuses where not all pixels take the same way. Where a device may not blend what it compares, the default edge comes out the same, since the shader blends the gathered texels itself.
+- **`cog_lighting`** keeps its signature, multiplies what each light gives by `cog_shadow(i, surface.position, surface.normal)`, and asks it only for a light that reaches the surface from its front.
+- **`no_shadows.wgsl`** stands under the same id where no shadows are registered: `cog_shadow` alone, `return 1.0;`.
+
+**`lit` and `unlit`** gain `vs_depth`, and `fs_depth` under `//#if HAS_ALPHA_CUTOFF | IS_FADING`.
+
+**The hooks,** in `src/scene/builtin/scene.h`, with [scene: a shadowed variant of each shader, and shadows linked apart](https://github.com/dvoyni/cog/issues/2497):
+
+```c
+// What cog's shadows do for scene, which names nothing of them: all NULL until cog_shadows_register fills them, and then
+// none is.
+typedef struct scene_shadow_hooks {
+    const char *wgsl;                                         // what cog:wgsl/shadows is
+    void (*set_settings)(const cog_shadow_settings *settings);
+    cog_shadow_settings (*get_settings)(void);
+    void (*draw)(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass); // draw_shadows, what it refuses among it, so that a game without shadows carries none of that
+    void (*forget_scene)(cog_scene scene);                    // as it is destroyed
+    void (*release)(void);                                    // at scene's shutdown
+} scene_shadow_hooks;
+
+// cog_shadows_register's, before scene's shaders are embedded.
+void scene_fill_shadow_hooks(const scene_shadow_hooks *hooks);
+```
+
+`set_settings` and `get_settings` come with [scene: `cog_shadow_settings`, a game's shadows set and read](https://github.com/dvoyni/cog/issues/2499), and `forget_scene` and `release` with the first ticket whose maps need them, [scene: the sun casts shadows, by one map](https://github.com/dvoyni/cog/issues/2498). Called after scene has embedded its shaders, `cog_shadows_register` ends the process with a fatal log, since shaders without their shadows would be there already.
+
+**The metrics,** neither of which stands, with [scene: a shadow map kept while nothing in it changes](https://github.com/dvoyni/cog/issues/2512):
+
+| Metric | Unit | What it is |
+|---|---|---|
+| `cog.scene.shadow_maps` | count | shadow maps drawn in the frame, a cascade's and a spot light's one each |
+| `cog.scene.shadow_maps_kept` | count | those a picture read that were not drawn, since nothing in them had changed |
+
+A map that has nothing to show is in neither. `cog.scene.drawn` counts what maps show as it counts any pass with a view of its own.
+
+**For Zig** nothing is new, and an agent gets no new tool.
+
 ### Build order
 
 The tickets' blocking edges, each step once those it names are there. For prefabs and JSON, on the map's branch:
@@ -2936,6 +3281,25 @@ For levels of detail, on the map's branch, after morph targets:
    - [gltf: the real files gone through once with levels, and Khronos' samples again](https://github.com/dvoyni/cog/issues/2475), once levels with targets and an artist's are;
    - [lod: levels measured on the owner's phone](https://github.com/dvoyni/cog/issues/2476), after the benchmark;
    - [lod: what levels weigh on the web, and the owner's look at them](https://github.com/dvoyni/cog/issues/2477), after all of those.
+
+For shadows, on the map's branch, after levels of detail:
+
+1. **The docs,** [shadows: the decisions in architecture.md, spec-v0.3.0.md and the Roadmap](https://github.com/dvoyni/cog/issues/2494); and beside them [scene: a point outside a spot light's cone is skipped](https://github.com/dvoyni/cog/issues/2495), which stands by itself.
+2. **With the docs alone,** side by side: [scene: the pass `depth`, in lit, in unlit and in a shader of the game's own](https://github.com/dvoyni/cog/issues/2496) and [scene: a shadowed variant of each shader, and shadows linked apart](https://github.com/dvoyni/cog/issues/2497).
+3. **The first shadow,** [scene: the sun casts shadows, by one map](https://github.com/dvoyni/cog/issues/2498), once both are there.
+4. **Once the sun casts,** side by side: [scene: `cog_shadow_settings`, a game's shadows set and read](https://github.com/dvoyni/cog/issues/2499) and [scene: `cog_no_shadow`, a thing that casts none](https://github.com/dvoyni/cog/issues/2500).
+5. **Once there are settings,** side by side: [scene: cascades, sharp shadows near and coarse ones far off](https://github.com/dvoyni/cog/issues/2501), [scene: the level of detail that casts, and a smallest size for shadows](https://github.com/dvoyni/cog/issues/2507) and [scene: spot lights cast shadows](https://github.com/dvoyni/cog/issues/2508).
+6. **Once there are cascades,** side by side: [scene: each cascade draws only what can darken its slice](https://github.com/dvoyni/cog/issues/2502), [scene: shadows under an orthographic camera](https://github.com/dvoyni/cog/issues/2503), [scene: `cog_camera_shadows`, and a scene of several cameras](https://github.com/dvoyni/cog/issues/2504) and [scene: more than one sun casts](https://github.com/dvoyni/cog/issues/2505).
+7. **Then:**
+   - [terrain: land casts and receives shadows](https://github.com/dvoyni/cog/issues/2506), once a cascade draws only what it needs;
+   - [scene: which spot lights cast, where more ask than may](https://github.com/dvoyni/cog/issues/2509), once cameras have their own and spot lights cast, and then [scene: shadow maps let go of, and settings changed while the game runs](https://github.com/dvoyni/cog/issues/2510), once several suns do too;
+   - [scene: `draw_shadows` and `cog_shadow`, for a pipeline and a shader of the game's own](https://github.com/dvoyni/cog/issues/2511), once cameras have their own and spot lights cast.
+8. **Maps kept,** [scene: a shadow map kept while nothing in it changes](https://github.com/dvoyni/cog/issues/2512), once cascades are cut, terrain casts, the level is a setting and maps are let go of.
+9. **Shown and measured,** last:
+   - [shadows: the `shadows` example, the checklist's items and Zig's passage](https://github.com/dvoyni/cog/issues/2513), once terrain, levels, the choice of spot lights and `draw_shadows` are there;
+   - [shadows: `bench-shadows`, what they cost, natively, on the web and on Android](https://github.com/dvoyni/cog/issues/2514), once orthographic cameras have shadows and maps are kept;
+   - [shadows: measured on the owner's phone](https://github.com/dvoyni/cog/issues/2515), after the benchmark;
+   - [shadows: what they weigh on the web, and the owner's look at them](https://github.com/dvoyni/cog/issues/2516), after all of those and `cog_no_shadow`.
 
 ### The proof
 
@@ -3076,6 +3440,30 @@ For levels of detail:
 - **By hand,** a section of the checklist, the example's steps with what should appear, for each system and browser. They are the owner's to run.
 - **Zig** gets a short passage in its guide.
 
+For shadows:
+
+- **The example,** `examples/shadows`, `zig build run-shadows`, after the prototype of [shadows: hard and soft edges, cascades and bias, judged by eye](https://github.com/dvoyni/cog/issues/2484), all of it cog's own or made by a script beside it, nothing downloaded; run with the others on every platform:
+  - a yard under a sun whose height can be turned, a street by night with its lamps, and a room with walls of one side;
+  - the main settings to try, of the edge, the distance, the cascades, the sizes and the level;
+  - a shader of its own that uses `cog_shadow`.
+- **The benchmark,** `bench/shadows/`, `zig build bench-shadows`, run by hand outside the suite, natively, on the web with `-Dtarget=wasm32-wasi` and on an Android device, with the props of `bench/lods`, a fifth of them dense. A whole frame, its median, takes at most:
+
+  | | GPU | Processor |
+  |---|---|---|
+  | 10,000 props, a sun and two spot lights, 1080p, by the defaults, on the small Radeon | 16.6 ms | 4.5 ms |
+  | 2000 props, the same, in Chromium on it | 10 ms | 2 ms |
+  | about 300 things on plain `lit` ground, a sun and one spot light, 1230 × 540, by a phone's settings, on the phone | 16.6 ms by the clock | |
+  | any scene where no light asks | nothing that can be measured | the same |
+
+  - The last is told by `bench-lods`, `bench-sprites` and `bench-ui`, run before and after.
+  - It measures too, with no limit: both faces casting against the material's own; what keeping maps saves with eight lamps, what finding it out costs the processor, and how often a lamp's map is drawn again while the camera walks; how long the longest frame is, for each material, as the first light asks in the middle of a game; and each setting that saves, alone.
+  - What is over a limit goes back to the owner. The numbers go into [What shadows cost](architecture.md#what-shadows-cost).
+- **The owner's Android phone,** a moto g06: the line above, which leaves next to nothing for the game itself; the same by the defaults, and at 1640 × 720 and 820 × 360, with no limit. A painted terrain misses 60 frames a second there with no shadow at all, which is [terrain: a painted terrain fast enough for a phone, the cause found first](https://github.com/dvoyni/cog/issues/2489)'s.
+- **The weight on the web,** in ReleaseSmall by `gzip -9`: 2 KB for a 2D game with scene and 16 for one that calls `cog_plugin_register_builtins_3d`, over the whole map, are aims and no limits. The owner settled on 2027-01-01 that the weight is kept as small as it can be, and that growth which is needed is accepted. As built it is 1.75 for the `minimal` example, 2.2 for the 2D one that grew the most, and 17.7 for `characters`, part by part in [What shadows cost](architecture.md#what-shadows-cost).
+- **By eye:** pictures of the example on Linux, in Chromium, on macOS and in the Windows machine, by who builds it; the owner once on a desktop and once on the phone. Safari, Firefox and iPhones are written down as not seen.
+- **By hand,** a section of the checklist, the example's steps with what should appear.
+- **Zig** has nothing new to call by itself, and its guide says so.
+
 ## Testing Decisions
 
 As [Testing](architecture.md#testing), and AGENTS.md for which tests a change runs.
@@ -3150,6 +3538,14 @@ As [Testing](architecture.md#testing), and AGENTS.md for which tests a change ru
   6. **`zig build check-plugins`:** a program that makes no levels and loads no model holds no simplifier, `mesh_anim` among its plugins or not.
   7. **The `lods` example's smoke runs.**
 - **What is not tested** of it by the suite: how a fade looks in motion, real models, shadows that fade, and any time.
+
+- **The seams** for shadows, highest first. Each test is under a second, all run on the web too, and most need no GPU:
+  1. **`tests/scene/` with no GPU,** through the api and scene's private header: where cascades end and that each holds its slice as the camera turns; what the swept slice takes in; which spot lights cast, that two alike do not change places and that one seen by two cameras has one map; each setting refused and read back; and one test for each thing that has a kept map drawn again, by the two counts.
+  2. **By pixels** there, few: a shadow where it should be, from the sun and from a lamp; a leaf's holes in `lit`, in `unlit` and in a game's own shader, and one that moves its vertices; something outside the picture that casts into it; no stripes under a low sun, and no light through a wall of one side; a shadow that goes on over the border of two cascades; two cameras on one target; each setting changed with no frame without its shadows; a pipeline of the test's own; and the docs' shader, run as it stands on the page.
+  3. **`tests/terrain/`** for a hill's shadow, a hole that lets the sun through, no stripes on a slope, and an edit. **`tests/mesh_anim/`** for a pose and a face in a shadow. **`tests/gltf/`** for a file's light that casts where it says so and nowhere else.
+  4. **`zig build check-plugins`:** a program that calls neither `cog_plugin_register_builtins_3d` nor `cog_shadows_register` holds none of the shadows' code, nor the text of their shader.
+  5. **The `shadows` example's smoke runs.**
+- **What is not tested** of it by the suite: how an edge looks as the sun turns, real scenes, and any time.
 
 ## Out of Scope
 
@@ -3231,14 +3627,27 @@ As [Testing](architecture.md#testing), and AGENTS.md for which tests a change ru
   - sprites turned to the camera, which the [Roadmap](architecture.md#roadmap) keeps for later;
   - `MSFT_lod`, which Blender does not write, and a list written out in a prefab's file;
   - settings for the levels cog makes, beyond on and off: an artist who wants others makes them.
+- **For shadows,** as the map [cog: shadows in the forward pipeline, from the sun and from spot lights](https://github.com/dvoyni/cog/issues/2119) rules out:
+  - a point light's shadows, which would be six layers of the spot lights' array, and edges that widen with the distance from what casts, both of which the [Roadmap](architecture.md#roadmap) keeps for later;
+  - shadows cast by sprites and texts: a flat mesh with a cutoff stands in;
+  - the deferred pipeline.
+- **And left out** by its decisions, until a game asks:
+  - a thing that receives no shadow, and a surface of cog's that shows a shadow alone: a game's shader of a few lines does it, and the docs have one;
+  - casting by the material's own faces alone, unless the proof finds both dear;
+  - a setting or a priority for one light;
+  - still things kept in a map under those that move, and far cascades drawn every second frame;
+  - things of different materials drawn together in the pass `depth`;
+  - one array for the sun's maps and the spot lights', and an atlas in place of either;
+  - a file and an agent's tool for the game's settings, a picture of a map on the screen, and low, medium and high, which are [one place for a game's graphics quality](https://github.com/dvoyni/cog/issues/2438)'s.
 
 ## Further Notes
 
 - **Prior art,** in the research: [how other engines make, copy, change and file theirs](https://github.com/dvoyni/cog/issues/2145), Unity's Entities, flecs, Godot, Defold and O3DE among them; [how a component's fields can be described](https://github.com/dvoyni/cog/issues/2143); [what copies cost](https://github.com/dvoyni/cog/issues/2144), whose sketch keeps a prefab's values packed; and [what scene's first update can cost](https://github.com/dvoyni/cog/issues/2152).
-- **The words** are in [CONTEXT.md](../CONTEXT.md): prefab, copy, part, described component, inspected field, kept string, spawn time, save, derived component; hook, skeleton, joint, skin, motion, body part, mix, character, joint bind, turn and pose; terrain, landscape, ground, splat map, patch, grid step, hole, neighbour, detail, material, var, feature and variant; morph target, weight and moved vertex; level of detail, full mesh, share, smallest size and card.
+- **The words** are in [CONTEXT.md](../CONTEXT.md): prefab, copy, part, described component, inspected field, kept string, spawn time, save, derived component; hook, skeleton, joint, skin, motion, body part, mix, character, joint bind, turn and pose; terrain, landscape, ground, splat map, patch, grid step, hole, neighbour, detail, material, var, feature and variant; morph target, weight and moved vertex; level of detail, full mesh, share, smallest size and card; shadow map, cascade, soft edge, bias, swept slice and kept map.
 - **For glTF:** [what Blender's exporter and the free packs write](https://github.com/dvoyni/cog/issues/2129) and [what loading a large file costs](https://github.com/dvoyni/cog/issues/2130).
 - **For skeletal animation:** [how other engines hold a skeleton, play on part of a body and hang a thing on a joint](https://github.com/dvoyni/cog/issues/2285), [what skins and clips hold in the free packs and from Blender](https://github.com/dvoyni/cog/issues/2284) and [what poses cost on the GPU and on the CPU](https://github.com/dvoyni/cog/issues/2283).
 - **For terrain,** the researches are [terrain: what the terrain of other engines does, how each cuts, joins and paints it, and what level with them means](https://github.com/dvoyni/cog/issues/2333), [terrain: what files hold heights, weights and ground materials, how exact each is, and what cog can read of them](https://github.com/dvoyni/cog/issues/2334) and [terrain: what drawing and painting it costs in each way, on a weak GPU and in the browser](https://github.com/dvoyni/cog/issues/2335).
 - **For morph targets:** [morph: how other engines store, weigh and name targets, and what their users complain of](https://github.com/dvoyni/cog/issues/2388), [morph: what targets files hold, what Blender writes, and how small and how exact each form of them is](https://github.com/dvoyni/cog/issues/2387) and [morph: what each way of moving vertices costs, on a weak GPU and in the browser](https://github.com/dvoyni/cog/issues/2386).
 - **For levels of detail:** [lod: how other engines hold, choose, fade and make levels, and what their users complain of](https://github.com/dvoyni/cog/issues/2426), [lod: what simplifying real models gives, how good, how small and how fast, and which come out badly](https://github.com/dvoyni/cog/issues/2427) and [lod: what levels save and cost, on a desktop, a phone and in the browser](https://github.com/dvoyni/cog/issues/2428).
+- **For shadows:** [shadows: how other engines draw them from the sun and from spot lights, and what their users complain of](https://github.com/dvoyni/cog/issues/2478), [shadows: what drawing and reading them costs, on a desktop, a phone and in the browser](https://github.com/dvoyni/cog/issues/2479) and [shadows: what WebGPU and cog's gfx allow, and what is missing](https://github.com/dvoyni/cog/issues/2480).
 - **The prefabs map stays open** as the umbrella its tickets hang from, and its Decisions-so-far is the design.

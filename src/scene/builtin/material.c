@@ -1,11 +1,11 @@
 // Materials (api.md, scene; architecture.md, Scene, Materials and Resources): a resource whose desc is checked and
-// copied at its create, from any thread, which turns READY with its shader, at step 2 of a frame or at once inside
-// the render callback, and FAILED with it. Drawing makes a pipeline for each pass, mesh layout, mirrored or not, set
-// of target formats, set of the textures it sets and set of the flags a subscriber gave with an entity's drawing, from
-// the variant of its shader for the layout, those textures, those flags, and its alpha cutoff and features, both fixed
-// with its desc, with the material's render state, in the render callback, and keeps it with the material until the
-// material goes, or the device does: the first draw after a loss makes them again, on the new device, as at start,
-// while the material keeps its bindings.
+// copied at its create, from any thread, which turns READY with its shader, at step 2 of a frame or at once inside the
+// render callback, and FAILED with it. Drawing makes a pipeline for each pass, its faces and its bias with it, mesh
+// layout, mirrored or not, set of target formats, set of the textures it sets and set of the flags a subscriber gave
+// with an entity's drawing, from the variant of its shader for the layout, those textures, those flags, and its alpha
+// cutoff and features, both fixed with its desc, with the material's render state, in the render callback, and keeps it
+// with the material until the material goes, or the device does: the first draw after a loss makes them again, on the
+// new device, as at start, while the material keeps its bindings.
 //
 // A material has two holds, each let go on the main thread, as a gfx pipeline's: its settling's, and its resource's,
 // which its type's destroy lets go by queueing the release. So the settling never runs on a freed material, a
@@ -39,18 +39,23 @@
 #include <stdio.h>
 #include <string.h>
 
-// A pipeline made for a pass, a mesh layout and its flag, mirrored or not, fading or not, the formats of a pass's
-// targets, the count of textures its material set and the flags given with an entity's drawing.
+// A pipeline for a pass's name, its faces and its bias, a mesh layout and its flag, mirrored or not, fading or not,
+// reading shadows or not, the formats of a pass's targets, the count of textures its material set and the flags given
+// with an entity's drawing: kept from when it is first asked for, and made once its shader's variant is no longer
+// pending.
 typedef struct variant {
     char *pass;
+    bool shows_both_faces;
+    float depth_bias, depth_bias_slope;
     cog_mesh_layout layout;
     const char *mesh_flag; // NULL too where the shader does not test it, so that it makes no pipeline more
     bool mirrored;
-    bool is_fading;
+    bool is_fading, is_shadowed;
+    bool is_made, is_skipped; // skipped: by its pass or its mesh, its shader's variant being ready
     cog_gfx_targets targets;
     uint32_t texture_count;
     scene_flag_names given; // its own copy
-    scene_mesh_pipeline drawn_with; // its pipeline 0 where the material is skipped
+    scene_mesh_pipeline drawn_with; // its pipeline 0 until it is made, and where the material is skipped
 } variant;
 
 static uint64_t pipelines_made;
@@ -101,6 +106,7 @@ struct material {
                           // hold
     uint32_t waiting_count, waiting_capacity;
     bool warned_of_group_3; // that its shader declares none
+    bool warned_of_shadows; // that it is drawn without them
 };
 
 // A binding of name to bind, unresolved, its name and bind's data copied.
@@ -756,39 +762,56 @@ void scene_material_destroy(cog_material material) {
     core_api->resource_destroy(material.id, &material_type, "scene_api->material_destroy");
 }
 
-// The entry point of stage named name in reflection, NULL for none.
-static const cog_wgsl_entry *entry_named(const cog_wgsl_reflection *reflection, cog_wgsl_stage stage,
-                                         const char *name) {
-    for (uint32_t i = 0; i < reflection->entry_count; i++)
-        if (reflection->entries[i].stage == stage && strcmp(reflection->entries[i].name, name) == 0)
-            return &reflection->entries[i];
+// The entry point of stage, vertex or fragment, for the pass named pass in reflection, NULL for none.
+static const cog_wgsl_entry *find_entry(const cog_wgsl_reflection *reflection, cog_wgsl_stage stage,
+                                        const char *pass) {
+    const char *prefix = stage == COG_WGSL_VERTEX ? "vs_" : "fs_";
+    for (uint32_t i = 0; i < reflection->entry_count; i++) {
+        const cog_wgsl_entry *entry = &reflection->entries[i];
+        if (entry->stage == stage && !strncmp(entry->name, prefix, 3) && !strcmp(entry->name + 3, pass)) return entry;
+    }
     return nullptr;
 }
 
-// The pipeline drawing mesh, mirrored or not, with m in pass into targets, from shader, the variant of m's for mesh,
-// with m's render state, or 0 where m is skipped in the pass.
-static scene_mesh_pipeline make_pipeline(const material *m, cog_gfx_shader shader, const char *pass,
-                                         const scene_mesh *mesh, bool mirrored, const cog_gfx_targets *targets) {
+bool scene_is_depth_pass(const cog_scene_pass *pass) {
+    return !strcmp(pass->name, "depth");
+}
+
+// The pipeline drawing mesh, mirrored or not, fading or not, with m in pass into targets, from shader, the variant of
+// m's for mesh, with m's render state, or 0 where m is skipped in the pass.
+static scene_mesh_pipeline make_pipeline(const material *m, cog_gfx_shader shader, const cog_scene_pass *pass,
+                                         const scene_mesh *mesh, bool mirrored, bool is_fading,
+                                         const cog_gfx_targets *targets) {
     const cog_wgsl_reflection *reflection = gfx_api->shader_reflection(shader);
-    char vertex[128], fragment[128];
-    snprintf(vertex, sizeof vertex, "vs_%s", pass);
-    snprintf(fragment, sizeof fragment, "fs_%s", pass);
+    if (!reflection) return (scene_mesh_pipeline){};
+    const cog_wgsl_entry *entry = find_entry(reflection, COG_WGSL_VERTEX, pass->name),
+                         *fragment = find_entry(reflection, COG_WGSL_FRAGMENT, pass->name);
+    if (scene_is_depth_pass(pass)) {
+        if (!scene_is_drawn_in_depth(&m->desc)) return (scene_mesh_pipeline){};
+        // The color pass's stand in for those the shader lacks: its fragment one for what it discards, and then its
+        // vertex one too, whose outputs that takes.
+        const cog_wgsl_entry *discarding = !fragment && (m->desc.alpha_cutoff != 0 || is_fading)
+                                               ? find_entry(reflection, COG_WGSL_FRAGMENT, "color")
+                                               : nullptr;
+        if (discarding) fragment = discarding;
+        if (discarding || !entry) entry = find_entry(reflection, COG_WGSL_VERTEX, "color");
+    }
     // Without the pass's vertex entry point, the material is skipped in it. Without its fragment one, it draws depth
     // only, its colour targets kept but left as they are.
-    const cog_wgsl_entry *entry = reflection ? entry_named(reflection, COG_WGSL_VERTEX, vertex) : nullptr;
     if (!entry) return (scene_mesh_pipeline){};
-    bool depth_only = !entry_named(reflection, COG_WGSL_FRAGMENT, fragment);
     bool depth = targets->depth != COG_GFX_FORMAT_NONE;
     cog_gfx_pipeline_desc desc = {
         .shader = shader,
-        .vertex = vertex,
-        .fragment = depth_only ? nullptr : fragment,
+        .vertex = entry->name,
+        .fragment = fragment ? fragment->name : nullptr,
         .buffers[0].stride = mesh->stride,
-        .cull = m->desc.cull,
+        .cull = pass->shows_both_faces ? COG_GFX_CULL_NONE : m->desc.cull,
         .front_clockwise = mirrored,
         .depth = targets->depth,
         .depth_compare = depth ? m->desc.depth_compare : COG_GFX_COMPARE_DEFAULT,
         .depth_write = depth && !m->desc.no_depth_write,
+        .depth_bias = pass->depth_bias,
+        .depth_bias_slope = pass->depth_bias_slope,
         .samples = targets->samples,
     };
     // Integer targets take no blending.
@@ -809,7 +832,7 @@ static scene_mesh_pipeline make_pipeline(const material *m, cog_gfx_shader shade
             continue;
         }
         if (!has_location) {
-            fail(m, "%s reads location %u, which the mesh's layout does not have", vertex, location);
+            fail(m, "%s reads location %u, which the mesh's layout does not have", entry->name, location);
             return (scene_mesh_pipeline){};
         }
         cog_gfx_vertex_layout *layout = &desc.buffers[attribute_count / 8];
@@ -828,77 +851,141 @@ static bool has_same_flags(scene_flag_names a, scene_flag_names b) {
     return a.size == b.size && (!a.size || !memcmp(a.text, b.text, a.size));
 }
 
-// m's variant as scene_material_pipeline describes it, made the first time it is asked for: NULL while its shader's is
-// pending. It stays in place until the next call.
-static const variant *find_variant(material *m, const char *pass, const scene_mesh *mesh, bool mirrored, bool is_fading,
-                                   scene_flag_names given, const cog_gfx_targets *targets) {
+// What a material is drawn for in a pass, as scene_material_pipeline takes it.
+typedef struct drawn_for {
+    const cog_scene_pass *pass;
+    const scene_mesh *mesh;
+    const char *mesh_flag; // mesh's, NULL where the shader does not test it
+    bool mirrored;
+    scene_flag_names given;
+    const cog_gfx_targets *targets;
+} drawn_for;
+
+static bool is_variant_for(const variant *v, const material *m, const drawn_for *wanted, bool is_fading,
+                           bool is_shadowed) {
+    return v->mirrored == wanted->mirrored && v->is_fading == is_fading && v->is_shadowed == is_shadowed &&
+           v->mesh_flag == wanted->mesh_flag && v->texture_count == m->texture_count &&
+           !memcmp(&v->targets, wanted->targets, sizeof v->targets) && strcmp(v->pass, wanted->pass->name) == 0 &&
+           v->shows_both_faces == wanted->pass->shows_both_faces && v->depth_bias == wanted->pass->depth_bias &&
+           v->depth_bias_slope == wanted->pass->depth_bias_slope &&
+           !memcmp(&v->layout, &wanted->mesh->layout, sizeof v->layout) && has_same_flags(v->given, wanted->given);
+}
+
+// Adds m's variant for wanted, yet to be made.
+static variant *add_variant(material *m, const drawn_for *wanted, bool is_fading, bool is_shadowed) {
     const cog_core_api *core = core_api;
-    const cog_wgsl_reflection *reflection = gfx_api->shader_reflection(m->desc.shader);
-    const char *mesh_flag = mesh->flag && scene_flag_is_tested(reflection, mesh->flag) ? mesh->flag : nullptr;
-    for (uint32_t i = 0; i < m->count; i++) {
-        const variant *v = &m->variants[i];
-        if (v->mirrored == mirrored && v->is_fading == is_fading && v->mesh_flag == mesh_flag &&
-            v->texture_count == m->texture_count && !memcmp(&v->targets, targets, sizeof v->targets) &&
-            strcmp(v->pass, pass) == 0 &&
-            !memcmp(&v->layout, &mesh->layout, sizeof v->layout) && has_same_flags(v->given, given))
-            return v;
-    }
-    // Asked for again at the next frame while the variant is pending.
-    cog_gfx_shader shader = scene_variant_get(m->desc.shader, &(scene_variant_traits){
-                                                                  .layout = &mesh->layout,
-                                                                  .textures = m->textures,
-                                                                  .texture_count = m->texture_count,
-                                                                  .alpha_cutoff = m->desc.alpha_cutoff,
-                                                                  .features = m->desc.features,
-                                                                  .feature_count = m->desc.feature_count,
-                                                                  .given = given,
-                                                                  .mesh_flag = mesh_flag,
-                                                                  .is_fading = is_fading,
-                                                              });
-    if (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING) return nullptr;
     if (m->count == m->capacity) {
         m->capacity = m->capacity ? m->capacity * 2 : 4;
         m->variants = core->realloc(m->variants, m->capacity * sizeof *m->variants);
     }
-    size_t length = strlen(pass) + 1;
+    size_t length = strlen(wanted->pass->name) + 1;
+    scene_flag_names given = wanted->given;
     if (given.size) given.text = memcpy(core->alloc(given.size), given.text, given.size);
     variant *v = &m->variants[m->count++];
     *v = (variant){
-        .pass = memcpy(core->alloc(length), pass, length),
-        .layout = mesh->layout,
-        .mesh_flag = mesh_flag,
-        .mirrored = mirrored,
+        .pass = memcpy(core->alloc(length), wanted->pass->name, length),
+        .shows_both_faces = wanted->pass->shows_both_faces,
+        .depth_bias = wanted->pass->depth_bias,
+        .depth_bias_slope = wanted->pass->depth_bias_slope,
+        .layout = wanted->mesh->layout,
+        .mesh_flag = wanted->mesh_flag,
+        .mirrored = wanted->mirrored,
         .is_fading = is_fading,
-        .targets = *targets,
+        .is_shadowed = is_shadowed,
+        .targets = *wanted->targets,
         .texture_count = m->texture_count,
         .given = given,
-        .drawn_with = make_pipeline(m, shader, pass, mesh, mirrored, targets),
     };
     return v;
 }
 
-scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
-                                            bool mirrored, bool is_fading, scene_flag_names given,
-                                            const cog_gfx_targets *targets, const char *call) {
-    struct material *m = scene_find_ready(material.id, &material_type, call);
-    if (!m) return (scene_mesh_pipeline){};
-    cog_resource_state state = COG_RESOURCE_READY;
-    take_waiting(m);
-    drop_lost(m);
+// m's pipeline for wanted, with its state: FAILED where its shader's variant failed, and READY, the pipeline 0, where m
+// is skipped in the pass, as it is then by any other variant. One not asked for before is asked for where may_ask is
+// set, and else PENDING, as is one whose shader's variant is.
+static scene_mesh_pipeline find_pipeline(material *m, const drawn_for *wanted, bool is_fading, bool is_shadowed,
+                                         bool may_ask, cog_resource_state *state) {
+    *state = COG_RESOURCE_PENDING;
+    variant *v = nullptr;
+    for (uint32_t i = 0; i < m->count && !v; i++)
+        if (is_variant_for(&m->variants[i], m, wanted, is_fading, is_shadowed)) v = &m->variants[i];
+    if (!v && !may_ask) return (scene_mesh_pipeline){};
+    if (!v) v = add_variant(m, wanted, is_fading, is_shadowed);
+    if (!v->is_made) {
+        // Asked for again at the next frame while the variant is pending.
+        cog_gfx_shader shader = scene_variant_get(m->desc.shader, &(scene_variant_traits){
+                                                                      .layout = &v->layout,
+                                                                      .textures = m->textures,
+                                                                      .texture_count = m->texture_count,
+                                                                      .alpha_cutoff = m->desc.alpha_cutoff,
+                                                                      .features = m->desc.features,
+                                                                      .feature_count = m->desc.feature_count,
+                                                                      .given = v->given,
+                                                                      .mesh_flag = v->mesh_flag,
+                                                                      .is_fading = is_fading,
+                                                                      .is_shadowed = is_shadowed,
+                                                                  });
+        if (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING) return (scene_mesh_pipeline){};
+        v->drawn_with = make_pipeline(m, shader, wanted->pass, wanted->mesh, wanted->mirrored, is_fading,
+                                      wanted->targets);
+        v->is_made = true;
+        v->is_skipped = !v->drawn_with.pipeline.id && gfx_api->shader_get_state(shader) == COG_RESOURCE_READY;
+    }
+    const cog_gfx_pipeline made = v->drawn_with.pipeline;
+    *state = v->is_skipped ? COG_RESOURCE_READY
+             : made.id     ? gfx_api->pipeline_get_state(made)
+                           : COG_RESOURCE_FAILED;
+    return v->drawn_with;
+}
+
+// The same, reading shadows or not, for what fades or not: where the one that fades is not ready, the one that does not
+// in its place, whose state is then given.
+static scene_mesh_pipeline choose_pipeline(material *m, const drawn_for *wanted, bool is_fading, bool is_shadowed,
+                                           bool may_ask, cog_resource_state *state) {
+    cog_resource_state fading_state = COG_RESOURCE_PENDING;
     if (is_fading && m->fade != SCENE_FADE_NONE) {
-        const variant *fading = find_variant(m, pass, mesh, mirrored, true, given, targets);
-        const cog_gfx_pipeline made = fading ? fading->drawn_with.pipeline : (cog_gfx_pipeline){};
-        state = made.id ? gfx_api->pipeline_get_state(made) : fading ? COG_RESOURCE_FAILED : COG_RESOURCE_PENDING;
-        if (state == COG_RESOURCE_READY) {
-            m->fade = SCENE_FADE_READY;
-            return fading->drawn_with;
+        const scene_mesh_pipeline fading = find_pipeline(m, wanted, true, is_shadowed, may_ask, &fading_state);
+        if (fading_state == COG_RESOURCE_READY) {
+            // Skipped in this pass, m may fade in another.
+            if (fading.pipeline.id) m->fade = SCENE_FADE_READY;
+            *state = fading_state;
+            return fading;
         }
     }
-    const variant *whole = find_variant(m, pass, mesh, mirrored, false, given, targets);
-    if (!whole) return (scene_mesh_pipeline){};
-    // Where neither has one, m is skipped in the pass, and may fade in another.
-    if (state == COG_RESOURCE_FAILED && whole->drawn_with.pipeline.id) m->fade = SCENE_FADE_NONE;
-    return whole->drawn_with;
+    const scene_mesh_pipeline whole = find_pipeline(m, wanted, false, is_shadowed, may_ask, state);
+    // Where both failed, m may fail by its shadows alone, and fade without.
+    if (fading_state == COG_RESOURCE_FAILED && *state == COG_RESOURCE_READY) m->fade = SCENE_FADE_NONE;
+    return whole;
+}
+
+scene_mesh_pipeline scene_material_pipeline(cog_material material, const cog_scene_pass *pass,
+                                            const scene_mesh *mesh, bool mirrored, bool is_fading,
+                                            scene_flag_names given, const cog_gfx_targets *targets, const char *call) {
+    struct material *m = scene_find_ready(material.id, &material_type, call);
+    if (!m) return (scene_mesh_pipeline){};
+    take_waiting(m);
+    drop_lost(m);
+    const cog_wgsl_reflection *reflection = gfx_api->shader_reflection(m->desc.shader);
+    const drawn_for wanted = {
+        .pass = pass,
+        .mesh = mesh,
+        .mesh_flag = mesh->flag && scene_flag_is_tested(reflection, mesh->flag) ? mesh->flag : nullptr,
+        .mirrored = mirrored,
+        .given = given,
+        .targets = targets,
+    };
+    cog_resource_state state, shadowed_state = COG_RESOURCE_FAILED;
+    const bool is_shadowed = pass->is_shadowed && scene_flag_is_tested(reflection, scene_shadowed_flag);
+    if (is_shadowed) {
+        const scene_mesh_pipeline shadowed = choose_pipeline(m, &wanted, is_fading, true, true, &shadowed_state);
+        if (shadowed_state == COG_RESOURCE_READY) return shadowed;
+    }
+    const scene_mesh_pipeline plain =
+        choose_pipeline(m, &wanted, is_fading, false, shadowed_state == COG_RESOURCE_FAILED, &state);
+    if (is_shadowed && shadowed_state == COG_RESOURCE_FAILED && state == COG_RESOURCE_READY && !m->warned_of_shadows) {
+        m->warned_of_shadows = true;
+        fail(m, "its shader failed with %s, so it is drawn without shadows", scene_shadowed_flag);
+    }
+    return plain;
 }
 
 bool scene_material_check_group_3(cog_material material, cog_entity entity, const char *call) {
@@ -1006,6 +1093,16 @@ bool scene_material_has_ready_bindings(cog_material material, const char *call) 
         if (state == COG_RESOURCE_PENDING || (state == COG_RESOURCE_FAILED && !n->default_texture)) return false;
     }
     return m->has_ready_bindings = true;
+}
+
+uint64_t scene_material_mix_bindings(cog_material material, uint64_t number, const char *call) {
+    struct material *m = scene_find_ready(material.id, &material_type, call);
+    for (uint32_t i = 0; m && i < m->binding_count; i++) {
+        if (m->bindings[i].slot < 0) continue;
+        const cog_gfx_bind bind = find_drawn_bind(&m->bindings[i]);
+        number = scene_mix_bind(number, &bind);
+    }
+    return number;
 }
 
 void scene_material_set_group_1(cog_material material, const char *call) {

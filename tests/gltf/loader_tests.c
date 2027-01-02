@@ -1845,7 +1845,7 @@ static void check_properties(void) {
             NODE(2, ", \"name\": \"D\\u00f6or\"") ", "
             NODE(3, ", \"mesh\": 1, \"extensions\": {\"KHR_node_visibility\": {\"visible\": false}}"
                     EXTRAS("\"game.spawn\": {\"team\": 1}, \"cog_visibility\": {\"layers\": 2}, "
-                           "\"cog_transform\": {\"scale\": [2, 2, 2]}")) ", "
+                           "\"cog_transform\": {\"scale\": [2, 2, 2]}, \"cog_no_shadow\": {}")) ", "
             NODE(4, ", \"name\": \"D\\u00f6or\", \"mesh\": 0" EXTRAS("\"game.spawn\": {\"team\": 7}, \"game.spawn\": "
                                                                        "{\"delay\": 5}")) "]")));
     CHECK_EQ_STR("", logged);
@@ -1886,6 +1886,7 @@ static void check_properties(void) {
         const cog_transform *transform = ecs_api->entity_read(world, hidden, scene_api->transform_component());
         CHECK_EQ_FLOAT(3, transform->position.x, 0);
         CHECK_EQ_FLOAT(2, transform->scale.x, 0);
+        CHECK(ecs_api->entity_read(world, hidden, scene_api->no_shadow_component()));
         const cog_entity primitive = scene_api->node_get_first_child(world, hidden);
         CHECK(primitive.index);
         CHECK(!ecs_api->entity_read(world, primitive, spawn_component));

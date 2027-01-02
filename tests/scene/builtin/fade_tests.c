@@ -231,6 +231,9 @@ static void fading_first(void) {
     CHECK_EQ_UINT(counts[0], counts[1] + counts[2]);
     CHECK_EQ_UINT(0, counts[3]);
     destroy_entity(scene_world, entity);
+    // Or its pipeline would be made in the same render as the next one's, whose answer may come before its own on the
+    // web, where the picture waits for both.
+    CHECK(settle_variants());
 
     // The other way round: green's is ready, and that of a red drawn before only whole is not.
     const cog_material late = make_material(shaders[0], COG_GFX_BLEND_ADD, "", false, color);

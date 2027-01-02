@@ -3,6 +3,7 @@
 #ifndef COG_SCENE_H
 #define COG_SCENE_H
 
+#include "scene/content_number.h"
 #include "scene/linear_color.h"
 #include "scene/nearest_point.h"
 #include "ecs/api.h"
@@ -78,6 +79,11 @@ COG_THREADSAFE void scene_material_lods_destroy(cog_material_lods lods);
 cog_component scene_smallest_size_component(void);
 COG_THREADSAFE void scene_set_smallest_size(float pixels);
 COG_THREADSAFE void scene_set_detail_fade(float part);
+cog_component scene_no_shadow_component(void);
+cog_component scene_camera_shadows_component(void);
+COG_THREADSAFE void scene_set_shadow_settings(const cog_shadow_settings *settings);
+COG_THREADSAFE cog_shadow_settings scene_get_shadow_settings(void);
+void scene_draw_shadows(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass);
 void scene_node_set_parent(cog_world world, cog_entity node, cog_entity parent);
 void scene_node_set_parent_after(cog_world world, cog_entity node, cog_entity parent, cog_entity after);
 void scene_node_destroy_subtree(cog_world world, cog_command_buffer buffer, cog_entity node);
@@ -128,7 +134,7 @@ bool scene_is_component_derived(void *payload, cog_world world, cog_entity entit
 typedef struct scene_component_ids {
     cog_component transform, node, visibility, draw_order, mesh, material, camera, light, sprite, text, sound_emitter,
         animation_state, world_transform, bounds, sprite_data, text_data, clip, tint, local_bounds, mesh_lods,
-        material_lods, smallest_size;
+        material_lods, smallest_size, no_shadow, camera_shadows;
     // Scene's own, which cog.h leaves out: on each entity carrying cog_transform and cog_mesh, or cog_local_bounds in
     // its place, so cog_world_transform once derived, its scene_gpu_entity, which scene_update derives after packing
     // its animations; and on each entity drawing a sprite or a text, its scene_atlas, which scene_update derives with
@@ -277,6 +283,25 @@ static inline cog_box scene_box_transform(cog_box box, cog_mat4 m) {
     return (cog_box){{lo[0], lo[1], lo[2]}, {hi[0], hi[1], hi[2]}};
 }
 
+// Whether ray's line is in box anywhere from *enter to *leave along it, by the slab method, both of them narrowed to
+// there. A line in a slab's plane is inside it or not.
+static inline bool scene_cross_box(cog_ray ray, cog_box box, float *enter, float *leave) {
+    const float origin[3] = {ray.origin.x, ray.origin.y, ray.origin.z};
+    const float direction[3] = {ray.direction.x, ray.direction.y, ray.direction.z};
+    const float min[3] = {box.min.x, box.min.y, box.min.z}, max[3] = {box.max.x, box.max.y, box.max.z};
+    for (int axis = 0; axis < 3; axis++) {
+        if (direction[axis] == 0) {
+            if (origin[axis] < min[axis] || origin[axis] > max[axis]) return false;
+            continue;
+        }
+        float to_min = (min[axis] - origin[axis]) / direction[axis];
+        float to_max = (max[axis] - origin[axis]) / direction[axis];
+        *enter = fmaxf(*enter, fminf(to_min, to_max));
+        *leave = fminf(*leave, fmaxf(to_min, to_max));
+    }
+    return *enter <= *leave;
+}
+
 // Calls fn over ranges of count chunks, first to end, that cover them all, on several threads where they are many, and
 // waits for it: fn writes only what is its range's own.
 void scene_split_chunks(uint32_t count, void (*fn)(void *payload, uint32_t first, uint32_t end), void *payload);
@@ -285,10 +310,11 @@ void scene_split_chunks(uint32_t count, void (*fn)(void *payload, uint32_t first
 void scene_split(uint32_t count, uint32_t an_item, void (*fn)(void *payload, uint32_t first, uint32_t end),
                  void *payload);
 
-// A view's frustum: its six planes, each a normal pointing inwards, of unit length, and its offset, held by component,
-// so that a test takes several planes at once; the two past the six are zero, which nothing lies outside.
+// What a view is culled by: count planes, 16 at most, a frustum's six, each a normal pointing inwards, of unit length,
+// and its offset, held by component, so that a test takes 8 at once. The rest are zero, which nothing lies outside.
 typedef struct scene_frustum {
-    float x[8], y[8], z[8], offset[8];
+    float x[16], y[16], z[16], offset[16];
+    uint32_t count;
 } scene_frustum;
 
 // The frustum of view_projection, whose clip space has depth 0 to 1.
@@ -297,17 +323,23 @@ scene_frustum scene_frustum_of(cog_mat4 view_projection);
 // Whether a sphere at center of radius reaches f: it lies on no plane's outer side.
 bool scene_frustum_reaches_sphere(const scene_frustum *f, cog_vec3 center, float radius);
 
-// Whether box reaches f: it lies wholly on no plane's outer side. A box crossing an edge reaches it.
-static inline bool scene_frustum_reaches_box(const scene_frustum *f, cog_box box) {
+// Whether box lies wholly on the outer side of one of f's 8 planes from first on.
+static inline bool scene_is_box_outside(const scene_frustum *f, uint32_t first, const cog_box *box) {
     int outside = 0;
-    for (int i = 0; i < 8; i++) {
+    for (uint32_t i = first; i < first + 8; i++) {
         // At the box's corner farthest along the plane's normal: if it lies outside, the whole box does.
-        float x0 = f->x[i] * box.min.x, x1 = f->x[i] * box.max.x;
-        float y0 = f->y[i] * box.min.y, y1 = f->y[i] * box.max.y;
-        float z0 = f->z[i] * box.min.z, z1 = f->z[i] * box.max.z;
+        float x0 = f->x[i] * box->min.x, x1 = f->x[i] * box->max.x;
+        float y0 = f->y[i] * box->min.y, y1 = f->y[i] * box->max.y;
+        float z0 = f->z[i] * box->min.z, z1 = f->z[i] * box->max.z;
         outside |= (x0 > x1 ? x0 : x1) + (y0 > y1 ? y0 : y1) + (z0 > z1 ? z0 : z1) + f->offset[i] < 0;
     }
-    return !outside;
+    return outside;
+}
+
+// Whether box reaches f: it lies wholly on no plane's outer side. A box crossing an edge reaches it. The first 8 planes
+// apart from the rest, which few views have, and not in a loop, by which every view's would take longer.
+static inline bool scene_frustum_reaches_box(const scene_frustum *f, cog_box box) {
+    return !scene_is_box_outside(f, 0, &box) && (f->count <= 8 || !scene_is_box_outside(f, 8, &box));
 }
 
 // Rendering (render.c): each scene's clock, ambient light and what its frame's first draw made for the frame, kept
@@ -410,6 +442,8 @@ typedef struct scene_moved {
     scene_moved_entity *given; // each entity's, by its slot in the mirror; NULL where the hook has no subscribers
     uint32_t step_count;       // given a place in the frame, the first, nobody's, among them
     cog_joint_matrix *written; // what the CPU writes in the frame, matrices and places, a step each
+    uint64_t *written_numbers; // for each of those, 0 for one that goes on what is before it, 1 where a thing's begin,
+                               // and there, once asked for, the content number of all of that
     uint32_t written_count, written_capacity;
     scene_moved_run *runs;
     uint32_t run_count, run_capacity, uploaded_run; // those before uploaded_run have gone up
@@ -424,6 +458,12 @@ typedef struct scene_moved {
 void scene_moved_begin_frame(scene_moved *moved);
 
 void scene_moved_free(scene_moved *moved);
+
+// Tells moved that a thing's joints' matrices begin at first_joint.
+void scene_moved_mark_joints(scene_moved *moved, uint32_t first_joint);
+
+// The content number of the joints' matrices that begin at first_joint, marked, up to where another thing's begin.
+uint64_t scene_moved_get_joints_number(scene_moved *moved, uint32_t first_joint);
 
 // The number of an instance given places, moved vertices' among them, which leads cog:wgsl/moved to a copy of them in
 // the buffer, so before the upload. That of one given no vertices is its first_joint alone.
@@ -494,6 +534,9 @@ const scene_inspected_pass *scene_inspection(uint32_t *count);
 // camera's projection over a viewport of width by height pixels: its defaults applied, and orthographic height 0 the
 // viewport's height, so one unit is one pixel.
 cog_mat4 scene_camera_projection(const cog_camera *camera, float width, float height);
+
+// camera's near plane in x and its far one in y, its defaults applied.
+cog_vec2 scene_camera_get_planes(const cog_camera *camera);
 
 // The view and projection of camera on its entity of world through viewport, in pixels, and its place in the world:
 // false while the viewport has no size.
@@ -585,7 +628,7 @@ static_assert(sizeof(scene_light) == 64);
 // A scene's lights as its update collected them, and each camera's visible ones, kept until its next update with its
 // rendering state, from the scene's create to its destroy.
 typedef struct scene_lights {
-    scene_light *lights;     // in the order the lights query hands them out
+    scene_light *lights;     // those that ask for shadows first, since shadows.c tells of a view's first ones alone
     cog_entity *entities;    // each light's entity
     uint32_t count, capacity;
     // Each camera's visible lights' entities: cameras[i]'s are the visible_counts[i] from visible + i * count.
@@ -594,12 +637,14 @@ typedef struct scene_lights {
     uint32_t camera_count, camera_capacity;
     cog_entity *visible;
     uint32_t visible_capacity;
+    bool has_asked_for_shadows; // once a directional or a spot light with cast_shadows was collected, shown or not
 } scene_lights;
 
 void scene_lights_free(scene_lights *lights);
 
 // Collects the lights query, the scene's lights query, hands out into lights, from the world transforms the update
-// derived, but for those it derived not shown, the cameras' visible lights kept before dropped.
+// derived, but for those it derived not shown, the cameras' visible lights kept before dropped. Notes the first that
+// asks for shadows, those not shown among them.
 void scene_lights_collect(scene_lights *lights, cog_query query);
 
 // The indices of the lights a view of view_projection sees, into indices, with room for all of lights', and their
@@ -613,13 +658,83 @@ void scene_lights_keep_visible(scene_lights *lights, cog_entity camera, cog_mat4
 // scene's lights (render.c), NULL if scene cannot be used.
 scene_lights *scene_get_lights(cog_scene scene, const char *call);
 
+// What a file's cog_camera_shadows has for a field it leaves out, and a new game's settings for every camera.
+constexpr cog_camera_shadows scene_default_camera_shadows = {
+    .cascades = 4, .distance = 500, .cascade_split = 1.f / 3, .cascade_blend = .1f, .distance_fade = .1f,
+    .suns = 1, .spot_lights = true};
+
+// Shadows (shadow_calls.c): what cog_shadows_register, in shadows.c, gives scene, which names nothing of theirs.
+typedef struct scene_shadow_hooks {
+    const char *wgsl; // cog:wgsl/shadows
+    // scene_api's two, each refusal but that of a game without shadows the first's. From any thread.
+    void (*set_settings)(const cog_shadow_settings *settings);
+    cog_shadow_settings (*get_settings)(void);
+    // scene_api->draw_shadows, what it refuses among it. What pass's bindings point at stays as it is until the next call.
+    void (*draw)(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass);
+    void (*forget_scene)(cog_scene scene); // as it is destroyed
+    void (*release)(void);                 // at scene's shutdown
+} scene_shadow_hooks;
+
+// Fills them, for cog_shadows_register, before scene embeds its WGSL: later it ends the process with a fatal log.
+void scene_fill_shadow_hooks(const scene_shadow_hooks *filled);
+
+// The text of cog:wgsl/shadows, the hooks' or, without them, one by which everything is lit. From any thread.
+const char *scene_get_shadows_wgsl(void);
+
+// Logs, once, what to call, as a light first asks for shadows where none are registered.
+void scene_check_shadows_registered(void);
+
+// The size of what targets draw into, {0, 0} where they name no texture: false while it is not known, its texture not
+// ready or stale.
+bool scene_get_targets_size(const cog_gfx_pass *targets, cog_size *size);
+
+// The hooks' other two, where they are filled.
+void scene_forget_shadows(cog_scene scene);
+void scene_release_shadows(void);
+
+typedef enum scene_map_content {
+    SCENE_MAP_EMPTY,    // nothing casts
+    SCENE_MAP_KEPT,     // the map shows it all already
+    SCENE_MAP_LAID_OUT, // it is to be drawn
+} scene_map_content;
+
+// Lays out what casts a shadow for pass, a pass named "depth" of a light's view (render.c), by which scene_draw then draws
+// it, in any texture: all that such a pass draws but what has a cog_no_shadow, or stands under smallest_size pixels large
+// by pass's detail, which is set, 0 for none, of which COG_SCENE_DRAW_HOOK's subscribers are not told. It is culled by
+// swept, or for NULL by the frustum of its matrices. A directional light's projection is orthographic, its near plane
+// at 0. What swept leaves may stand before that, and so pass is given the projection with its near plane right before
+// the nearest of what casts that stands before the map, by its box, before COG_SCENE_DRAW_HOOK's subscribers read it. A
+// spot light's is a perspective one, which stays as it is. Where nothing casts pass is left as it was.
+// Where number is given it has the content number of what the map holds, drawn by the same view, or 0 for none, and is
+// given that of what it is to show, drawn into depth's format by the pipelines there are: where the two are one nothing
+// is laid out. 0 again where that cannot be told: for a thing of a game's own shader, one whose id does not begin with
+// "cog:", and while what something binds is not ready. For shadows alone, in the render, outside any pass.
+scene_map_content scene_lay_out_casters(cog_scene scene, cog_scene_pass *pass, const scene_frustum *swept,
+                                        float smallest_size, cog_gfx_format depth, uint64_t *number);
+
+// Asks for the pipelines that scene_draw would draw pass with, one of depth alone that it has just drawn, into a target
+// of depth's format and by pass's bias: false while one that no other stands in for is still compiled. One that failed is
+// not waited for.
+bool scene_make_pipelines(cog_scene scene, const cog_scene_pass *pass, cog_gfx_format depth);
+
+// Whether the view of pass shows a thing that light lights, by its layers and its range, and that reads shadows, its
+// shader testing IS_SHADOWED. That view is laid out for it, as scene_draw of pass then finds it in the frame, so asking
+// before the maps are drawn works nothing out twice. For shadows alone, in the render, outside any pass.
+bool scene_shows_receiver(cog_scene scene, const cog_scene_pass *pass, const scene_light *light);
+
+// The same of an orthographic camera's view, and where along it they stand: narrows *from and *to, metres along middle,
+// to what holds the part before the picture of each one's box, and seldom to more. middle is the line through the middle
+// of the picture, and side and up go from there to its right edge and to its upper one.
+bool scene_find_receivers(cog_scene scene, const cog_scene_pass *pass, const scene_light *light, cog_ray middle,
+                          cog_vec3 side, cog_vec3 up, float *from, float *to);
+
 // Scene's embedded resources (api.md, Resources): "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite",
 // "cog:shaders/text", "cog:shaders/clear", "cog:shaders/debug", "cog:materials/default" and the meshes
 // "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call
 // that may need them: a scene's create, a mesh's get, or a material's create or get, which first embeds
-// "cog:wgsl/scene", "cog:wgsl/lighting", "cog:wgsl/material", "cog:wgsl/moved", "cog:wgsl/packed_normal",
-// "cog:wgsl/morph", "cog:wgsl/skin", "cog:wgsl/face_camera", "cog:wgsl/fade", "cog:wgsl/sprite" and "cog:wgsl/text"
-// through gfx_api->embed_wgsl.
+// "cog:wgsl/scene", "cog:wgsl/lighting", "cog:wgsl/shadows", "cog:wgsl/material", "cog:wgsl/moved",
+// "cog:wgsl/packed_normal", "cog:wgsl/morph", "cog:wgsl/skin", "cog:wgsl/face_camera", "cog:wgsl/fade",
+// "cog:wgsl/sprite" and "cog:wgsl/text" through gfx_api->embed_wgsl.
 COG_THREADSAFE void scene_embed(void);
 
 // A texture of group 1 that a built-in shader's material takes while it sets none of that name: an embedded one's id.
@@ -648,10 +763,14 @@ typedef struct scene_variant_traits {
     scene_flag_names given;        // by scene_api->drawing_add
     const char *mesh_flag;         // by who made the mesh, NULL for none
     bool is_fading;                // IS_FADING
+    bool is_shadowed;              // IS_SHADOWED
 } scene_variant_traits;
 
 // The flag of the variant for the two levels of what fades, by which cog:wgsl/fade drops pixels.
 constexpr char scene_fading_flag[] = "IS_FADING";
+
+// The flag of the variant that reads shadows, in a pass with is_shadowed, which cog:wgsl/shadows tests.
+constexpr char scene_shadowed_flag[] = "IS_SHADOWED";
 
 // shader's variant for what is drawn of traits, made the first time it is asked for, PENDING until it has compiled,
 // and shared by all that have the same of the flags shader tests: shader itself where they have none of them, and while
@@ -732,6 +851,11 @@ COG_THREADSAFE cog_material scene_material_make(cog_resource res, const cog_mate
 // made from. The main thread's.
 bool scene_material_desc(cog_material material, cog_material_desc *desc, const char *call);
 
+// Whether a pass named "depth" draws what has a material of desc.
+static inline bool scene_is_drawn_in_depth(const cog_material_desc *desc) {
+    return desc->blend == COG_GFX_BLEND_NONE && !desc->no_depth_write;
+}
+
 // A pipeline that draws a mesh. Where its shader reads the joints or the weights, locations 5 and 6, that the mesh does
 // not have, it reads zeros in their place, one element of scene_zeros_size bytes for every vertex, from the vertex
 // buffer slot zeros_slot, the first past the mesh's.
@@ -750,19 +874,27 @@ typedef enum scene_fade_state : uint8_t {
     SCENE_FADE_NONE, // its shader does not test IS_FADING, or a variant for it failed: it goes and comes at once
 } scene_fade_state;
 
-// The pipeline that draws mesh with material, its render state, in the pass named pass into targets of those formats
-// and samples, made the first time it is asked for and kept with the material: one for each pass, mesh layout, mirrored
-// or not, fading or not, targets, count of the textures the material sets and flags given with the entity's drawing,
-// from its shader's variant for mesh, it and them. is_fading is for a level of what fades: until the one for it is
-// ready, and for good where that failed, the one that does not fade is given in its place. mirrored is for entities
-// whose world transforms mirror mesh, turning its triangles' winding around: their front faces are clockwise. Its
-// fragment entry point is fs_<pass>, or none where the shader has no fs_<pass>, drawing depth only and leaving any
-// colour targets as they are. 0 while the material or that variant is not ready, for 0 silently and a stale handle
-// failing call, and where the material is skipped in the pass: the variant failed, or has no vs_<pass>, silently, or it
-// reads a location mesh does not have, but for 5 and 6, logged once. The render callback's.
-scene_mesh_pipeline scene_material_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
-                                            bool mirrored, bool is_fading, scene_flag_names given,
-                                            const cog_gfx_targets *targets, const char *call);
+// Whether pass is the one named "depth", which draws what is solid, whatever entry points its shader has.
+bool scene_is_depth_pass(const cog_scene_pass *pass);
+
+// The pipeline that draws mesh with material, its render state, in pass into targets of those formats and samples, made
+// the first time it is asked for and kept with the material: one for each pass's name, whether it shows both faces, its
+// bias, mesh layout, mirrored or not, fading or not, targets, count of the textures the material sets and flags given
+// with the entity's drawing, from its shader's variant for mesh, it and them. is_fading is for a level of what fades:
+// until the one for it is ready, and for good where that failed, the one that does not fade is given in its place.
+// Where pass reads shadows and the shader tests IS_SHADOWED, it is for a variant with them: until one of its own is
+// ready, the one without shadows is given in its place where it was asked for before, and else nothing is, and only
+// once that failed, which is logged once for the material, is the one without asked for. mirrored is for entities whose
+// world transforms mirror mesh, turning its triangles' winding around: their front faces are clockwise. Its fragment
+// entry point is fs_<pass>, or none where the shader has no fs_<pass>, drawing depth only and leaving any colour
+// targets as they are. In the pass "depth" those of "color" stand in for the ones the shader lacks, the fragment one
+// only where the material has a cutoff or is_fading. 0 while the material or that variant is not ready, for 0 silently
+// and a stale handle failing call, and where the material is skipped in the pass: the variant failed, or has no
+// vs_<pass>, or the pass is "depth" and the material is blended or writes no depth, silently, or it reads a location
+// mesh does not have, but for 5 and 6, logged once. The render callback's.
+scene_mesh_pipeline scene_material_pipeline(cog_material material, const cog_scene_pass *pass,
+                                            const scene_mesh *mesh, bool mirrored, bool is_fading,
+                                            scene_flag_names given, const cog_gfx_targets *targets, const char *call);
 
 // Whether material's shader declares anything in group 3, for what is given with entity's drawing: where it does not, a
 // warning naming both, once for the material. True while the shader is not ready. The render callback's.
@@ -784,6 +916,15 @@ bool scene_material_ready(cog_material material, cog_component *instance_compone
 // slot's default is drawn in its place. Each is asked about only until all are, and again once one is set or the
 // device was lost. A stale handle fails call. The render callback's, or a gather's, one thread at a time.
 bool scene_material_has_ready_bindings(cog_material material, const char *call);
+
+// number with all that material, a ready one, binds, its vars among it, after it. The render callback's.
+uint64_t scene_material_mix_bindings(cog_material material, uint64_t number, const char *call);
+
+// number with bind after it, its data by its bytes.
+static inline uint64_t scene_mix_bind(uint64_t number, const cog_gfx_bind *bind) {
+    const uint64_t numbers[] = {bind->buffer.id, bind->offset, bind->size, bind->texture.id, bind->sampler.id};
+    return scene_mix_bytes(scene_mix_bytes(number, numbers, sizeof numbers), bind->data.ptr, bind->data.size);
+}
 
 // The instance components every material made so far names, each once, in the order first named: up to capacity of
 // them into components, giving how many there are. From any thread.

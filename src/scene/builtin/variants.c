@@ -34,6 +34,7 @@ static bool has_flag(const scene_variant_traits *traits, const char *flag) {
     if (traits->alpha_cutoff != 0 && scene_is_flag_for(flag, "alpha_cutoff")) return true;
     if (traits->mesh_flag && strcmp(traits->mesh_flag, flag) == 0) return true;
     if (traits->is_fading && strcmp(scene_fading_flag, flag) == 0) return true;
+    if (traits->is_shadowed && strcmp(scene_shadowed_flag, flag) == 0) return true;
     for (uint32_t location = 1; location < sizeof attributes / sizeof *attributes; location++)
         if (scene_layout_has_attribute(traits->layout, location) && scene_is_flag_for(flag, attributes[location]))
             return true;

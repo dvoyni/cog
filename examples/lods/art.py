@@ -767,10 +767,11 @@ def write_meadow():
     model.write()
 
 
-write_trees()
-write_rock()
-write_statue()
-write_colonnade()
-write_walker()
-write_grass()
-write_meadow()
+if __name__ == "__main__":   # not where another example's script takes what is above
+    write_trees()
+    write_rock()
+    write_statue()
+    write_colonnade()
+    write_walker()
+    write_grass()
+    write_meadow()

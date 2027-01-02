@@ -227,6 +227,17 @@ static inline bool settle_embedded(const char *id, const cog_resource_type *type
     "}\n"
     "@fragment fn fs_color(in: Out) -> @location(0) vec4f { return instances[cog_slot(in.i)]; }\n";
 
+static inline cog_light *write_light(cog_entity light) {
+    return ecs_api->entity_write(scene_world, light, scene_api->light_component());
+}
+
+// Has each shadow's map drawn in every frame, for a test that looks at the passes that draw them.
+static inline void redraw_every_map(void) {
+    cog_shadow_settings settings = scene_api->get_shadow_settings();
+    settings.always_redraw = true;
+    scene_api->set_shadow_settings(&settings);
+}
+
 // The passes the last frame that drew any drew, read through scene's inspection hook, failing the test unless there
 // are count.
 static inline const scene_inspected_pass *passes_drawn(uint32_t count) {
@@ -235,6 +246,14 @@ static inline const scene_inspected_pass *passes_drawn(uint32_t count) {
     char message[64];
     snprintf(message, sizeof message, "%u passes drawn, not %u", drawn, count);
     return test_check(drawn == count, __FILE__, __LINE__, message) ? passes : nullptr;
+}
+
+// Its mesh where pass draws entity, 0 where it does not.
+static inline uint64_t find_drawn_mesh(const scene_inspected_pass *pass, cog_entity entity) {
+    for (uint32_t d = 0; d < pass->draw_count; d++)
+        for (uint32_t i = 0; i < pass->draws[d].instance_count; i++)
+            if (same_entity(pass->draws[d].entities[i], entity)) return pass->draws[d].mesh.id;
+    return 0;
 }
 
 // Whether entity was drawn by the last frame, as the inspection hook saw it.

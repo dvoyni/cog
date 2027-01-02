@@ -6,6 +6,7 @@
 #include "gfx/api.h"
 #include "platform/api.h"
 #include "scene/api.h"
+#include "scene/content_number.h"
 #include "scene/nearest_point.h"
 #include "terrain/builtin/terrain.h"
 #include "cog.h"
@@ -95,59 +96,33 @@ static uint32_t make_number(uint32_t x, uint32_t z, uint32_t level) {
     return x | z << 12 | level << 24;
 }
 
-// A side of what a view shows, all of it where dot(normal, place) + offset is not below 0.
-typedef struct view_side {
-    cog_vec3 normal;
-    float offset;
-} view_side;
-
-constexpr uint32_t side_count = 6, all_sides = (1u << side_count) - 1;
-
-// The patches of one terrain in one view, as they are chosen. All places are counted from the terrain's corner.
+// The patches of one terrain in one view, as they are chosen. All places are counted from the terrain's corner, and so
+// are the offsets of the view's planes.
 typedef struct patch_choice {
     const terrain_resource *terrain;
     cog_scene_detail detail; // the view's
-    view_side sides[side_count];
+    const cog_vec4 *planes;  // the view's, with offsets in place of their own
+    float offsets[16];
+    uint32_t plane_count;
     uint32_t *numbers; // where the patches chosen go; NULL = they are only counted
     uint32_t count;
+    bool is_sliding; // whether a vertex of one may be on its way to the next level
 } patch_choice;
-
-// Fills choice's sides from view_projection, which takes a place counted from the terrain's corner to clip space.
-static void find_sides(patch_choice *choice, cog_mat4 view_projection) {
-    // Clip x and y reach from -w to w, and z from 0 to it.
-    static const struct {
-        float w;
-        uint32_t row;
-        float sign;
-    } sums[side_count] = {
-        {1, 0, 1}, {1, 0, -1}, // left and right
-        {1, 1, 1}, {1, 1, -1}, // bottom and top
-        {0, 2, 1}, {1, 2, -1}, // near and far
-    };
-    for (uint32_t i = 0; i < side_count; i++) {
-        float sum[4];
-        for (uint32_t column = 0; column < 4; column++) {
-            const float *m = &view_projection.m[column * 4];
-            sum[column] = sums[i].w * m[3] + sums[i].sign * m[sums[i].row];
-        }
-        choice->sides[i] = (view_side){{sum[0], sum[1], sum[2]}, sum[3]};
-    }
-}
 
 // How far off the shader may draw a vertex, since it puts a terrain at a whole grid step, a hundredth of one off at
 // most, and rounds: in grid steps.
 static const float place_margin = 0.02f;
 
-// Whether box, with the margin around it, lies wholly past one of the sides whose bits are in *crossed, out of which it
-// takes those that all of box is within, and so all that is in box.
+// Whether box, with the margin around it, lies wholly past one of the planes whose bits are in *crossed, out of which
+// it takes those that all of box is within, and so all that is in box.
 static bool is_out_of_view(const patch_choice *choice, cog_box box, uint32_t *crossed) {
     const float margin = place_margin * choice->terrain->grid_step;
     const cog_vec3 middle = cog_vec3_scale(cog_vec3_add(box.min, box.max), 0.5f);
     const cog_vec3 half = cog_vec3_add(cog_vec3_sub(box.max, middle), (cog_vec3){margin, margin, margin});
-    for (uint32_t i = 0; i < side_count; i++) {
+    for (uint32_t i = 0; i < choice->plane_count; i++) {
         if (!(*crossed & 1u << i)) continue;
-        const cog_vec3 normal = choice->sides[i].normal;
-        const float distance = cog_vec3_dot(normal, middle) + choice->sides[i].offset;
+        const cog_vec4 normal = choice->planes[i];
+        const float distance = normal.x * middle.x + normal.y * middle.y + normal.z * middle.z + choice->offsets[i];
         const float reach = fabsf(normal.x) * half.x + fabsf(normal.y) * half.y + fabsf(normal.z) * half.z;
         if (distance + reach < 0) return true;
         if (distance - reach >= 0) *crossed &= ~(1u << i);
@@ -171,16 +146,20 @@ static bool has_left_level(const patch_choice *choice, cog_box box, uint32_t lev
     return get_square_pixels(choice, level, nearest) <= 0.99f * least_square_pixels;
 }
 
-// Whether every vertex of a patch of level stays in its box as it slides. It does until it slides past the level whose
-// one square is as large as the patch, so this asks whether such a square, at the box's farthest point, is still too
-// large on the screen for that to begin. It is not in a tiny picture, or at a detail far below 1.
-static bool is_kept_in_box(const patch_choice *choice, cog_box box, uint32_t level) {
+// Whether no vertex in box has begun to slide off level's grid: whether a square of it, at the box's farthest point, is
+// still too large on the screen for that.
+static bool is_on_level(const patch_choice *choice, cog_box box, uint32_t level) {
     const cog_vec3 view = choice->detail.position;
     const cog_vec3 farthest = {view.x - box.min.x > box.max.x - view.x ? box.min.x : box.max.x,
                                view.y - box.min.y > box.max.y - view.y ? box.min.y : box.max.y,
                                view.z - box.min.z > box.max.z - view.z ? box.min.z : box.max.z};
-    const uint32_t patch_level = level + (uint32_t)__builtin_ctz(choice->terrain->patch_squares);
-    return get_square_pixels(choice, patch_level, farthest) * slide_start * 0.99f >= least_square_pixels;
+    return get_square_pixels(choice, level, farthest) * slide_start * 0.99f >= least_square_pixels;
+}
+
+// Whether every vertex of a patch of level stays in its box as it slides. It does until it slides past the level whose
+// one square is as large as the patch. It does not in a tiny picture, or at a detail far below 1.
+static bool is_kept_in_box(const patch_choice *choice, cog_box box, uint32_t level) {
+    return is_on_level(choice, box, level + (uint32_t)__builtin_ctz(choice->terrain->patch_squares));
 }
 
 // The range that the vertices of the patch at x, z of level stand in. In a terrain with holes one on a hole's mark has
@@ -198,7 +177,7 @@ static terrain_height_range get_drawn_range(const terrain_resource *terrain, uin
 
 // Chooses the patch at x, z, counted in patches of its level, or those of the levels below in its place, down to where
 // each is as simple as its nearest point allows, and leaves out those out of view. crossed has the bits of the view's
-// sides that the patch above it is not all within.
+// planes that the patch above it is not all within.
 static void choose_patches(patch_choice *choice, uint32_t x, uint32_t z, uint32_t level, uint32_t crossed) {
     const terrain_resource *terrain = choice->terrain;
     const float side = (float)(terrain->patch_squares << level) * terrain->grid_step;
@@ -209,7 +188,11 @@ static void choose_patches(patch_choice *choice, uint32_t x, uint32_t z, uint32_
         {(float)(x + 1) * side, terrain_get_metres(terrain, range.greatest), (float)(z + 1) * side}};
     if (crossed && is_out_of_view(choice, box, &crossed) && is_kept_in_box(choice, box, level)) return;
     if (!level || has_left_level(choice, box, level - 1)) {
-        if (choice->numbers) choice->numbers[choice->count] = make_number(x, z, level);
+        if (choice->numbers) {
+            choice->numbers[choice->count] = make_number(x, z, level);
+            choice->is_sliding = choice->is_sliding || (level + 1 < terrain_count_mips(terrain) &&
+                                                        !is_on_level(choice, box, level));
+        }
         choice->count++;
         return;
     }
@@ -220,11 +203,16 @@ static void choose_patches(patch_choice *choice, uint32_t x, uint32_t z, uint32_
 static void draw_terrain(const cog_scene_draw_data *draw, uint32_t place, const terrain_resource *terrain,
                          cog_vec3 corner) {
     // Twice, since scene gives the numbers room once it knows how many there are.
-    patch_choice choice = {.terrain = terrain, .detail = draw->detail};
+    patch_choice choice = {
+        .terrain = terrain, .detail = draw->detail, .planes = draw->planes, .plane_count = draw->plane_count};
     choice.detail.position = cog_vec3_sub(choice.detail.position, corner);
-    find_sides(&choice, cog_mat4_mul(draw->projection, cog_mat4_mul(draw->view, cog_mat4_translate(corner))));
+    for (uint32_t i = 0; i < draw->plane_count; i++) {
+        const cog_vec4 plane = draw->planes[i];
+        choice.offsets[i] = plane.x * corner.x + plane.y * corner.y + plane.z * corner.z + plane.w;
+    }
+    const uint32_t all_planes = (1u << draw->plane_count) - 1;
     const uint32_t largest = terrain_count_levels(terrain) - 1; // where one patch is all of the terrain
-    choose_patches(&choice, 0, 0, largest, all_sides);
+    choose_patches(&choice, 0, 0, largest, all_planes);
     uint32_t binding_count;
     const bool has_picture = terrain_get_picture_state(terrain) != COG_RESOURCE_FAILED;
     const cog_gfx_bind *bindings = terrain_get_gpu_bindings(terrain, has_picture, &binding_count);
@@ -241,7 +229,15 @@ static void draw_terrain(const cog_scene_draw_data *draw, uint32_t place, const 
     if (!choice.numbers) return;
     metric_count(&patches_drawn, choice.count);
     choice.count = 0;
-    choose_patches(&choice, 0, 0, largest, all_sides);
+    choose_patches(&choice, 0, 0, largest, all_planes);
+    // By how large things stand in the view too where a vertex slides by it.
+    uint64_t version = terrain->drawn_change_count;
+    if (choice.is_sliding) {
+        const float measure[] = {draw->detail.position.x, draw->detail.position.y, draw->detail.position.z,
+                                 draw->detail.pixels};
+        version = scene_mix_bytes(version, measure, sizeof measure);
+    }
+    draw->versions[place] = version;
 }
 
 // Has the GPU's copies made of what the world shows in chunks, once a frame however many views it is drawn in. Those

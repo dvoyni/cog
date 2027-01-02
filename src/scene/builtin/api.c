@@ -103,6 +103,11 @@ static const cog_scene_api api = {
     .smallest_size_component = scene_smallest_size_component,
     .set_smallest_size = scene_set_smallest_size,
     .set_detail_fade = scene_set_detail_fade,
+    .no_shadow_component = scene_no_shadow_component,
+    .camera_shadows_component = scene_camera_shadows_component,
+    .set_shadow_settings = scene_set_shadow_settings,
+    .get_shadow_settings = scene_get_shadow_settings,
+    .draw_shadows = scene_draw_shadows,
 };
 
 // cog's scene, in the place of whatever is there.
@@ -111,10 +116,15 @@ static void *construct_api(void *, const void *, uint32_t *out_version) {
     return (void *)&api;
 }
 
+static void shut_down(void *payload) {
+    scene_release_shadows();
+    scene_mesh_extras_release_every(payload);
+}
+
 void cog_scene_builtin_register(void) {
     scene_register_components();
     cog_api_register(COG_SCENE_API, construct_api, nullptr);
     cog_plugin_register_lifetime(&(cog_plugin_lifetime){.between_updates = scene_mesh_extras_release_let_go,
-                                                        .shutdown = scene_mesh_extras_release_every},
+                                                        .shutdown = shut_down},
                                  nullptr);
 }

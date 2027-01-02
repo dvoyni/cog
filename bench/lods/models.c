@@ -297,8 +297,7 @@ void create_separate_levels(void) {
 }
 
 cog_material create_shaded_material(cog_gfx_texture texture, float alpha_cutoff) {
-    static cog_gfx_shader shader;
-    if (!shader.id) shader = create_shader();
+    const cog_gfx_shader shader = gfx_api->shader_get("cog:shaders/lit");
     const cog_gfx_texture white = gfx_api->texture_get("cog:textures/white");
     const float color[] = {.62f, .58f, .5f, 1}, roughness = .8f;
     const cog_material_var vars[] = {{"base_color", color, 4}, {"roughness", &roughness, 1}};

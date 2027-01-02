@@ -88,6 +88,7 @@ typedef struct terrain_resource {
     // Where heights changed (changes.c): since the last scene_api->update; during one, what it follows, a neighbour's
     // near the edge among it, whose areas may lie past the terrain's own; and that since, until the GPU's copy has it.
     terrain_area_list changed_areas, areas_to_follow, undrawn_areas;
+    uint32_t drawn_change_count; // how many times those went into it, paint not among them
     terrain_area_list undrawn_paint; // where splat maps changed, in their points, until the GPU's copy has it
     bool is_warned_of_hole, is_warned_of_paint; // atomically
     uint32_t splat_map_count;

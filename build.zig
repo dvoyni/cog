@@ -100,7 +100,7 @@ const sources = [_]Sources{
     .{ .dir = "ecs/builtin", .files = &.{ "api.c", "command.c", "component.c", "component_json.c", "component_write_json.c", "entity_read_json.c", "entity_write_json.c", "prefab.c", "prefab_file.c", "prefab_load.c", "prefab_serialize.c", "query.c", "storage.c", "string.c", "world.c", "world_read_json.c", "world_write_json.c" } },
     .{ .dir = "ecs", .files = &.{ "mcp.c", "world_tree.c" } },
     .{ .dir = "scene", .files = &.{ "material_form.c", "material_loader.c", "material_parts.c", "text_form.c" } },
-    .{ .dir = "scene/builtin", .files = &.{ "animation.c", "api.c", "camera.c", "components.c", "debug.c", "detail.c", "drawing.c", "embedded.c", "entity.c", "given.c", "glyphs.c", "levels.c", "light.c", "lods.c", "material.c", "mesh.c", "mirror.c", "moved.c", "pick.c", "render.c", "runs.c", "scene.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c", "variants.c" } },
+    .{ .dir = "scene/builtin", .files = &.{ "animation.c", "api.c", "camera.c", "components.c", "debug.c", "detail.c", "drawing.c", "embedded.c", "entity.c", "given.c", "glyphs.c", "levels.c", "light.c", "lods.c", "material.c", "mesh.c", "mirror.c", "moved.c", "pick.c", "render.c", "runs.c", "scene.c", "shadow_calls.c", "shadow_fit.c", "shadow_kept.c", "shadow_maps.c", "shadow_settings.c", "shadow_spots.c", "shadows.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c", "variants.c" } },
     .{ .dir = "mesh_anim", .files = &.{"morph_extras.c"} },
     .{ .dir = "mesh_anim/builtin", .files = &.{ "api.c", "asked.c", "bind.c", "body_part.c", "box.c", "character.c", "components.c", "crowd.c", "draw.c", "embedded.c", "fade.c", "join.c", "joint.c", "kept_box.c", "kept_pose.c", "match.c", "mix.c", "morph_box.c", "morph_draw.c", "morph_mesh.c", "morph_play.c", "morph_weight.c", "motion.c", "playing.c", "pose.c", "skeleton.c", "skin.c", "skin_box.c", "turn.c", "world_query.c" } },
     .{ .dir = "terrain/builtin", .files = &.{ "api.c", "changes.c", "embedded.c", "given.c", "gpu_copy.c", "grounds.c", "holes.c", "loader.c", "normals.c", "patches.c", "questions.c", "terrain.c" } },
@@ -124,7 +124,7 @@ const sources = [_]Sources{
 /// writes it.
 const wgsl_sources = [_]Sources{
     .{ .dir = "gfx/builtin/wgsl", .files = &.{"mips.wgsl"} },
-    .{ .dir = "scene/builtin/wgsl", .files = &.{ "clear.wgsl", "debug.wgsl", "face_camera.wgsl", "fade.wgsl", "lighting.wgsl", "lit.wgsl", "material.wgsl", "morph.wgsl", "moved.wgsl", "packed_normal.wgsl", "scene.wgsl", "skin.wgsl", "sprite.wgsl", "sprite_shader.wgsl", "text.wgsl", "text_shader.wgsl", "unlit.wgsl" } },
+    .{ .dir = "scene/builtin/wgsl", .files = &.{ "clear.wgsl", "debug.wgsl", "face_camera.wgsl", "fade.wgsl", "lighting.wgsl", "lit.wgsl", "material.wgsl", "morph.wgsl", "moved.wgsl", "no_shadows.wgsl", "packed_normal.wgsl", "scene.wgsl", "shadows.wgsl", "skin.wgsl", "sprite.wgsl", "sprite_shader.wgsl", "text.wgsl", "text_shader.wgsl", "unlit.wgsl" } },
     .{ .dir = "mesh_anim/builtin/wgsl", .files = &.{"morph_dispatch.wgsl"} },
     .{ .dir = "terrain/builtin/wgsl", .files = &.{ "ground.wgsl", "terrain.wgsl", "terrain_shader.wgsl" } },
 };
@@ -337,9 +337,9 @@ const test_programs = [_]Sources{
     .{ .dir = "json", .files = &.{ "json_tests.c", "writer_tests.c" } },
     .{ .dir = "gltf", .files = &.{ "artist_level_tests.c", "clip_tests.c", "fuzz_tests.c", "loader_tests.c", "made_level_tests.c", "mesh_lods_tests.c", "skeleton_tests.c", "target_tests.c" } },
     .{ .dir = "ecs", .files = &.{ "component_write_tests.c", "description_tests.c", "layout_tests.c", "metrics_tests.c", "prefab_file_copy_tests.c", "prefab_file_tests.c", "prefab_load_tests.c", "prefab_part_tests.c", "prefab_resource_tests.c", "prefab_tests.c", "spawn_time_tests.c", "string_tests.c", "world_load_tests.c", "world_save_tests.c", "builtin/addition_tests.c", "builtin/change_tests.c", "builtin/command_tests.c", "builtin/command_thread_tests.c", "builtin/component_tests.c", "builtin/destroy_tests.c", "builtin/query_tests.c", "builtin/removal_tests.c", "builtin/stamp_tests.c", "builtin/storage_tests.c", "builtin/world_tests.c" } },
-    .{ .dir = "scene", .shards = 2, .files = &.{ "component_tests.c", "lods_tests.c", "prefab_file_tests.c", "tree_tests.c", "builtin/animation_tests.c", "builtin/batch_tests.c", "builtin/camera_tests.c", "builtin/card_tests.c", "builtin/clip_tests.c", "builtin/clock_tests.c", "builtin/debug_tests.c", "builtin/debug_text_tests.c", "builtin/design_size_tests.c", "builtin/detail_tests.c", "builtin/draw_tests.c", "builtin/drawing_tests.c", "builtin/fade_tests.c", "builtin/flipbook_tests.c", "builtin/forward_tests.c", "builtin/hook_tests.c", "builtin/icon_tests.c", "builtin/level_tests.c", "builtin/light_tests.c", "builtin/lit_tests.c", "builtin/local_bounds_tests.c", "builtin/loss_tests.c", "builtin/material_file_tests.c", "builtin/material_tests.c", "builtin/material_texture_tests.c", "builtin/mesh_extra_tests.c", "builtin/morph_tests.c", "builtin/mesh_tests.c", "builtin/metrics_tests.c", "builtin/mirror_tests.c", "builtin/pass_tests.c", "builtin/pick_tests.c", "builtin/prebaked_tests.c", "builtin/shared_mesh_tests.c", "builtin/skin_tests.c", "builtin/sound_tests.c", "builtin/sprite_slice_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/tint_tests.c", "builtin/unlit_tests.c", "builtin/update_tests.c", "builtin/var_tests.c", "builtin/variant_tests.c", "builtin/world_tests.c" } },
-    .{ .dir = "mesh_anim", .files = &.{ "bind_tests.c", "body_part_tests.c", "box_tests.c", "fade_tests.c", "match_tests.c", "mix_tests.c", "morph_box_tests.c", "morph_mesh_tests.c", "morph_motion_tests.c", "morph_weight_tests.c", "motion_tests.c", "skeleton_tests.c", "skin_tests.c", "turn_tests.c", "builtin/crowd_tests.c", "builtin/draw_tests.c", "builtin/level_tests.c", "builtin/memory_tests.c", "builtin/morph_draw_tests.c", "builtin/morph_level_tests.c", "builtin/morph_pack_tests.c", "builtin/morph_skin_tests.c", "builtin/place_tests.c", "builtin/shown_weight_tests.c" } },
-    .{ .dir = "terrain", .files = &.{ "change_tests.c", "file_tests.c", "ground_tests.c", "point_tests.c", "ray_tests.c", "builtin/draw_tests.c", "builtin/ground_tests.c", "builtin/patch_tests.c", "builtin/shader_tests.c" } },
+    .{ .dir = "scene", .shards = 2, .files = &.{ "component_tests.c", "lods_tests.c", "prefab_file_tests.c", "tree_tests.c", "builtin/animation_tests.c", "builtin/batch_tests.c", "builtin/camera_tests.c", "builtin/card_tests.c", "builtin/clip_tests.c", "builtin/clock_tests.c", "builtin/debug_tests.c", "builtin/debug_text_tests.c", "builtin/depth_tests.c", "builtin/design_size_tests.c", "builtin/detail_tests.c", "builtin/draw_tests.c", "builtin/drawing_tests.c", "builtin/fade_tests.c", "builtin/flipbook_tests.c", "builtin/forward_tests.c", "builtin/hook_tests.c", "builtin/icon_tests.c", "builtin/level_tests.c", "builtin/light_tests.c", "builtin/lit_tests.c", "builtin/local_bounds_tests.c", "builtin/loss_tests.c", "builtin/material_file_tests.c", "builtin/material_tests.c", "builtin/material_texture_tests.c", "builtin/mesh_extra_tests.c", "builtin/morph_tests.c", "builtin/mesh_tests.c", "builtin/metrics_tests.c", "builtin/mirror_tests.c", "builtin/pass_tests.c", "builtin/pick_tests.c", "builtin/prebaked_tests.c", "builtin/shadow_fit_tests.c", "builtin/shadow_kept_tests.c", "builtin/shadow_maps_tests.c", "builtin/shadow_pipeline_tests.c", "builtin/shadow_settings_tests.c", "builtin/shadow_spot_tests.c", "builtin/shadow_tests.c", "builtin/shadow_variant_tests.c", "builtin/shared_mesh_tests.c", "builtin/skin_tests.c", "builtin/sound_tests.c", "builtin/sprite_slice_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/tint_tests.c", "builtin/unlit_tests.c", "builtin/update_tests.c", "builtin/var_tests.c", "builtin/variant_tests.c", "builtin/world_tests.c" } },
+    .{ .dir = "mesh_anim", .files = &.{ "bind_tests.c", "body_part_tests.c", "box_tests.c", "fade_tests.c", "match_tests.c", "mix_tests.c", "morph_box_tests.c", "morph_mesh_tests.c", "morph_motion_tests.c", "morph_weight_tests.c", "motion_tests.c", "skeleton_tests.c", "skin_tests.c", "turn_tests.c", "builtin/crowd_tests.c", "builtin/draw_tests.c", "builtin/level_tests.c", "builtin/memory_tests.c", "builtin/morph_draw_tests.c", "builtin/morph_level_tests.c", "builtin/morph_pack_tests.c", "builtin/morph_skin_tests.c", "builtin/place_tests.c", "builtin/shadow_tests.c", "builtin/shown_weight_tests.c" } },
+    .{ .dir = "terrain", .files = &.{ "change_tests.c", "file_tests.c", "ground_tests.c", "point_tests.c", "ray_tests.c", "builtin/draw_tests.c", "builtin/ground_tests.c", "builtin/patch_tests.c", "builtin/shader_tests.c", "builtin/shadow_tests.c" } },
     .{ .dir = "ui", .shards = 3, .files = &.{ "component_tests.c", "example_tests.c", "metrics_tests.c", "prefab_file_tests.c", "builtin/adjust_tests.c", "builtin/caret_tests.c", "builtin/clip_tests.c", "builtin/composition_tests.c", "builtin/drag_scroll_tests.c", "builtin/draw_tests.c", "builtin/field_tests.c", "builtin/focus_tests.c", "builtin/keeper_tests.c", "builtin/layout_tests.c", "builtin/multiline_tests.c", "builtin/pointer_tests.c", "builtin/scroll_tests.c", "builtin/scrollbar_tests.c", "builtin/state_tests.c", "builtin/text_tests.c", "builtin/update_tests.c", "builtin/wheel_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
@@ -532,8 +532,9 @@ const Options = struct {
     target: std.Build.ResolvedTarget,
     optimize: std.builtin.Optimize,
     single_thread: bool,
-    /// Whether scene can sort opaque things by mesh instead, by a variable: for `bench-lods` alone, never a game.
-    sort_choice: bool = false,
+    /// Whether scene has what no game may choose, each by a variable: to sort opaque things by mesh, for `bench-lods`,
+    /// and to have things cast by their materials' own faces, for `bench-shadows`.
+    bench_choices: bool = false,
     /// Whether the release libraries keep their function names, and with them their debug info.
     keep_function_names: bool = false,
     /// Android's NDK; null on every other target.
@@ -1205,7 +1206,7 @@ fn cogPartLibrary(b: *std.Build, o: Options, linkage: std.builtin.LinkMode, part
     // Linux's window code compiles against the vendored X11 headers and loads the libraries at run time.
     if (OsDir.linux.builds(t)) for (linux_include_dirs) |dir| mod.addIncludePath(b.path(dir));
     if (o.single_thread) mod.addCMacro("COG_SINGLE_THREAD", "1");
-    if (o.sort_choice) mod.addCMacro("COG_SCENE_SORT_CHOICE", "1");
+    if (o.bench_choices) mod.addCMacro("COG_SCENE_BENCH_CHOICES", "1");
     // cog.h's COG_API exports what it marks while cog's dynamic library builds.
     if (linkage == .dynamic) mod.addCMacro("COG_EXPORTS", "1");
     for (sources ++ vendor_sources) |s| {
@@ -2168,19 +2169,19 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// others', nor the JSON reader, which gfx's and audio's readers of traits
 /// call and nothing in it does, ecs among it. Nor does any of those hold the
 /// loader of prefabs' files, its reading of a component or what writes such a
-/// file, nor the loader of models, that of materials' files, skeletal animation
-/// and the 3D call that registers them, nor terrain, nor the first two gfx's default font, which
+/// file, nor the loader of models, that of materials' files, skeletal animation,
+/// shadows and the 3D call that registers them, nor terrain, nor the first two gfx's default font, which
 /// they do not register. One more, `tests/build/models.c`, registers the loader
 /// of models and holds neither the loader of prefabs' files nor what writes
 /// one, nor that of materials' files, nor skeletal animation's builtin, nor
-/// terrain. Another, `tests/build/mesh_anim.c`, registers skeletal animation and
-/// holds neither the loader of models nor what makes levels of detail. None
-/// reads a PNG exactly, so none holds that code. The web's libcog.a holds no libwebp, libopus, stb_vorbis or
-/// miniaudio, so none of them may. On Windows neither imports winhttp.dll,
+/// shadows, nor terrain. Another, `tests/build/mesh_anim.c`, registers skeletal animation and
+/// holds neither the loader of models, what makes levels of detail nor shadows. None
+/// reads a PNG exactly, so none holds that code. None of those with scene holds the text of shadows' shader.
+/// The web's libcog.a holds no libwebp, libopus, stb_vorbis or miniaudio, so none of them may. On Windows neither imports winhttp.dll,
 /// network's client; ws2_32.dll, MCP's sockets, they may, since Rust's runtime
 /// does.
 fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
-    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network, localization and MCP, platform's, gfx's, network's and audio's devices, a decoder, the exact reading of a PNG, the JSON reader, the loader of models, that of materials' files, skeletal animation, terrain, or gfx's default font");
+    const step = b.step("check-plugins", "Check that a program holds no code of what it leaves out: audio, storefront, network, localization and MCP, platform's, gfx's, network's and audio's devices, a decoder, the exact reading of a PNG, the JSON reader, the loader of models, that of materials' files, skeletal animation, shadows, terrain, or gfx's default font");
     const checker = b.addExecutable(.{
         .name = "plugins-symbols",
         .root_module = b.createModule(.{ .target = b.graph.host, .link_libc = true }),
@@ -2235,11 +2236,15 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
     models.checkPart(.{ .dir = "mesh_anim/builtin" }, "skeletal animation's", "cog_mesh_anim_builtin_register");
     models.checkTerrain();
     models.checkMaterialLoader();
+    models.checkShadows();
     step.dependOn(&models.check.step);
     // mesh_anim alone makes no levels of detail, so what makes them, meshoptimizer among it, stays out.
     const mesh_anim = PluginsProgram.add(b, o, static, checker, "mesh_anim", "tests/build", &.{"mesh_anim.c"});
     mesh_anim.checkModelLoader();
+    mesh_anim.checkShadows();
     step.dependOn(&mesh_anim.check.step);
+    // Those with scene, whose shaders have either no_shadows.wgsl or, once shadows are registered, shadows.wgsl.
+    for ([_]PluginsProgram{ no_audio, headless, game, models, mesh_anim }) |program| program.checkShadowsText(step);
     for (decoder_names, 0..) |name, i| {
         const part: SourcesPart = .{ .file = b.fmt("{s}.c", .{name}) };
         const owner = b.fmt("the {s} decoder's", .{name});
@@ -2361,8 +2366,8 @@ const PluginsProgram = struct {
     }
 
     /// Checks the program against what a 3D game alone needs, which cog_plugin_register_builtins does not register: the
-    /// loader of models, that of materials' files with the reading of their keys, skeletal animation, the call that
-    /// registers them, and terrain, which has a call of its own.
+    /// loader of models, that of materials' files with the reading of their keys, skeletal animation, shadows, the call
+    /// that registers them, and terrain, which has a call of its own.
     fn check3d(p: PluginsProgram) void {
         p.checkPart(.{ .dir = "mesh_anim" }, "skeletal animation's", "cog_mesh_anim_builtin_register");
         p.checkTerrain();
@@ -2370,6 +2375,7 @@ const PluginsProgram = struct {
         p.checkPart(.{ .file = "material_form.c" }, "the reading of a material's keys", "scene_material_form_read");
         p.checkPart(.{ .file = "material_parts.c" }, "the loading of what a material's keys name", "scene_material_form_load_parts");
         p.checkModelLoader();
+        p.checkShadows();
         p.checkPart(.{ .file = "builtins_3d.c" }, "the 3D call's", "cog_plugin_register_builtins_3d");
     }
 
@@ -2381,6 +2387,29 @@ const PluginsProgram = struct {
     /// Checks the program against the loader of materials' files, which the loader of models does without.
     fn checkMaterialLoader(p: PluginsProgram) void {
         p.checkPart(.{ .file = "material_loader.c" }, "the loader of materials' files'", "cog_material_loader_register");
+    }
+
+    /// Checks the program against shadows, of which scene names nothing.
+    fn checkShadows(p: PluginsProgram) void {
+        p.checkPart(.{ .file = "shadows.c" }, "shadows'", "cog_shadows_register");
+        p.checkPart(.{ .file = "shadow_settings.c" }, "the settings of shadows'", "scene_store_shadow_settings");
+        p.checkPart(.{ .file = "shadow_fit.c" }, "the fitting of shadow maps'", "scene_fit_sun_view");
+        p.checkPart(.{ .file = "shadow_maps.c" }, "the textures of shadow maps'", "scene_get_maps");
+        p.checkPart(.{ .file = "shadow_kept.c" }, "the keeping of shadow maps'", "scene_hold_map");
+        p.checkPart(.{ .file = "shadow_spots.c" }, "the spot lights' shadows'", "scene_draw_spot_maps");
+    }
+
+    /// Has `step` check that the program, which has scene, does not hold the text of shadows' shader, whose symbol is
+    /// shadows.c's own, so that another file that embedded it would be found by nothing else.
+    fn checkShadowsText(p: PluginsProgram, step: *std.Build.Step) void {
+        const wgsl = stripWgslSources(p.b);
+        const texts = p.b.addRunArtifact(p.checker);
+        texts.addArgs(&.{ "texts", p.program.name });
+        texts.addFileArg(p.program.getEmittedBin());
+        texts.addFileArg(wgsl.path(p.b, "scene/builtin/wgsl/no_shadows.wgsl"));
+        texts.addFileArg(wgsl.path(p.b, "scene/builtin/wgsl/shadows.wgsl"));
+        texts.expectExitCode(0);
+        step.dependOn(&texts.step);
     }
 
     /// Checks the program against terrain, which no call but its own registers.
@@ -3749,9 +3778,9 @@ fn addPackageBuild(b: *std.Build, folder: std.Build.LazyPath, what: []const u8, 
 /// built for the host in ReleaseFast against this tree's libcog.a, which they
 /// share: `bench-sprites`, `bench-ui`, `bench-prefabs`, `bench-characters`,
 /// whose library is in single-thread mode, as what it measures is held to one
-/// thread, `bench-faces`, `bench-terrain` and `bench-lods`. The last five run on
-/// the web too, in ReleaseSmall, as a game ships there, and the last three on
-/// Android, from a folder under `android_folder`, `-Dandroid-test-folder`.
+/// thread, `bench-faces`, `bench-terrain`, `bench-lods` and `bench-shadows`. The
+/// last six run on the web too, in ReleaseSmall, as a game ships there, and the
+/// last four on Android, from a folder under `android_folder`, `-Dandroid-test-folder`.
 fn addBench(b: *std.Build, o: Options, android_folder: []const u8) void {
     const sprites = b.step("bench-sprites", "Build the sprites benchmark for the host and run it, on the world and on v0.1.0, from C and Go");
     const ui = b.step("bench-ui", "Build the UI benchmark for the host and run it, from C and Go");
@@ -3760,10 +3789,9 @@ fn addBench(b: *std.Build, o: Options, android_folder: []const u8) void {
     const faces = b.step("bench-faces", "Build the faces benchmark for the host, the web or Android, and run it");
     const terrain = b.step("bench-terrain", "Build the terrain benchmark for the host, the web or Android, and run it");
     const lods = b.step("bench-lods", "Build the levels of detail benchmark for the host, the web or Android, and run it");
-    const lods_part_names = b.option([]const u8, "lods-parts", "The parts bench-lods runs alone, apart by commas: props, crowd, order, copies, search, first-fade, loading, choosing") orelse "";
-    var lods_parts: std.ArrayList([]const u8) = .empty;
-    var each_part = std.mem.tokenizeScalar(u8, lods_part_names, ',');
-    while (each_part.next()) |part| lods_parts.append(b.allocator, part) catch @panic("OOM");
+    const shadows = b.step("bench-shadows", "Build the shadows benchmark for the host, the web or Android, and run it");
+    const lods_parts = partsOption(b, "lods-parts", "The parts bench-lods runs alone, apart by commas: props, crowd, order, copies, search, first-fade, loading, choosing");
+    const shadows_parts = partsOption(b, "shadows-parts", "The parts bench-shadows runs alone, apart by commas: props, faces, settings, lamps, lights, first-light, phone, phone-settings");
     const web = OsDir.web.builds(o.target.result);
     if (web) {
         var small = o;
@@ -3773,7 +3801,8 @@ fn addBench(b: *std.Build, o: Options, android_folder: []const u8) void {
         addWebBench(b, small, characters, characters_bench, libcog);
         addWebBench(b, small, faces, faces_bench, libcog);
         addWebBench(b, small, terrain, terrain_bench, libcog);
-        addLodsBench(b, small, lods, lods_parts.items, android_folder);
+        addChoosingBench(b, small, lods, lods_bench, lods_parts, android_folder);
+        addChoosingBench(b, small, shadows, shadows_bench, shadows_parts, android_folder);
     } else if (!o.target.query.isNative()) {
         prefabs.dependOn(&b.addFail("bench-prefabs runs on the host and on wasm32-wasi: leave out another -Dtarget").step);
         characters.dependOn(&b.addFail("bench-characters runs on the host and on wasm32-wasi: leave out another -Dtarget").step);
@@ -3781,11 +3810,13 @@ fn addBench(b: *std.Build, o: Options, android_folder: []const u8) void {
             addAndroidBenches(b, o, &.{ .{ .step = faces, .bench = faces_bench }, .{ .step = terrain, .bench = terrain_bench } }, android_folder);
             var fast = o;
             fast.optimize = .fast;
-            addLodsBench(b, fast, lods, lods_parts.items, android_folder);
+            addChoosingBench(b, fast, lods, lods_bench, lods_parts, android_folder);
+            addChoosingBench(b, fast, shadows, shadows_bench, shadows_parts, android_folder);
         } else {
             faces.dependOn(&b.addFail("bench-faces runs on the host, on wasm32-wasi and on Android: leave out another -Dtarget").step);
             terrain.dependOn(&b.addFail("bench-terrain runs on the host, on wasm32-wasi and on Android: leave out another -Dtarget").step);
             lods.dependOn(&b.addFail("bench-lods runs on the host, on wasm32-wasi and on Android: leave out another -Dtarget").step);
+            shadows.dependOn(&b.addFail("bench-shadows runs on the host, on wasm32-wasi and on Android: leave out another -Dtarget").step);
         }
     }
     if (!o.target.query.isNative()) {
@@ -3801,7 +3832,8 @@ fn addBench(b: *std.Build, o: Options, android_folder: []const u8) void {
     addWebBench(b, fast, prefabs, prefabs_bench, libcog);
     addWebBench(b, fast, faces, faces_bench, libcog);
     addWebBench(b, fast, terrain, terrain_bench, libcog);
-    addLodsBench(b, fast, lods, lods_parts.items, android_folder);
+    addChoosingBench(b, fast, lods, lods_bench, lods_parts, android_folder);
+    addChoosingBench(b, fast, shadows, shadows_bench, shadows_parts, android_folder);
     var one_thread = fast;
     one_thread.single_thread = true;
     addWebBench(b, one_thread, characters, characters_bench, staticLibcog(b, one_thread, cogLibrary(b, one_thread, .static)));
@@ -3809,8 +3841,17 @@ fn addBench(b: *std.Build, o: Options, android_folder: []const u8) void {
 
 /// A benchmark that runs on the web too: `bench/<name>/`, in C alone, with the
 /// arguments its run there gives `tests/web/runner.js`, and whether it reads
-/// cog's private headers and its WGSL.
-const WebBench = struct { name: []const u8, files: []const []const u8, runner_args: []const []const u8 = &.{}, is_reading_src: bool = false };
+/// cog's private headers and its WGSL. `lods_files` are of `bench/lods/`, whose
+/// props and turns it has; `has_one_thread` has it run once more with cog in
+/// single-thread mode, where there are threads.
+const WebBench = struct {
+    name: []const u8,
+    files: []const []const u8,
+    lods_files: []const []const u8 = &.{},
+    runner_args: []const []const u8 = &.{},
+    is_reading_src: bool = false,
+    has_one_thread: bool = false,
+};
 
 /// `zig build bench-prefabs`: prefabs' proof, and a world's save.
 const prefabs_bench: WebBench = .{ .name = "prefabs", .files = &.{ "bench.c", "saves.c" } };
@@ -3836,28 +3877,45 @@ const terrain_bench: WebBench = .{
 /// `zig build bench-lods`: levels of detail's proof, on the machine's GPU.
 const lods_bench: WebBench = .{
     .name = "lods",
-    .files = &.{ "bench.c", "internals.c", "loading.c", "models.c", "stage.c" },
+    .files = &.{ "bench.c", "internals.c", "loading.c", "models.c", "program.c", "stage.c", "turns.c" },
+    .runner_args = &(.{"--test-timeout=900"} ++ machine_gpu_args),
+    .is_reading_src = true,
+    .has_one_thread = true, // what choosing levels takes is held to one thread
+};
+
+/// `zig build bench-shadows`: shadows' proof, on the machine's GPU.
+const shadows_bench: WebBench = .{
+    .name = "shadows",
+    .files = &.{ "bench.c", "first_light.c" },
+    .lods_files = &.{ "internals.c", "models.c", "program.c", "stage.c", "turns.c" },
     .runner_args = &(.{"--test-timeout=900"} ++ machine_gpu_args),
     .is_reading_src = true,
 };
 
-/// Has `step` run `lods_bench` with `parts` its arguments, over a library of
-/// its own, which can sort opaque things by mesh. Where there are threads it is
-/// two programs, one after the other, the second with cog in single-thread
-/// mode, since what choosing levels takes is held to one thread.
-fn addLodsBench(b: *std.Build, o: Options, step: *std.Build.Step, parts: []const []const u8, android_folder: []const u8) void {
+/// The names a benchmark's `-D<name>` gives, apart by commas.
+fn partsOption(b: *std.Build, name: []const u8, description: []const u8) []const []const u8 {
+    var parts: std.ArrayList([]const u8) = .empty;
+    var each = std.mem.tokenizeScalar(u8, b.option([]const u8, name, description) orelse "", ',');
+    while (each.next()) |part| parts.append(b.allocator, part) catch @panic("OOM");
+    return parts.items;
+}
+
+/// Has `step` run `bench` with `parts` its arguments, over a library of its
+/// own, which has `Options.bench_choices`. One with `has_one_thread` is two
+/// programs where there are threads, one after the other.
+fn addChoosingBench(b: *std.Build, o: Options, step: *std.Build.Step, bench: WebBench, parts: []const []const u8, android_folder: []const u8) void {
     var last: ?*std.Build.Step = null;
     for ([_]bool{ false, true }) |is_on_one_thread| {
         var own = o;
-        own.sort_choice = true;
+        own.bench_choices = true;
         own.single_thread = o.single_thread or is_on_one_thread;
-        const exe = benchProgram(b, own, lods_bench, staticLibcog(b, own, cogLibrary(b, own, .static)));
+        const exe = benchProgram(b, own, bench, staticLibcog(b, own, cogLibrary(b, own, .static)));
         const run = if (OsDir.web.builds(o.target.result))
-            runWebBench(b, own, lods_bench, exe)
+            runWebBench(b, own, bench, exe)
         else if (OsDir.android.builds(o.target.result))
-            runAndroidBench(b, lods_bench, exe, android_folder)
+            runAndroidBench(b, bench, exe, android_folder)
         else host: {
-            const own_run = std.Build.Step.Run.create(b, "run the lods benchmark");
+            const own_run = std.Build.Step.Run.create(b, b.fmt("run the {s} benchmark", .{bench.name}));
             own_run.addFileArg(exe.getEmittedBin());
             break :host own_run;
         };
@@ -3865,7 +3923,7 @@ fn addLodsBench(b: *std.Build, o: Options, step: *std.Build.Step, parts: []const
         run.addArgs(parts);
         if (last) |before| run.step.dependOn(before);
         last = &run.step;
-        if (o.single_thread) break;
+        if (o.single_thread or !bench.has_one_thread) break;
     }
     step.dependOn(last.?);
 }
@@ -3882,6 +3940,7 @@ fn benchModule(b: *std.Build, o: Options, bench: WebBench, libcog: std.Build.Laz
         if (o.single_thread or web) mod.addCMacro("COG_SINGLE_THREAD", "1");
     }
     mod.addCSourceFiles(.{ .root = b.path(b.fmt("bench/{s}", .{bench.name})), .files = bench.files, .flags = &example_flags });
+    mod.addCSourceFiles(.{ .root = b.path("bench/lods"), .files = bench.lods_files, .flags = &example_flags });
     mod.addObjectFile(libcog);
     linkWgpuNeeds(mod, o.target.result);
     return mod;

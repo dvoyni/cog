@@ -19,9 +19,24 @@ const argv = ["test", ...(childName === null ? JSON.parse(parameters.get("args")
 
 // The page's animation frames, one after another as fast as the program takes them, each in a task of its own, so that
 // the browser's answers come between them: a test's step waits for one, and at the display's rate 60 would take a second.
+// But none comes while the GPU has more than two frames left to draw, as a browser's own do not: else a test that steps
+// until a pipeline is compiled queues hundreds, which the software adapter of CI's machines, drawing on the processor
+// that compiles too, takes minutes to be done with.
 const frames = new MessageChannel();
 let frameCallbacks = [];
-frames.port1.onmessage = () => {
+let submittedQueue = null;
+const undrawnFrames = [];
+if (window.GPUQueue) {
+  const { submit } = GPUQueue.prototype;
+  GPUQueue.prototype.submit = function (...submitted) {
+    submittedQueue = this;
+    return submit.apply(this, submitted);
+  };
+}
+frames.port1.onmessage = async () => {
+  if (submittedQueue) undrawnFrames.push(submittedQueue.onSubmittedWorkDone().catch(() => {}));
+  submittedQueue = null;
+  if (undrawnFrames.length > 2) await undrawnFrames.shift();
   const due = frameCallbacks;
   frameCallbacks = [];
   for (const callback of due) callback(performance.now());
