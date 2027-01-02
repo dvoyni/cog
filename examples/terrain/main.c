@@ -529,8 +529,8 @@ static void follow_pointer(void) {
         is_dragged |= cog_vec2_length(cog_vec2_sub(pointer, pressed)) > 0.015f * (float)window.h;
         if (is_dragged) {
             const cog_vec2 moved = cog_vec2_scale(cog_vec2_sub(pointer, before), 2.0f / (float)window.h);
-            yaw += moved.x;
-            pitch = cog_clamp(pitch + moved.y, -1.5f, 1.5f);
+            yaw -= moved.x;
+            pitch = cog_clamp(pitch - moved.y, -1.5f, 1.5f);
         }
         if (!is_left && !is_dragged && pick_ground(pointer, &place)) dig(place);
     }
