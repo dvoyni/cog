@@ -34,20 +34,15 @@
 // The pointer is wayland_mouse.c's, taken as the window opens, and the cursor wayland_cursor.c's, given the cursor's
 // changes as the window's are, its lock held or let go after each frame's events.
 
-// readlink and PATH_MAX, which glibc declares under -std=c23 only when asked, before the first header.
-#define _DEFAULT_SOURCE
-
+#include "platform/builtin/linux/bundle.h"
 #include "platform/builtin/linux/wayland.h"
 #include "platform/builtin/platform.h"
 #include "cog.h"
 #include "core/api.h"
 
-#include <limits.h>
 #include <math.h>
 #include <poll.h>
 #include <stdlib.h>
-#include <string.h>
-#include <unistd.h>
 
 static struct wl_surface *surface;
 static struct xdg_surface *shell_surface; // the toplevel's own, NULL under a libdecor frame
@@ -381,15 +376,6 @@ struct zwp_idle_inhibitor_v1 *cog_wayland_idle_inhibitor(void) {
 
 // ---- Opening, applying and reading
 
-// The app_id, the executable's file name, from /proc/self/exe; "cog" where it cannot be read.
-static const char *app_id(void) {
-    static char path[PATH_MAX];
-    ssize_t length = readlink("/proc/self/exe", path, sizeof path - 1);
-    path[length > 0 ? length : 0] = '\0';
-    char *name = strrchr(path, '/');
-    return name && name[1] ? name + 1 : length > 0 ? path : "cog";
-}
-
 static void set_title(const char *title) {
     if (libdecor_frame)
         cog_libdecor.libdecor_frame_set_title(libdecor_frame, title);
@@ -437,7 +423,7 @@ static bool decorate_with_libdecor(void) {
     if (!libdecor_context) return false;
     libdecor_frame = cog_libdecor.libdecor_decorate(libdecor_context, surface, &libdecor_frame_callbacks, nullptr);
     if (!libdecor_frame) return false;
-    cog_libdecor.libdecor_frame_set_app_id(libdecor_frame, app_id());
+    cog_libdecor.libdecor_frame_set_app_id(libdecor_frame, cog_linux_get_app_name());
     send_limits();
     // Mapping commits the surface with no buffer, which asks for the first configure.
     cog_libdecor.libdecor_frame_map(libdecor_frame);
@@ -451,7 +437,7 @@ static void make_toplevel(void) {
     xdg_surface_add_listener(shell_surface, &shell_surface_listener, nullptr);
     toplevel = xdg_surface_get_toplevel(shell_surface);
     xdg_toplevel_add_listener(toplevel, &toplevel_listener, nullptr);
-    xdg_toplevel_set_app_id(toplevel, app_id());
+    xdg_toplevel_set_app_id(toplevel, cog_linux_get_app_name());
     if (cog_wayland_decoration_manager) {
         toplevel_decoration = cog_wayland_decoration_requests.get(cog_wayland_decoration_manager, toplevel);
         cog_wayland_decoration_requests.set_mode(toplevel_decoration, ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
@@ -479,6 +465,7 @@ const char *cog_wayland_open_window(const cog_window_changes *changes) {
     window.logical = window.floating = raise_to_minimum(scale_to_logical(changes->size, false));
     state = (cog_window_state){};
     if (cog_wayland_decoration_manager || !decorate_with_libdecor()) make_toplevel();
+    cog_wayland_set_icon(toplevel);
     if (changes->title) set_title(changes->title);
     while (!acknowledged)
         if (dispatch(true) < 0) return "the Wayland compositor closed the connection before configuring the window";

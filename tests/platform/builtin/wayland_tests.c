@@ -19,6 +19,7 @@
 
 #if defined(__linux__) && !defined(__ANDROID__)
 
+#include "bundle_icons.h"
 #include "gfx/builtin/gfx.h"
 #include "platform/builtin/linux/wayland.h"
 #include "platform/builtin/linux/x11.h"
@@ -557,6 +558,80 @@ TEST(with_xdg_decoration_offered_the_wayland_window_asks_for_server_side_decorat
     SPAWN(wayland_asks_for_server_side_decorations, &child);
     drop_anyway_lines(&child);
     check_child(&child);
+}
+
+// The icon, by a manager and an icon of the test's own.
+static int fake_icon_manager, fake_icon;
+static struct xdg_toplevel *icon_toplevel;
+
+static struct xdg_toplevel_icon_v1 *create_fake_icon(struct xdg_toplevel_icon_manager_v1 *) {
+    hear("create");
+    return (struct xdg_toplevel_icon_v1 *)&fake_icon;
+}
+
+static void add_fake_icon_buffer(struct xdg_toplevel_icon_v1 *, struct wl_buffer *buffer, int32_t scale) {
+    hear(buffer && scale == 1 ? "add" : "add-wrong");
+}
+
+static void set_fake_icon(struct xdg_toplevel_icon_manager_v1 *, struct xdg_toplevel *toplevel,
+                          struct xdg_toplevel_icon_v1 *icon) {
+    hear(icon == (void *)&fake_icon ? "set" : "set-another");
+    icon_toplevel = toplevel;
+}
+
+static void destroy_fake_icon(struct xdg_toplevel_icon_v1 *) {
+    hear("destroy");
+}
+
+static void run_with_a_fake_icon_manager(void) {
+    unsetenv("DISPLAY");
+    use_fake_surface();
+    cog_wayland_icon_manager = (struct xdg_toplevel_icon_manager_v1 *)&fake_icon_manager;
+    cog_wayland_icon_requests = (cog_wayland_icon_calls){
+        .create = create_fake_icon, .add_buffer = add_fake_icon_buffer, .set = set_fake_icon, .destroy = destroy_fake_icon};
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_reading_the_window, nullptr));
+}
+
+TEST_CHILD(wayland_wears_the_bundles_icons) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    put_icons();
+    run_with_a_fake_icon_manager();
+    CHECK_EQ_STR("create add add add set destroy ", heard);
+    CHECK(icon_toplevel && icon_toplevel == window_read.toplevel);
+}
+
+TEST(with_xdg_toplevel_icon_offered_the_wayland_window_wears_the_icons_beside_the_executable) {
+    SKIP_WITHOUT_WAYLAND_COMPOSITOR();
+    struct test_child child;
+    SPAWN(wayland_wears_the_bundles_icons, &child);
+    drop_anyway_lines(&child);
+    check_child(&child);
+}
+
+TEST_CHILD(wayland_wears_no_icon) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    run_with_a_fake_icon_manager();
+    CHECK_EQ_STR("", heard);
+}
+
+TEST(with_no_icons_beside_the_executable_the_wayland_window_sets_none) {
+    SKIP_WITHOUT_WAYLAND_COMPOSITOR();
+    struct test_child child;
+    SPAWN(wayland_wears_no_icon, &child);
+    drop_anyway_lines(&child);
+    check_child(&child);
+}
+
+TEST(a_wayland_icons_pixels_are_argb_with_their_colours_multiplied_by_alpha) {
+    uint8_t rgba[] = {200, 100, 50, 128, 200, 100, 50, 255, 200, 100, 50, 0, 255, 255, 255, 1};
+    uint32_t pixels[4];
+    cog_wayland_write_icon_pixels(&(cog_decoded_image){.size = {4, 1}, .data = rgba, .data_size = sizeof rgba}, pixels);
+    CHECK_EQ_UINT(0x80643219, pixels[0]);
+    CHECK_EQ_UINT(0xffc86432, pixels[1]);
+    CHECK_EQ_UINT(0, pixels[2]);
+    CHECK_EQ_UINT(0x01010101, pixels[3]);
 }
 
 // What the compositor's outputs tell, through a connection of the test's own: how many there are, and the first's

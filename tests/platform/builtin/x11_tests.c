@@ -21,6 +21,7 @@
 
 #if defined(__linux__) && !defined(__ANDROID__)
 
+#include "bundle_icons.h"
 #include "gfx/builtin/gfx.h"
 #include "platform/builtin/linux/x11.h"
 #include "gfx/builtin/probe.h"
@@ -293,6 +294,103 @@ TEST(the_x11_windows_size_utf8_title_and_class_read_through_another_connection_a
     struct test_child child;
     SPAWN(x11_shows_the_properties, &child);
     check_child(&child);
+}
+
+// The icon: what the bundle has beside the executable, read through the test's connection, each size's width and the
+// colour of its first pixel, ARGB.
+
+static struct {
+    size_t count;
+    unsigned long sizes[8], pixels[8];
+} icons_read;
+
+static int body_reading_the_icon(void *) {
+    open_test_connection();
+    platform_api->test_step();
+    unsigned long count;
+    unsigned char *property = read_items(cog_x11_window(), cog_xlib.XInternAtom(test_connection, "_NET_WM_ICON", False),
+                                         XA_CARDINAL, &count);
+    const unsigned long *items = (const unsigned long *)property;
+    for (unsigned long at = 0; at < count && icons_read.count < 8; at += 2 + items[at] * items[at + 1]) {
+        icons_read.sizes[icons_read.count] = items[at];
+        icons_read.pixels[icons_read.count++] = items[at + 2] & 0xffffffff;
+    }
+    if (property) cog_xlib.XFree(property);
+    close_test_connection();
+    return 0;
+}
+
+static void run_reading_the_icon(void) {
+    unsetenv("WAYLAND_DISPLAY");
+    use_fake_surface();
+    CHECK_EQ_INT(0, cog_test_run(&(cog_test_desc){.size = {320, 240}}, body_reading_the_icon, nullptr));
+}
+
+TEST_CHILD(x11_wears_the_bundles_icons) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    put_icons();
+    run_reading_the_icon();
+    CHECK_EQ_UINT(3, icons_read.count);
+    CHECK_EQ_UINT(16, icons_read.sizes[0]);
+    CHECK_EQ_UINT(0xff0a141e, icons_read.pixels[0]);
+    CHECK_EQ_UINT(24, icons_read.sizes[1]);
+    CHECK_EQ_UINT(0x80c86432, icons_read.pixels[1]);
+    CHECK_EQ_UINT(256, icons_read.sizes[2]);
+    CHECK_EQ_UINT(0xff0a141e, icons_read.pixels[2]);
+}
+
+TEST(the_x11_window_wears_the_icons_beside_the_executable_whatever_the_current_folder) {
+    SKIP_WITHOUT_X11_DISPLAY();
+    struct test_child child;
+    SPAWN(x11_wears_the_bundles_icons, &child);
+    check_child(&child);
+}
+
+static long refuse_large_requests(Display *) {
+    return 0;
+}
+
+TEST_CHILD(x11_wears_the_icons_that_fit) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    put_icons();
+    cog_xlib_load();
+    cog_xlib.XExtendedMaxRequestSize = refuse_large_requests;
+    run_reading_the_icon();
+    CHECK_EQ_UINT(2, icons_read.count);
+    CHECK_EQ_UINT(24, icons_read.sizes[1]);
+}
+
+TEST(on_an_x11_server_without_large_requests_the_window_wears_the_icons_that_fit_one) {
+    SKIP_WITHOUT_X11_DISPLAY();
+    struct test_child child;
+    SPAWN(x11_wears_the_icons_that_fit, &child);
+    check_child(&child);
+}
+
+TEST_CHILD(x11_does_without_broken_icons) {
+    cog_plugin_register_builtins();
+    test_get_apis();
+    put_icons();
+    // One cut short, one of another size than its folder's, one that is a folder.
+    put_icon(16, (cog_bytes){translucent_png, sizeof translucent_png / 2});
+    put_icon(32, COG_BYTES(translucent_png));
+    put_file(exe_folder, "icons/hicolor/48x48/apps/test-platform.png/file", "");
+    run_reading_the_icon();
+    CHECK_EQ_UINT(2, icons_read.count);
+    CHECK_EQ_UINT(24, icons_read.sizes[0]);
+    CHECK_EQ_UINT(256, icons_read.sizes[1]);
+}
+
+TEST(a_broken_icon_beside_the_executable_is_left_out_with_a_warning_and_the_x11_window_opens_with_the_others) {
+    SKIP_WITHOUT_X11_DISPLAY();
+    struct test_child child;
+    SPAWN(x11_does_without_broken_icons, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK(strstr(child.output, "WARN: cog_run: the window does without its icon of 16 pixels, "));
+    CHECK(strstr(child.output, "32x32/apps/test-platform.png: the PNG is 24 x 24 pixels\n"));
+    CHECK(strstr(child.output, "48x48/apps/test-platform.png: "));
 }
 
 // The window's surface, on the GPU, cleared to red and read back at probe points.

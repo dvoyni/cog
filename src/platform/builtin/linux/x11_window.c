@@ -2,7 +2,8 @@
 // events read at each frame's start (architecture.md, Window, Window events and lifecycle and Platform code).
 //
 // Its title is _NET_WM_NAME in UTF-8, and WM_NAME in UTF-8 too for window managers that read only that; WM_CLASS is
-// the executable's file name, which a bundle names its .desktop entry after. A close request, WM_DELETE_WINDOW, is the
+// the executable's file name, which a bundle names its .desktop entry after, and _NET_WM_ICON the icons beside it, all
+// the sizes that fit in one request (bundle.h). A close request, WM_DELETE_WINDOW, is the
 // close event, and the window stays open; _NET_WM_PING is answered to the root, as the window manager asks. The window
 // reports its state whenever an event may change it, so the shared code records the resize and focus events:
 // ConfigureNotify's size; FocusIn and FocusOut, but those of a grab, those to or from a child, NotifyInferior, and
@@ -22,17 +23,17 @@
 // window or RandR's events report anew. While keep-awake holds, the server's screensaver is reset as the events are
 // read, every cog_x11_screensaver_reset_interval in the loop's time.
 
-// readlink and PATH_MAX, which glibc declares under -std=c23 only when asked, before the first header.
+// getpid, which glibc declares under -std=c23 only when asked, before the first header.
 #define _DEFAULT_SOURCE
 
 #include "core/api.h"
+#include "platform/builtin/linux/bundle.h"
 #include "platform/builtin/linux/ibus.h"
 #include "platform/builtin/linux/keyboard.h"
 #include "platform/builtin/linux/x11.h"
 #include "platform/builtin/platform.h"
 #include "cog.h"
 
-#include <limits.h>
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,7 +52,7 @@ static bool mapped;
 
 // The atoms the window uses, interned as it opens.
 static struct {
-    Atom wm_protocols, wm_delete_window, net_wm_ping, net_wm_pid, net_wm_name, utf8_string, net_wm_state,
+    Atom wm_protocols, wm_delete_window, net_wm_ping, net_wm_pid, net_wm_name, net_wm_icon, utf8_string, net_wm_state,
         net_wm_state_hidden, net_wm_state_fullscreen;
 } atoms;
 
@@ -206,14 +207,45 @@ static void set_title(const char *title) {
                                  length);
 }
 
-// WM_CLASS's name and class, both the executable's file name, from /proc/self/exe; "cog" where it cannot be read.
+// WM_CLASS's name and class, both the executable's file name.
 static void set_class(void) {
-    char path[PATH_MAX];
-    ssize_t length = readlink("/proc/self/exe", path, sizeof path - 1);
-    path[length > 0 ? length : 0] = '\0';
-    char *name = strrchr(path, '/');
-    name = name && name[1] ? name + 1 : length > 0 ? path : "cog";
+    char *name = (char *)cog_linux_get_app_name();
     cog_xlib.XSetClassHint(connection, window, &(XClassHint){.res_name = name, .res_class = name});
+}
+
+// The items of _NET_WM_ICON a picture takes: its width, its height and its pixels.
+static size_t count_icon_items(const cog_decoded_image *icon) {
+    return 2 + (size_t)icon->size.w * (size_t)icon->size.h;
+}
+
+// _NET_WM_ICON: the icons beside the executable, one after another, each pixel ARGB with straight alpha: as many, from
+// the smallest on, as fit in one request, which may be larger where the server takes large ones.
+static void set_icon(void) {
+    cog_decoded_image icons[cog_linux_icon_count];
+    const size_t count = cog_linux_read_icons(icons);
+    long longest = cog_xlib.XExtendedMaxRequestSize(connection);
+    if (!longest) longest = cog_xlib.XMaxRequestSize(connection);
+    // In the same units of 4 bytes: the request's own fields, its length's second part among them.
+    constexpr size_t header = 7;
+    size_t fitting = 0, item_count = 0;
+    while (fitting < count && header + item_count + count_icon_items(&icons[fitting]) <= (size_t)longest)
+        item_count += count_icon_items(&icons[fitting++]);
+    if (item_count) {
+        // Xlib takes a 32-bit property's items as longs.
+        unsigned long *items = core_api->alloc(item_count * sizeof *items), *item = items;
+        for (size_t i = 0; i < fitting; i++) {
+            *item++ = (unsigned long)icons[i].size.w;
+            *item++ = (unsigned long)icons[i].size.h;
+            const uint8_t *end = icons[i].data + icons[i].data_size;
+            for (const uint8_t *from = icons[i].data; from < end; from += 4)
+                *item++ = (unsigned long)from[3] << 24 | (unsigned long)from[0] << 16 | (unsigned long)from[1] << 8 |
+                          from[2];
+        }
+        cog_xlib.XChangeProperty(connection, window, atoms.net_wm_icon, XA_CARDINAL, 32, PropModeReplace,
+                                 (unsigned char *)items, (int)item_count);
+        core_api->free(items);
+    }
+    for (size_t i = 0; i < count; i++) cog_decoder_release_image(&icons[i]);
 }
 
 static void intern_atoms(void) {
@@ -222,6 +254,7 @@ static void intern_atoms(void) {
     atoms.net_wm_ping = cog_xlib.XInternAtom(connection, "_NET_WM_PING", False);
     atoms.net_wm_pid = cog_xlib.XInternAtom(connection, "_NET_WM_PID", False);
     atoms.net_wm_name = cog_xlib.XInternAtom(connection, "_NET_WM_NAME", False);
+    atoms.net_wm_icon = cog_xlib.XInternAtom(connection, "_NET_WM_ICON", False);
     atoms.utf8_string = cog_xlib.XInternAtom(connection, "UTF8_STRING", False);
     atoms.net_wm_state = cog_xlib.XInternAtom(connection, "_NET_WM_STATE", False);
     atoms.net_wm_state_hidden = cog_xlib.XInternAtom(connection, "_NET_WM_STATE_HIDDEN", False);
@@ -255,6 +288,7 @@ const char *cog_x11_open_window(const cog_window_changes *changes) {
     cog_xlib.XChangeProperty(connection, window, atoms.net_wm_pid, XA_CARDINAL, 32, PropModeReplace,
                              (unsigned char *)&pid, 1);
     set_class();
+    set_icon();
     set_title(changes->title ? changes->title : "");
     // Fullscreen asked before the window maps is its own _NET_WM_STATE, as EWMH has a window not yet mapped ask it.
     asked.fullscreen = changes->fullscreen_set && changes->fullscreen;

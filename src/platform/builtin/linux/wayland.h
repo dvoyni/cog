@@ -89,6 +89,8 @@ extern cog_wayland_functions cog_wayland;
 #define xdg_popup_interface cog_xdg_popup_interface
 #define xdg_positioner_interface cog_xdg_positioner_interface
 #define xdg_surface_interface cog_xdg_surface_interface
+#define xdg_toplevel_icon_manager_v1_interface cog_xdg_toplevel_icon_manager_v1_interface
+#define xdg_toplevel_icon_v1_interface cog_xdg_toplevel_icon_v1_interface
 #define xdg_toplevel_interface cog_xdg_toplevel_interface
 #define xdg_wm_base_interface cog_xdg_wm_base_interface
 #define zwp_confined_pointer_v1_interface cog_zwp_confined_pointer_v1_interface
@@ -123,6 +125,7 @@ extern cog_wayland_functions cog_wayland;
 #include <wayland-cursor.h>
 #include <xdg-decoration-unstable-v1-client-protocol.h>
 #include <xdg-shell-client-protocol.h>
+#include <xdg-toplevel-icon-v1-client-protocol.h>
 
 #include <libdecor.h>
 
@@ -238,6 +241,10 @@ extern struct wp_viewporter *cog_wayland_viewporter;
 extern struct wp_fractional_scale_manager_v1 *cog_wayland_fractional_scale_manager;
 extern struct zwp_idle_inhibit_manager_v1 *cog_wayland_idle_inhibit_manager;
 
+// xdg-toplevel-icon-v1's manager. A test may set one of its own before the window opens, with cog_wayland_icon_requests
+// put in place, since no compositor CI runs offers it; connecting keeps a manager already set.
+extern struct xdg_toplevel_icon_manager_v1 *cog_wayland_icon_manager;
+
 // The first seat, bound at version 9 at most: 8 sends the wheel's value120, 9 its relative direction, and 10 would have
 // the keyboard send repeats of its own.
 extern struct wl_seat *cog_wayland_seat;
@@ -313,6 +320,27 @@ typedef struct cog_wayland_decoration_calls {
     void (*destroy)(struct zxdg_toplevel_decoration_v1 *decoration);
 } cog_wayland_decoration_calls;
 extern cog_wayland_decoration_calls cog_wayland_decoration_requests;
+
+// ---- The window's icon, wayland_icon.c's, for wayland_window.c
+
+// Gives toplevel the icons beside the executable, where there are any and the compositor offers xdg-toplevel-icon-v1,
+// from its surface's next commit.
+void cog_wayland_set_icon(struct xdg_toplevel *toplevel);
+
+// icon's pixels as shared memory holds them, WL_SHM_FORMAT_ARGB8888, the colours multiplied by alpha, a uint32_t each.
+// For tests, since no compositor can be asked what icon a window has.
+void cog_wayland_write_icon_pixels(const cog_decoded_image *icon, uint32_t *pixels);
+
+// xdg-toplevel-icon-v1's requests the icon makes, which a test may put in place of the protocol's own, with a manager
+// of its own in cog_wayland_icon_manager.
+typedef struct cog_wayland_icon_calls {
+    struct xdg_toplevel_icon_v1 *(*create)(struct xdg_toplevel_icon_manager_v1 *manager);
+    void (*add_buffer)(struct xdg_toplevel_icon_v1 *icon, struct wl_buffer *buffer, int32_t scale);
+    void (*set)(struct xdg_toplevel_icon_manager_v1 *manager, struct xdg_toplevel *toplevel,
+                struct xdg_toplevel_icon_v1 *icon);
+    void (*destroy)(struct xdg_toplevel_icon_v1 *icon);
+} cog_wayland_icon_calls;
+extern cog_wayland_icon_calls cog_wayland_icon_requests;
 
 // For tests: the window's content size, without decorations, in the compositor's logical units; its size in pixels is
 // that times its scale, rounded.
