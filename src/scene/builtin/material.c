@@ -40,9 +40,8 @@
 #include <string.h>
 
 // A pipeline for a pass's name, its faces and its bias, a mesh layout and its flag, mirrored or not, fading or not,
-// reading shadows or not, the formats of a pass's targets, the count of textures its material set and the flags given
-// with an entity's drawing: kept from when it is first asked for, and made once its shader's variant is no longer
-// pending.
+// its effects, the formats of a pass's targets, the count of textures its material set and the flags given with an
+// entity's drawing: kept from when it is first asked for, and made once its shader's variant is no longer pending.
 typedef struct variant {
     char *pass;
     bool shows_both_faces;
@@ -50,7 +49,8 @@ typedef struct variant {
     cog_mesh_layout layout;
     const char *mesh_flag; // NULL too where the shader does not test it, so that it makes no pipeline more
     bool mirrored;
-    bool is_fading, is_shadowed;
+    bool is_fading;
+    uint8_t effects; // scene_effects
     bool is_made, is_skipped; // skipped: by its pass or its mesh, its shader's variant being ready
     cog_gfx_targets targets;
     uint32_t texture_count;
@@ -106,7 +106,7 @@ struct material {
                           // hold
     uint32_t waiting_count, waiting_capacity;
     bool warned_of_group_3; // that its shader declares none
-    bool warned_of_shadows; // that it is drawn without them
+    uint8_t warned_effects; // the scene_effects that it was told to be drawn without
 };
 
 // A binding of name to bind, unresolved, its name and bind's data copied.
@@ -862,8 +862,8 @@ typedef struct drawn_for {
 } drawn_for;
 
 static bool is_variant_for(const variant *v, const material *m, const drawn_for *wanted, bool is_fading,
-                           bool is_shadowed) {
-    return v->mirrored == wanted->mirrored && v->is_fading == is_fading && v->is_shadowed == is_shadowed &&
+                           uint8_t effects) {
+    return v->mirrored == wanted->mirrored && v->is_fading == is_fading && v->effects == effects &&
            v->mesh_flag == wanted->mesh_flag && v->texture_count == m->texture_count &&
            !memcmp(&v->targets, wanted->targets, sizeof v->targets) && strcmp(v->pass, wanted->pass->name) == 0 &&
            v->shows_both_faces == wanted->pass->shows_both_faces && v->depth_bias == wanted->pass->depth_bias &&
@@ -872,7 +872,7 @@ static bool is_variant_for(const variant *v, const material *m, const drawn_for 
 }
 
 // Adds m's variant for wanted, yet to be made.
-static variant *add_variant(material *m, const drawn_for *wanted, bool is_fading, bool is_shadowed) {
+static variant *add_variant(material *m, const drawn_for *wanted, bool is_fading, uint8_t effects) {
     const cog_core_api *core = core_api;
     if (m->count == m->capacity) {
         m->capacity = m->capacity ? m->capacity * 2 : 4;
@@ -891,7 +891,7 @@ static variant *add_variant(material *m, const drawn_for *wanted, bool is_fading
         .mesh_flag = wanted->mesh_flag,
         .mirrored = wanted->mirrored,
         .is_fading = is_fading,
-        .is_shadowed = is_shadowed,
+        .effects = effects,
         .targets = *wanted->targets,
         .texture_count = m->texture_count,
         .given = given,
@@ -902,14 +902,14 @@ static variant *add_variant(material *m, const drawn_for *wanted, bool is_fading
 // m's pipeline for wanted, with its state: FAILED where its shader's variant failed, and READY, the pipeline 0, where m
 // is skipped in the pass, as it is then by any other variant. One not asked for before is asked for where may_ask is
 // set, and else PENDING, as is one whose shader's variant is.
-static scene_mesh_pipeline find_pipeline(material *m, const drawn_for *wanted, bool is_fading, bool is_shadowed,
+static scene_mesh_pipeline find_pipeline(material *m, const drawn_for *wanted, bool is_fading, uint8_t effects,
                                          bool may_ask, cog_resource_state *state) {
     *state = COG_RESOURCE_PENDING;
     variant *v = nullptr;
     for (uint32_t i = 0; i < m->count && !v; i++)
-        if (is_variant_for(&m->variants[i], m, wanted, is_fading, is_shadowed)) v = &m->variants[i];
+        if (is_variant_for(&m->variants[i], m, wanted, is_fading, effects)) v = &m->variants[i];
     if (!v && !may_ask) return (scene_mesh_pipeline){};
-    if (!v) v = add_variant(m, wanted, is_fading, is_shadowed);
+    if (!v) v = add_variant(m, wanted, is_fading, effects);
     if (!v->is_made) {
         // Asked for again at the next frame while the variant is pending.
         cog_gfx_shader shader = scene_variant_get(m->desc.shader, &(scene_variant_traits){
@@ -922,7 +922,7 @@ static scene_mesh_pipeline find_pipeline(material *m, const drawn_for *wanted, b
                                                                       .given = v->given,
                                                                       .mesh_flag = v->mesh_flag,
                                                                       .is_fading = is_fading,
-                                                                      .is_shadowed = is_shadowed,
+                                                                      .effects = effects,
                                                                   });
         if (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING) return (scene_mesh_pipeline){};
         v->drawn_with = make_pipeline(m, shader, wanted->pass, wanted->mesh, wanted->mirrored, is_fading,
@@ -937,13 +937,13 @@ static scene_mesh_pipeline find_pipeline(material *m, const drawn_for *wanted, b
     return v->drawn_with;
 }
 
-// The same, reading shadows or not, for what fades or not: where the one that fades is not ready, the one that does not
-// in its place, whose state is then given.
-static scene_mesh_pipeline choose_pipeline(material *m, const drawn_for *wanted, bool is_fading, bool is_shadowed,
+// The same for what fades or not: where the one that fades is not ready, the one that does not in its place, whose state
+// is then given.
+static scene_mesh_pipeline choose_pipeline(material *m, const drawn_for *wanted, bool is_fading, uint8_t effects,
                                            bool may_ask, cog_resource_state *state) {
     cog_resource_state fading_state = COG_RESOURCE_PENDING;
     if (is_fading && m->fade != SCENE_FADE_NONE) {
-        const scene_mesh_pipeline fading = find_pipeline(m, wanted, true, is_shadowed, may_ask, &fading_state);
+        const scene_mesh_pipeline fading = find_pipeline(m, wanted, true, effects, may_ask, &fading_state);
         if (fading_state == COG_RESOURCE_READY) {
             // Skipped in this pass, m may fade in another.
             if (fading.pipeline.id) m->fade = SCENE_FADE_READY;
@@ -951,15 +951,35 @@ static scene_mesh_pipeline choose_pipeline(material *m, const drawn_for *wanted,
             return fading;
         }
     }
-    const scene_mesh_pipeline whole = find_pipeline(m, wanted, false, is_shadowed, may_ask, state);
-    // Where both failed, m may fail by its shadows alone, and fade without.
+    const scene_mesh_pipeline whole = find_pipeline(m, wanted, false, effects, may_ask, state);
+    // Where both failed, m may fail by its effects alone, and fade without.
     if (fading_state == COG_RESOURCE_FAILED && *state == COG_RESOURCE_READY) m->fade = SCENE_FADE_NONE;
     return whole;
 }
 
+// Adds word to list, of size bytes, after an "and" where it is not the first.
+static void add_word(char *list, size_t size, const char *word) {
+    const size_t length = strlen(list);
+    snprintf(list + length, size - length, "%s%s", length ? " and " : "", word);
+}
+
+// Logs that m, whose shader failed with the effects wanted, is drawn without those of lacking: once for each of them.
+static void warn_of_lacking(material *m, uint8_t wanted, uint8_t lacking) {
+    if (!(lacking & ~m->warned_effects)) return;
+    m->warned_effects |= lacking;
+    char flags[64] = "", names[64] = "";
+    for (uint32_t i = 0; i < scene_effect_count; i++) {
+        const scene_effect_kind *kind = &scene_effect_kinds[i];
+        if (wanted & kind->effect) add_word(flags, sizeof flags, kind->flag);
+        if (lacking & kind->effect) add_word(names, sizeof names, kind->name);
+    }
+    fail(m, "its shader failed with %s, so it is drawn without %s", flags, names);
+}
+
 scene_mesh_pipeline scene_material_pipeline(cog_material material, const cog_scene_pass *pass,
                                             const scene_mesh *mesh, bool mirrored, bool is_fading,
-                                            scene_flag_names given, const cog_gfx_targets *targets, const char *call) {
+                                            uint8_t view_effects, scene_flag_names given,
+                                            const cog_gfx_targets *targets, const char *call) {
     struct material *m = scene_find_ready(material.id, &material_type, call);
     if (!m) return (scene_mesh_pipeline){};
     take_waiting(m);
@@ -973,17 +993,34 @@ scene_mesh_pipeline scene_material_pipeline(cog_material material, const cog_sce
         .given = given,
         .targets = targets,
     };
-    cog_resource_state state, shadowed_state = COG_RESOURCE_FAILED;
-    const bool is_shadowed = pass->is_shadowed && scene_flag_is_tested(reflection, scene_shadowed_flag);
-    if (is_shadowed) {
-        const scene_mesh_pipeline shadowed = choose_pipeline(m, &wanted, is_fading, true, true, &shadowed_state);
-        if (shadowed_state == COG_RESOURCE_READY) return shadowed;
+    uint8_t effects = scene_is_depth_pass(pass) ? 0 : view_effects;
+    if (pass->is_shadowed) effects |= SCENE_SHADOWED;
+    for (uint32_t i = 0; i < scene_effect_count; i++) {
+        const scene_effect_kind *kind = &scene_effect_kinds[i];
+        if (effects & kind->effect && !scene_flag_is_tested(reflection, kind->flag)) effects &= ~kind->effect;
     }
-    const scene_mesh_pipeline plain =
-        choose_pipeline(m, &wanted, is_fading, false, shadowed_state == COG_RESOURCE_FAILED, &state);
-    if (is_shadowed && shadowed_state == COG_RESOURCE_FAILED && state == COG_RESOURCE_READY && !m->warned_of_shadows) {
-        m->warned_of_shadows = true;
-        fail(m, "its shader failed with %s, so it is drawn without shadows", scene_shadowed_flag);
+    // In the order they stand in for one another. In a view with no fog those in fog draw as those without, its numbers
+    // being zeros, by which they hide nothing.
+    const uint8_t unshadowed = effects & ~SCENE_SHADOWED;
+    const uint8_t choices[] = {
+        effects, effects | SCENE_FOGGED, unshadowed, unshadowed | SCENE_FOGGED, effects & ~SCENE_FOGGED, 0,
+    };
+    scene_mesh_pipeline plain = {};
+    bool has_all_failed = true; // of those before, and so the next is asked for
+    for (uint32_t i = 0; i < sizeof choices; i++) {
+        const uint8_t choice = choices[i];
+        if (memchr(choices, choice, i)) continue;
+        // In fog where there is none: it stands in, and is never asked for.
+        const bool is_beyond = choice & SCENE_FOGGED && !(effects & SCENE_FOGGED);
+        cog_resource_state state;
+        const scene_mesh_pipeline found =
+            choose_pipeline(m, &wanted, is_fading, choice, has_all_failed && !is_beyond, &state);
+        if (state == COG_RESOURCE_READY) {
+            if (has_all_failed) warn_of_lacking(m, effects, effects & ~choice);
+            return found;
+        }
+        if (!choice) plain = found;
+        if (!is_beyond) has_all_failed &= state == COG_RESOURCE_FAILED;
     }
     return plain;
 }

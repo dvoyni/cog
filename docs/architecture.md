@@ -2443,7 +2443,7 @@ Scene tells each shader how its material blends, so a shader of the game's own s
 
 **Fog that comes on in the middle of a game.** Fog is a variant of each shader, by the flag `IS_FOGGED`, and `IS_FOGGED_BY_HEIGHT` beside it where `thinning` is above 0. The blending is told only beside the first, by `IS_BLENDED_PREMULTIPLIED`, `IS_BLENDED_ADD` and `IS_BLENDED_MULTIPLY`.
 
-- **Until a variant is ready its things are drawn without fog,** or with the fog that they had, and so they stay where it fails, which the log tells. Nothing vanishes.
+- **Until a variant is ready its things are drawn without fog,** or with the fog that they had, and so they stay where it fails, which the log tells. Nothing vanishes, nor as the fog goes: until the variant without it is ready a thing is drawn by the one in fog, which then hides nothing.
 - **With shadows and a fade beside it** a thing is drawn by the best of what it has: it keeps its shadows where fog comes on, and its fog where a light begins to cast. Where it has each alone and not both yet, it is drawn with the fog, since a thing with no fog stands out more than one with no shadow. Only what it is to end with is compiled, and nothing to stand in for it meanwhile.
 - **Each material may stop a frame as it compiles,** a phone for 90 to 185 ms (see What fog costs, below). To have none, a game gives its camera `cog_fog` as the level loads, with a `most_cover` of 0, which hides nothing and compiles all, and raises that later. It sets `thinning` from the start too if it is to be used. Such a camera pays for fog all the while, so one that is to have none has no component.
 

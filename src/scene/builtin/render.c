@@ -100,10 +100,11 @@ typedef struct gpu_scene {
     uint32_t light_count;
     cog_vec4 detail;
     cog_vec3 up;
+    scene_fog_numbers fog;
     float padding;
 } gpu_scene;
 
-static_assert(sizeof(gpu_scene) == 192);
+static_assert(sizeof(gpu_scene) == 240 && offsetof(gpu_scene, fog) == 188);
 
 // WebGPU's default minimum offset alignment for uniform and storage bindings, which every device accepts.
 constexpr uint32_t binding_alignment = 256;
@@ -172,7 +173,8 @@ typedef struct prepared {
 } prepared;
 
 // What a view draws from: its view and projection, the layers it draws, 0 read as 1, its camera, {0} for matrices of a
-// pass's own, its measure of detail, with the camera whose levels it takes, and how it picks among them.
+// pass's own, its measure of detail, with the camera whose levels it takes, how it picks among them, and its camera's
+// fog, the same in every pass of that, so that they share its layout.
 typedef struct view {
     cog_mat4 view, projection;
     cog_vec3 position;
@@ -180,6 +182,8 @@ typedef struct view {
     cog_entity camera;
     cog_scene_detail detail;
     cog_scene_level_choice level_choice;
+    scene_fog_numbers fog;
+    uint32_t effects; // the scene_effects its camera asks for, in 32 bits to leave no padding for is_same_view to read
 } view;
 
 // One instanced draw of a view: count instances, one of each entity but of those numbered, sharing a mesh, a material
@@ -1424,6 +1428,7 @@ static cog_gfx_buffer upload(scene_render *r, layout *l, cog_arena *arena) {
         .light_count = l->lights,
         .detail = pack_detail(&l->v.detail),
         .up = l->v.detail.up,
+        .fog = l->v.fog,
     };
     memcpy(data, &scene, sizeof scene);
     scene_light *visible = (scene_light *)(data + lights_at);
@@ -1736,7 +1741,7 @@ static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *cal
     if (!pass->camera.index) {
         cog_mat4 world = cog_mat4_invert(pass->view);
         *v = (view){pass->view, pass->projection, {world.m[12], world.m[13], world.m[14]},
-                    pass->layers ? pass->layers : 1, {}, {}, pass->level_choice};
+                    pass->layers ? pass->layers : 1, {}, {}, pass->level_choice, {}, 0};
         v->detail = choose_detail(pass, v, (float)targets_size(&pass->targets, call).h);
         return true;
     }
@@ -1752,6 +1757,9 @@ static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *cal
     v->camera = pass->camera;
     v->level_choice = pass->level_choice;
     v->detail = choose_detail(pass, v, viewport->h);
+    const cog_fog *fog = ecs_api->entity_read(world, pass->camera, scene_components.fog);
+    v->effects = fog ? SCENE_FOGGED : 0;
+    v->fog = fog ? scene_make_fog_numbers(fog, camera, &v->view) : (scene_fog_numbers){};
     scene_camera_set_rendered(cameras, pass->camera, size);
     if (viewport->w == size.w && viewport->h == size.h) *viewport = (cog_rect){};
     return true;
@@ -2035,7 +2043,7 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
         const look *p = &r->looks[l->batches[i].look];
         if (is_depth && is_sprite_or_text(p)) continue;
         pipelines[i] = scene_material_pipeline(p->material, pass, p->drawn, p->mirrored,
-                                               l->batches[i].is_fading,
+                                               l->batches[i].is_fading, v.effects,
                                                p->given ? p->given->flags : (scene_flag_names){}, &targets, call);
         if (pipelines[i].pipeline.id && pipelines[i].zeros_slot != scene_no_zeros && !r->zeros.id)
             r->zeros = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX,
@@ -2244,7 +2252,7 @@ static uint64_t make_look_number(const map_numbering *n, const look *p, const co
         return 0;
     const scene_mesh *mesh = p->drawn;
     const cog_gfx_pipeline pipeline =
-        scene_material_pipeline(p->material, n->pass, mesh, p->mirrored, is_fading,
+        scene_material_pipeline(p->material, n->pass, mesh, p->mirrored, is_fading, n->l->v.effects,
                                 p->given ? p->given->flags : (scene_flag_names){}, &n->targets, n->call).pipeline;
     // Until its pipeline is ready nothing is drawn.
     const uint64_t pipeline_state = pipeline.id ? gfx_api->pipeline_get_state(pipeline) : COG_RESOURCE_PENDING;
@@ -2385,7 +2393,7 @@ bool scene_make_pipelines(cog_scene scene, const cog_scene_pass *pass, cog_gfx_f
         const look *p = &r->looks[l->batches[i].look];
         if (is_sprite_or_text(p)) continue;
         const cog_gfx_pipeline made =
-            scene_material_pipeline(p->material, pass, p->drawn, p->mirrored, l->batches[i].is_fading,
+            scene_material_pipeline(p->material, pass, p->drawn, p->mirrored, l->batches[i].is_fading, v.effects,
                                     p->given ? p->given->flags : (scene_flag_names){}, &targets, call).pipeline;
         is_ready &= !made.id || gfx_api->pipeline_get_state(made) != COG_RESOURCE_PENDING;
     }

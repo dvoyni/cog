@@ -244,8 +244,8 @@ static struct {
 
 static cog_gfx_pipeline ask_pipeline(cog_material material, const char *pass, const scene_mesh *mesh,
                                      const cog_gfx_targets *targets) {
-    return scene_material_pipeline(material, &(cog_scene_pass){.name = pass}, mesh, false, false, (scene_flag_names){},
-                                   targets, "test")
+    return scene_material_pipeline(material, &(cog_scene_pass){.name = pass}, mesh, false, false, 0,
+                                   (scene_flag_names){}, targets, "test")
         .pipeline;
 }
 
