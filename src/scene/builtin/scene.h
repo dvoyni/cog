@@ -633,6 +633,9 @@ typedef struct scene_fog_numbers {
 // Those of given in the view of camera, whose matrix is view, each of its fields brought into its range first.
 scene_fog_numbers scene_make_fog_numbers(const cog_fog *given, const cog_camera *camera, const cog_mat4 *view);
 
+// color, linear, in fog as what stands at the far plane straight ahead is in view, its alpha as it was.
+cog_vec4 scene_make_fogged_background(const scene_fog_numbers *fog, const cog_mat4 *view, cog_vec4 color);
+
 // Lights (light.c; api.md, scene; architecture.md, Scene, Lights).
 
 // cog:wgsl/scene's CogLight, as WGSL lays it out: a light in world space, with its defaults applied.

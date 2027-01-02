@@ -2,7 +2,7 @@
 // on headless, the text that reaches the compiler without it, which has nothing of it, and by which variant a thing is
 // drawn as fog comes and goes, with shadows and a fade beside it, where a variant failed, and in which passes; and by
 // pixels, the three forms at known distances, each of a fog's numbers, an orthographic camera's distance, what glows,
-// and two cameras over one world.
+// two cameras over one world, and the background, where land meets it, over a viewport, and in passes of a game's own.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
@@ -538,5 +538,258 @@ TEST_CHILD(draws_two_cameras) {
 TEST(of_two_cameras_over_one_world_the_one_with_fog_alone_shows_it_and_its_debug_shapes_have_none) {
     struct test_child child;
     SPAWN(draws_two_cameras, &child);
+    check_child(&child);
+}
+
+// ---- the background
+
+TEST(a_background_keeps_its_alpha_takes_most_cover_at_most_and_is_finite_for_a_camera_with_a_scale_of_0) {
+    const cog_mat4 flat = {};
+    for (int form = COG_FOG_SQUARED; form <= COG_FOG_LINEAR; form++) {
+        const scene_fog_numbers fog = make_numbers(
+            (cog_fog){.form = (cog_fog_form)form, .half_distance = 10, .most_cover = .5f, .color = {0, 0, 255, 255}});
+        const cog_vec4 color = scene_make_fogged_background(&fog, &flat, (cog_vec4){1, 0, 0, .25f});
+        CHECK_EQ_FLOAT(.5, color.x, 1e-6);
+        CHECK_EQ_FLOAT(0, color.y, 1e-6);
+        CHECK_EQ_FLOAT(.5, color.z, 1e-6);
+        CHECK_EQ_FLOAT(.25, color.w, 1e-6);
+    }
+}
+
+static uint8_t expected_byte(float clear, float fog, float hidden) {
+    return srgb_byte(clear + (fog - clear) * hidden);
+}
+
+// The colours, linear, that every background here is cleared to and that its fog has.
+static const cog_color background_clear = {255, 0, 0, 255}, background_fog = {0, 0, 255, 255};
+
+// Checks that pixel x, y of picture is that clear with so much of it hidden by that fog.
+static void check_background(int32_t x, int32_t y, float hidden) {
+    const uint8_t *is = pixel_in(picture, x, y);
+    const uint8_t expected[] = {expected_byte(0, 1, hidden), 0, expected_byte(1, 0, hidden), 255};
+    char message[128];
+    snprintf(message, sizeof message, "background (%d, %d) reads (%u, %u, %u), not (%u, 0, %u)", x, y, is[2], is[1],
+             is[0], expected[2], expected[0]);
+    CHECK(test_check(probe_near(is, expected, 2), __FILE__, __LINE__, message));
+}
+
+constexpr float background_far = 400, slope = .5235988f; // the far plane, and how far down the camera looks, 30 degrees
+
+// Lays the camera, scale times as large, over the land, which then runs into its far plane at the picture's middle, and
+// checks that there is no line there: so much is hidden in the last row of the background and the first of the land.
+static void check_horizon(float scale, cog_camera camera, cog_fog fog, float hidden) {
+    camera.far_plane = background_far;
+    camera.clear_color = background_clear;
+    fog.most_cover = 1;
+    fog.color = background_fog;
+    *transform_of(scene_world, scene_camera) =
+        (cog_transform){{0, background_far * scale * sinf(slope), 0},
+                        cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, -slope), {scale, scale, scale}};
+    *(cog_camera *)ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component()) = camera;
+    set_fog(scene_camera, &fog);
+    CHECK(draw_picture());
+    check_background(target_width / 2, target_height / 2 - 1, hidden);
+    check_background(target_width / 2, target_height / 2, hidden);
+}
+
+static void meeting(void) {
+    make_scene_clearing_to(background_clear);
+    const cog_material material = make_material(gfx_api->shader_get("cog:shaders/unlit"));
+    scene_api->material_set_var(material, "base_color", (float[]){1, 0, 0, 1}, 4);
+    const cog_transform transform = {{}, cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, -3.14159265f / 2),
+                                     {10000, 10000, 1}};
+    const cog_mesh mesh = scene_api->mesh_get("cog:meshes/quad");
+    make_entity((const cog_component[]){scene_api->transform_component(), scene_api->mesh_component(),
+                                        scene_api->material_component()},
+                (const void *const[]){&transform, &mesh, &material}, 3);
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/unlit")));
+    // Thick, where nothing is left of either, and thin, by each form.
+    check_horizon(1, (cog_camera){}, (cog_fog){.half_distance = 80}, 1);
+    check_horizon(1, (cog_camera){}, (cog_fog){.half_distance = 800}, .1591036f);
+    check_horizon(1, (cog_camera){}, (cog_fog){.form = COG_FOG_EXPONENTIAL, .half_distance = 800}, .2928932f);
+    check_horizon(1, (cog_camera){}, (cog_fog){.form = COG_FOG_LINEAR, .half_distance = 600, .start = 200}, .25f);
+    // Of a camera twice as large the far plane is twice as far, and of an orthographic one too.
+    const cog_fog linear = {.form = COG_FOG_LINEAR, .half_distance = 1600};
+    check_horizon(2, (cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC}, linear, .25f);
+    check_horizon(2, (cog_camera){}, linear, .25f);
+    // The land is there, paler as it comes nearer: 462 m away in the lowest row.
+    check_background(target_width / 2, target_height - 1, .1445f);
+}
+
+BODY(meeting)
+
+TEST_CHILD(meets_background) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_meeting);
+}
+
+TEST(land_that_runs_to_the_far_plane_meets_the_background_with_no_line_in_thick_fog_and_in_thin) {
+    struct test_child child;
+    SPAWN(meets_background, &child);
+    check_child(&child);
+}
+
+// Hides a quarter at the far plane.
+static const cog_fog thin_fog = {COG_FOG_LINEAR, 2 * background_far, 0, 1, background_fog, 0, 0, false};
+
+// Checks the pixels beside the edges of the picture's right half, and the left one's: so much hidden in each.
+static void check_halves(float left, float right) {
+    check_background(1, 1, left);
+    check_background(target_width / 2 - 1, target_height / 2, left);
+    check_background(target_width / 2, target_height / 2, right);
+    check_background(target_width - 1, target_height - 1, right);
+}
+
+static void covering(void) {
+    make_scene_clearing_to(background_clear);
+    cog_camera half = {.far_plane = background_far, .viewport = {.5f, 0, .5f, 1}, .order = 1,
+                       .clear_color = background_clear};
+    const cog_entity right = make_entity((const cog_component[]){scene_api->transform_component(),
+                                                                 scene_api->camera_component()},
+                                         (const void *const[]){&(cog_transform){{}, cog_quat_identity(), {1, 1, 1}},
+                                                               &half}, 2);
+    cog_fog fog = thin_fog;
+    set_fog(right, &fog);
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/clear")) && draw_picture());
+    check_halves(0, .25f);
+    fog.keep_clear_color = true;
+    set_fog(right, &fog);
+    CHECK(draw_picture());
+    check_halves(0, 0);
+    // One that keeps the colour that is there keeps the fog of the camera before it, and adds none.
+    set_fog(right, &thin_fog);
+    half.keep_color = true;
+    *(cog_camera *)ecs_api->entity_write(scene_world, right, scene_api->camera_component()) = half;
+    *(cog_camera *)ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component()) =
+        (cog_camera){.far_plane = 2 * background_far, .clear_color = background_clear};
+    set_fog(scene_camera, &thin_fog);
+    CHECK(draw_picture());
+    check_halves(.5f, .5f);
+}
+
+BODY(covering)
+
+TEST_CHILD(covers_viewport) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_covering);
+}
+
+TEST(the_background_takes_fog_over_its_cameras_viewport_alone_and_none_with_keep_clear_color_or_a_colour_kept) {
+    struct test_child child;
+    SPAWN(covers_viewport, &child);
+    check_child(&child);
+}
+
+// The pass of a game's own that is drawn, its second target where it has one, and which of them is read.
+static cog_scene_pass own_pass;
+static bool has_second, reads_second;
+
+static cog_gfx_texture make_target(uint32_t layers, uint32_t samples) {
+    return gfx_api->texture_create(core_api->new_resource_id(),
+                                   &(cog_gfx_texture_desc){.type = layers > 1 ? COG_GFX_TEXTURE_2D_ARRAY
+                                                                              : COG_GFX_TEXTURE_2D,
+                                                           .format = COG_GFX_FORMAT_BGRA8_SRGB,
+                                                           .size = {target_width, target_height},
+                                                           .layers = layers,
+                                                           .samples = samples,
+                                                           .render_target = true});
+}
+
+// own_pass into two multisampled targets, the first of which resolves into the second layer of what is read.
+static void draw_resolving(void *, cog_gfx_texture) {
+    static cog_gfx_texture first, second, resolved;
+    if (!first.id) {
+        first = make_target(1, 4);
+        second = make_target(1, 4);
+        resolved = make_target(2, 1);
+    }
+    scene_api->update(scene);
+    cog_scene_pass pass = own_pass;
+    pass.targets.color[0].texture = first;
+    pass.targets.color[0].resolve = resolved;
+    pass.targets.color[0].layer = 1;
+    pass.targets.color[1] = (cog_gfx_attachment){.texture = second};
+    scene_api->draw(scene, &pass);
+    if (!probe.wanted || probe.readback.id) return;
+#if defined(__wasm__)
+    if (cog_gfx_unread_answer_count()) return;
+#endif
+    probe.readback = gfx_api->read_texture(resolved, &(cog_gfx_texture_region){.layer = 1});
+    probe.size = cog_gfx_target_size();
+}
+
+static void draw_own_pass(void *, cog_gfx_texture target) {
+    static cog_gfx_texture second;
+    if (!second.id) second = make_target(1, 1);
+    scene_api->update(scene);
+    own_pass.targets.color[0].texture = target;
+    own_pass.targets.color[1] = (cog_gfx_attachment){.texture = has_second ? second : (cog_gfx_texture){},
+                                                     .clear = {1, 0, 0, 1}};
+    scene_api->draw(scene, &own_pass);
+    probe_read(reads_second ? second : target);
+}
+
+static void asking(void) {
+    make_scene_clearing_to((cog_color){0, 255, 0, 255}); // which a pass's own clear is not
+    cog_camera *camera = ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component());
+    camera->far_plane = background_far;
+    set_fog(scene_camera, &thin_fog);
+    own_pass = (cog_scene_pass){.name = "color", .camera = scene_camera, .targets.color[0].clear = {1, 0, 0, 1}};
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/clear")) && draw_picture());
+    check_halves(0, 0);
+    own_pass.fogs_background = true;
+    CHECK(draw_picture());
+    check_halves(.25f, .25f);
+
+    // A pass of matrices of its own has no fog, nor a camera without one.
+    own_pass.camera = (cog_entity){};
+    own_pass.view = own_pass.projection = cog_mat4_identity();
+    CHECK(draw_picture());
+    check_halves(0, 0);
+    own_pass.camera = scene_camera;
+    set_fog(scene_camera, nullptr);
+    CHECK(draw_picture());
+    check_halves(0, 0);
+
+    // With a viewport the rest has the pass's own clear, and so has a second target, all of it.
+    set_fog(scene_camera, &thin_fog);
+    camera = ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component());
+    camera->viewport = (cog_rect){.5f, 0, .5f, 1};
+    CHECK(draw_picture() && draw_picture());
+    check_halves(0, .25f);
+    has_second = true;
+    CHECK(draw_picture() && draw_picture());
+    check_halves(0, .25f);
+    reads_second = true;
+    CHECK(draw_picture());
+    check_halves(0, 0);
+    reads_second = false;
+    platform_api->on_render(draw_resolving, nullptr);
+    CHECK(draw_picture() && draw_picture());
+    check_halves(0, .25f);
+    platform_api->on_render(draw_own_pass, nullptr);
+    CHECK(draw_picture()); // which fills the target that the next keeps
+    own_pass.targets.color[0].clear = (cog_vec4){0, 1, 0, 1};
+    own_pass.targets.color[0].keep = true;
+    CHECK(draw_picture());
+    check_halves(0, .25f);
+}
+
+BODY(asking)
+
+TEST_CHILD(asks_for_background) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(draw_own_pass, nullptr);
+    run_offscreen(body_asking);
+}
+
+TEST(a_pass_of_a_games_own_asks_for_the_background_in_fog_by_its_own_clear_over_the_viewport_in_its_first_target) {
+    struct test_child child;
+    SPAWN(asks_for_background, &child);
     check_child(&child);
 }

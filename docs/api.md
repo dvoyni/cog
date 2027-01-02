@@ -4249,6 +4249,9 @@ typedef struct cog_scene_pass {
     float depth_bias;         // cog_gfx_pipeline_desc's two, for everything drawn: 0 = none. Finite, and not
                               // to be changed at every frame, since each material keeps a pipeline for each
     float depth_bias_slope;
+    bool  fogs_background;    // where its camera has cog_fog, what targets.color[0] is cleared to takes the fog of the
+                              // camera's far plane, over the camera's viewport. Nothing where that target is not
+                              // cleared, where the fog has keep_clear_color, and in a pass with no camera
 } cog_scene_pass;
 
 // How a shadow's edge is read: samples by samples of the map round the point, spacing apart, each blending 4 texels.
