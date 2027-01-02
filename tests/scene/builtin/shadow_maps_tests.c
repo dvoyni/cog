@@ -76,11 +76,12 @@ static void changing(void) {
                   (cog_light){.type = COG_LIGHT_DIRECTIONAL, .intensity = 1}),
         add_light((cog_vec3){12, 4, 0}, down,
                   (cog_light){.type = COG_LIGHT_SPOT, .intensity = 60, .range = 14, .inner_angle = .9f, .outer_angle = 1}),
-        add_light((cog_vec3){-17, 2, 4}, down, (cog_light){.type = COG_LIGHT_SPOT, .range = 4, .outer_angle = .5f})};
+        add_light((cog_vec3){-17, 2, 0}, down, (cog_light){.type = COG_LIGHT_SPOT, .range = 4, .outer_angle = .5f})};
     cog_shadow_settings settings = scene_api->get_shadow_settings();
     settings.most_spots = 1;
     scene_api->set_shadow_settings(&settings);
-    add_box((cog_vec3){0, -1, 0}, (cog_vec3){60, 2, 60});
+    // Ground no deeper than the row that is read needs, since a browser's software adapter draws it on the processor.
+    add_box((cog_vec3){0, -1, 0}, (cog_vec3){60, 2, 2});
     add_box((cog_vec3){-10, 1, 0}, (cog_vec3){2, 2, 2});
     add_box((cog_vec3){9, .5f, 0}, (cog_vec3){1, 1, 1});
     CHECK(platform_api->test_step());
