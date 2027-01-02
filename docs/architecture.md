@@ -2381,7 +2381,7 @@ ecs_api->command_buffer_instantiate_prefab(buffer, &(cog_prefab_copies){.prefab 
   |---|---|
   | `hero.glb#mesh/3/0` | the file's mesh 3, its primitive 0 |
   | `hero.glb#mesh_lods/3/0` | that mesh with its simpler levels, which are `hero.glb#mesh_lods/3/0/1` and on |
-  | `hero.glb#mesh_lods_settings` | what cog made its simpler levels by, which the loader alone reads, as it makes them again after a lost device |
+  | `hero.glb#settings` | the `cog_gltf_settings` it was loaded by, its traits' over the game's, which the loader alone reads, as it makes its levels again and sets its materials' numbers, its glass's cover among them, after a lost device |
   | `hero.glb#material_lods/3/0` | the materials of those levels, where an artist's has one of its own |
   | `hero.glb#material/2` | the file's material 2 |
   | `hero.glb#material/default` | the material of a primitive that names none |

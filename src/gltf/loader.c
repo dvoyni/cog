@@ -132,8 +132,7 @@ typedef struct model {
     const char *id;
     const char *traits_path, *traits_place; // "hero.glb.traits", and what a failure in it begins with
     cog_gltf_settings settings; // the game's as its file was read, and over them its traits'; once its device was lost,
-                                // mesh_lods is what its levels were made by
-    float light_scale; // what the intensities of the file's lights are multiplied by, by its traits
+                                // those that it was first loaded by
     bool has_motions_alone; // by its traits: beside its skeletons, nothing else of the file is made
     gltf_file file;
     gltf_artist_levels levels;
@@ -186,13 +185,20 @@ static int get_shown_size(cog_json_string name) {
 
 // ---- traits
 
-// The lumens of a watt, by which glTF's lux and candela are Blender's watts again: its exporter's own number.
-constexpr float lumens_per_watt = 683;
-
 static void read_light_scale(cog_json *in, void *payload) {
-    const float scale = cog_json_read_float(in);
-    if (scale < 0) cog_json_fail(in, "light_scale is below 0");
-    ((model *)payload)->light_scale = scale;
+    gltf_read_number_trait(in, "light_scale", &((model *)payload)->settings);
+}
+
+static void read_light_range_end(cog_json *in, void *payload) {
+    gltf_read_number_trait(in, "light_range_end", &((model *)payload)->settings);
+}
+
+static void read_least_glass_cover(cog_json *in, void *payload) {
+    gltf_read_number_trait(in, "least_glass_cover", &((model *)payload)->settings);
+}
+
+static void read_curve_rate(cog_json *in, void *payload) {
+    gltf_read_number_trait(in, "curve_rate", &((model *)payload)->settings);
 }
 
 static void read_motions_only(cog_json *in, void *payload) {
@@ -253,11 +259,13 @@ static void read_material_traits(cog_json *in, void *payload) {
 // model.
 static bool read_traits(model *model, cog_bytes traits) {
     static const cog_trait known[] = {{"light_scale", read_light_scale},
+                                      {"light_range_end", read_light_range_end},
+                                      {"least_glass_cover", read_least_glass_cover},
+                                      {"curve_rate", read_curve_rate},
                                       {"make_mesh_lods", read_make_mesh_lods},
                                       {"mesh_lods", read_mesh_lods},
                                       {"materials", read_material_traits},
                                       {"motions_only", read_motions_only}};
-    model->light_scale = 1 / lumens_per_watt;
     model->traits_path = write_text(model, "%s.traits", model->id);
     model->traits_place = write_text(model, "\"%s\": ", model->traits_path);
     return cog_traits_read("cog_gltf_loader_register", model->res, model->id, traits, known,
@@ -893,9 +901,8 @@ static void write_place(char *place, size_t size, uint32_t mesh, uint32_t index)
 }
 
 // How much of a material covers what is behind it, 1 for all. Glass, which lets light through by its transmission, is
-// drawn by plain blending, and the clearest covers this little, so that its colour and its highlights still show.
-static float get_cover(const gltf_material *material) {
-    constexpr float least = 0.25f;
+// drawn by plain blending, and the clearest covers as little as the settings say, its highlights no more than that.
+static float get_cover(const model *model, const gltf_material *material) {
     // A texture keeps the glass to a part of the surface, and the number alone would make glass of a lamp's stand too.
     if (material->is_unlit || material->is_scattering || material->has_transmission_texture) return 1;
     // A metal lets nothing through. Where a texture says what is metal, the glass is what is not.
@@ -903,11 +910,11 @@ static float get_cover(const gltf_material *material) {
     // Light takes the glass's colour on its way, so dark glass lets little through.
     const float *color = material->base_color;
     const float passed = material->transmission * (1 - metallic) * fmaxf(color[0], fmaxf(color[1], color[2]));
-    return 1 - fminf(fmaxf(passed, 0), 1) * (1 - least);
+    return 1 - fminf(fmaxf(passed, 0), 1) * (1 - model->settings.least_glass_cover);
 }
 
-static bool is_blended(const gltf_material *material) {
-    return material->alpha_mode == GLTF_BLEND || get_cover(material) < 1;
+static bool is_blended(const model *model, const gltf_material *material) {
+    return material->alpha_mode == GLTF_BLEND || get_cover(model, material) < 1;
 }
 
 // Whether the order of the triangles on the material at index, or for GLTF_NONE on the default one, shows: where it is
@@ -915,7 +922,7 @@ static bool is_blended(const gltf_material *material) {
 static bool has_visible_order(const model *model, uint32_t index) {
     const trait_material *given = get_given(model, index);
     return (given && (given->trait->file || given->form.desc.blend != COG_GFX_BLEND_NONE)) ||
-           (index != GLTF_NONE && is_blended(&model->file.materials[index]));
+           (index != GLTF_NONE && is_blended(model, &model->file.materials[index]));
 }
 
 static bool has_targets(const model *model, const gltf_primitive *primitive) {
@@ -927,7 +934,7 @@ static bool has_targets(const model *model, const gltf_primitive *primitive) {
 static bool has_levels_to_make(const model *model, uint32_t mesh, uint32_t index) {
     const gltf_primitive *primitive = get_primitive(&model->file, mesh, index);
     if (has_targets(model, primitive) && !mesh_anim_is_moving_vertices()) return false;
-    // The game may have turned them on or off since, and its entities hold what was made then.
+    // Its entities hold what was made then, so one that got none, whatever the settings, is not tried again.
     if (model->is_reloaded) return scene_api->mesh_lods_get_count(get_primitive_lods(model, mesh, index)) > 0;
     return model->settings.make_mesh_lods;
 }
@@ -1234,6 +1241,7 @@ static bool find_skeletons(model *model) {
     model->clips = (gltf_clips){.res = model->res,
                                 .id = model->id,
                                 .file = file,
+                                .curve_rate = model->settings.curve_rate,
                                 .targets = model->targets.meshes,
                                 .skeletons = &model->skeletons};
     if (!gltf_find_moves(&model->clips)) return false;
@@ -1812,7 +1820,8 @@ static float get_masked_value(const gltf_material *material, gltf_slot slot, flo
 
 // Sets a material's numbers, all of them at once, and over them the vars of the traits that lie among them, and no
 // others: once the device was lost the model is loaded again, and what the game has set of those stays.
-static void set_values(cog_material handle, const gltf_material *material, const trait_material *given) {
+static void set_values(cog_material handle, const gltf_material *material, float cover,
+                       const trait_material *given) {
     lit_values values = {
         .metallic = get_masked_value(material, GLTF_METALLIC_ROUGHNESS, material->metallic),
         .roughness = material->roughness,
@@ -1820,7 +1829,7 @@ static void set_values(cog_material handle, const gltf_material *material, const
         .occlusion_strength = material->occlusion_strength,
     };
     memcpy(values.base_color, material->base_color, sizeof values.base_color);
-    values.base_color[3] *= get_cover(material);
+    values.base_color[3] *= cover;
     for (uint32_t i = 0; i < 3; i++)
         values.emissive[i] = get_masked_value(material, GLTF_EMISSIVE, material->emissive[i]);
     // unlit's struct is the colour that lit's begins with.
@@ -1851,8 +1860,8 @@ static void make_material(const model *model, uint32_t index, const gltf_materia
     if (given && given->trait->file) return;
     // A cutoff of 0, as one below it, hides nothing, and is none to scene.
     const bool has_cutoff = material->alpha_mode == GLTF_MASK && material->alpha_cutoff > 0;
-    const float cover = get_cover(material);
-    const bool blends = is_blended(material);
+    const float cover = get_cover(model, material);
+    const bool blends = is_blended(model, material);
     const cog_material handle = get_material(model, index);
     cog_material_desc desc = {
         .shader = gfx_api->shader_get(material->is_unlit ? "cog:shaders/unlit" : "cog:shaders/lit"),
@@ -1866,7 +1875,7 @@ static void make_material(const model *model, uint32_t index, const gltf_materia
     list_textures(model, index, material, given, &desc, textures, &sampler);
     if (given) scene_material_form_lay_over(&given->form, &desc);
     scene_api->material_create((cog_resource){handle.id}, &desc);
-    if (!given || given->has_values) set_values(handle, material, given);
+    if (!given || given->has_values) set_values(handle, material, cover, given);
 }
 
 static void create_materials(const model *model) {
@@ -2206,9 +2215,8 @@ static float avoid_zero(float value) {
 static bool make_light(const model *model, const gltf_light *from, cog_light *light) {
     static const cog_light_type types[] = {
         [GLTF_DIRECTIONAL] = COG_LIGHT_DIRECTIONAL, [GLTF_POINT] = COG_LIGHT_POINT, [GLTF_SPOT] = COG_LIGHT_SPOT};
-    // A white surface that faces the light has this much of full white at the end of its range.
-    constexpr float range_end_brightness = 0.01f, pi = 3.14159265358979323846f;
-    const float intensity = from->intensity * model->light_scale;
+    constexpr float pi = 3.14159265358979323846f;
+    const float intensity = from->intensity * model->settings.light_scale;
     const float brightest = fmaxf(from->color[0], fmaxf(from->color[1], from->color[2]));
     if (from->type == GLTF_NO_LIGHT || !(intensity > 0) || !(brightest > 0)) return false;
     *light = (cog_light){
@@ -2217,7 +2225,9 @@ static bool make_light(const model *model, const gltf_light *from, cog_light *li
         .intensity = intensity,
     };
     if (from->type == GLTF_DIRECTIONAL) return true;
-    light->range = from->range > 0 ? from->range : sqrtf(intensity * brightest / (pi * range_end_brightness));
+    // A white surface that faces the light has light_range_end of full white at the end of a range made here.
+    light->range = from->range > 0 ? from->range
+                                   : sqrtf(intensity * brightest / (pi * model->settings.light_range_end));
     if (from->type == GLTF_POINT) return true;
     light->inner_angle = avoid_zero(from->inner_angle);
     light->outer_angle = avoid_zero(from->outer_angle);
@@ -2841,7 +2851,7 @@ static void take_buffer_file(void *payload, cog_resource res, cog_file_state sta
     if (set_next_buffer(model, bytes)) find_buffers(model);
 }
 
-// ---- what the levels of a loaded model were made by
+// ---- what a loaded model was made by
 
 // Held while a kept one is read, and while one is freed, which a game's unload may do on another thread meanwhile.
 static cog_mutex kept_lock;
@@ -2852,25 +2862,24 @@ static void free_kept_settings(void *object) {
     core_api->mutex_unlock(&kept_lock);
 }
 
-static const cog_resource_type kept_settings_type = {.name = "mesh_lods_settings", .destroy = free_kept_settings};
+static const cog_resource_type kept_settings_type = {.name = "gltf_settings", .destroy = free_kept_settings};
 
-// Has a model whose device was lost make its levels again by the settings that made them, whatever the game has set
-// since, for there have to be as many. They are kept with the model, under a sub-id, from when it first loads.
-static void keep_level_settings(model *model) {
-    const cog_resource res = core_api->resource_id(write_text(model, "%s#mesh_lods_settings", model->id));
-    cog_mesh_lods_settings *settings = &model->settings.mesh_lods;
+// Has a model whose device was lost made again by the settings that made it, whatever the game has set since: there have
+// to be as many levels, and glass as clear. They are kept with the model, under a sub-id, from when it first loads.
+static void keep_settings(model *model) {
+    const cog_resource res = core_api->resource_id(write_text(model, "%s#settings", model->id));
     if (model->is_reloaded) {
         bool is_lost;
         core_api->mutex_lock(&kept_lock);
-        const cog_mesh_lods_settings *kept = core_api->resource_awaited(res.id, &kept_settings_type, &is_lost);
-        if (kept) *settings = *kept;
+        const cog_gltf_settings *kept = core_api->resource_awaited(res.id, &kept_settings_type, &is_lost);
+        if (kept) model->settings = *kept;
         core_api->mutex_unlock(&kept_lock);
         if (kept) core_api->resource_keep(res.id, kept);
-        return; // one that has none has no levels of cog's
+        return;
     }
-    if (!model->settings.make_mesh_lods || model->has_motions_alone) return;
-    cog_mesh_lods_settings *kept = core_api->alloc(sizeof *kept);
-    *kept = *settings;
+    if (model->has_motions_alone) return; // nothing of it is lost with the device
+    cog_gltf_settings *kept = core_api->alloc(sizeof *kept);
+    *kept = model->settings;
     core_api->resource_put(res, &kept_settings_type, kept, COG_RESOURCE_READY, "cog_gltf_loader_register");
 }
 
@@ -2892,7 +2901,7 @@ static void load_model(void *, cog_resource res, const char *, cog_bytes bytes, 
         core_api->resource_fail(res, "%s", model->file.problem);
     else if (read_traits(model, traits)) {
         if (model->has_motions_alone) gltf_note_clip_views_alone(&model->file);
-        keep_level_settings(model);
+        keep_settings(model);
         find_buffers(model);
     }
 }

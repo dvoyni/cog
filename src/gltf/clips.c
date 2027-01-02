@@ -280,20 +280,20 @@ static bool read_numbers(const gltf_clips *clips, uint32_t index, const float **
     return true;
 }
 
-// How many steps go from one of a curve's keys to the next, seconds later: 60 a second, which no screen shows the lines
-// between, and no more than leave the lines of a slow one about a thousandth of the way from it.
-static uint32_t count_curve_steps(float seconds) {
-    const float steps = ceilf(seconds * 60);
+// How many steps go from one of a curve's keys to the next, seconds later: rate a second, but no more than leave the
+// lines of a slow one about a thousandth of the way from it.
+static uint32_t count_curve_steps(float seconds, float rate) {
+    const float steps = ceilf(seconds * rate);
     return steps < 1 ? 1 : steps < GLTF_MOST_CURVE_STEPS ? (uint32_t)steps : GLTF_MOST_CURVE_STEPS;
 }
 
-// Makes a curve's keys into keys that lines join. The file's own, each a tangent, the value and a tangent, stay among
-// them.
-static void straighten_curve(cog_motion_track *track, uint32_t width) {
+// Makes a curve's keys into keys that lines join, rate a second. The file's own, each a tangent, the value and a
+// tangent, stay among them.
+static void straighten_curve(cog_motion_track *track, uint32_t width, float rate) {
     cog_arena *arena = core_api->get_thread_arena();
     size_t most = track->key_count;
     for (uint32_t i = 1; i < track->key_count; i++)
-        most += count_curve_steps(track->times[i] - track->times[i - 1]) - 1;
+        most += count_curve_steps(track->times[i] - track->times[i - 1], rate) - 1;
     float *times = COG_ARENA_ALLOC_ARRAY(arena, float, most);
     float *values = COG_ARENA_ALLOC_ARRAY(arena, float, most * width);
     uint32_t count = 0;
@@ -304,7 +304,7 @@ static void straighten_curve(cog_motion_track *track, uint32_t width) {
         memcpy(values + (size_t)count++ * width, key + width, width * sizeof *values);
         if (i + 1 == track->key_count) break;
         const float end = track->times[i + 1], seconds = end - begin;
-        const uint32_t step_count = count_curve_steps(seconds);
+        const uint32_t step_count = count_curve_steps(seconds, rate);
         for (uint32_t step = 1; step < step_count; step++) {
             const float t = (float)step / (float)step_count, time = begin + t * seconds;
             if (time <= times[count - 1] || time >= end) continue; // as floats have it, where keys are that near
@@ -357,7 +357,7 @@ static bool read_keys(const gltf_clips *clips, const gltf_channel *channel, cog_
         return false;
     *problem = find_times_problem(track);
     if (*problem) return true;
-    if (sampler->interpolation == GLTF_CUBIC) straighten_curve(track, width);
+    if (sampler->interpolation == GLTF_CUBIC) straighten_curve(track, width, clips->curve_rate);
     *problem = find_values_problem(track, width);
     return true;
 }

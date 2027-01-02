@@ -19,6 +19,7 @@ typedef struct gltf_clips {
     cog_resource res;
     const char *id;
     gltf_file *file;
+    float curve_rate; // keys a second that a curve is turned into
     // By a channel of the file's, whether it has its node anywhere but at rest (gltf_find_moves), or, for one of
     // weights, its mesh, which is below no other skeleton (gltf_find_shaped_meshes).
     bool *channel_moves;
