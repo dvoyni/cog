@@ -10,8 +10,9 @@
 // where HAS_UV is there too, and under HAS_NORMAL_TEXTURE where HAS_NORMAL and HAS_TANGENT are. A back face, drawn
 // where the material culls none, is shaded by its own side. Under HAS_ALPHA_CUTOFF, the variants for the materials that
 // have one, it discards what is below the alpha whose bits ALPHA_CUTOFF_BITS holds. Under FACE_CAMERA, a material's
-// feature, a card, a flat mesh with normals, turns to the camera by cog:wgsl/face_camera. Under IS_FADING,
-// the variant for the two levels of what fades from one into the other, it drops the other's pixels by cog:wgsl/fade.
+// feature, a card, a flat mesh with normals, turns to the camera by cog:wgsl/face_camera about the upright axis, and
+// under FACE_CAMERA_FULLY, which goes before it, about all axes. Under IS_FADING, the variant for the two levels of
+// what fades from one into the other, it drops the other's pixels by cog:wgsl/fade.
 // In the depth pass it places its vertices as in the color one, and has a fragment stage only where a cutoff or a fade
 // drops something.
 // Group 1 is declared the same in every variant, so they share its layout and a material's bindings.
@@ -73,9 +74,9 @@ struct Fragment {
 }
 
 // Where in stands: its shape after what its morph targets do, and the matrix that places it in the world, its entity's
-// world transform, turned to the camera under FACE_CAMERA, after what its joints do. Each pass's vertex entry point
-// places its vertices by it. instance and vertex are in.instance and in.vertex, which on D3D12 count from the draw's
-// first instance only where an entry point itself reads them (architecture.md, gfx).
+// world transform, turned to the camera under FACE_CAMERA or FACE_CAMERA_FULLY, after what its joints do. Each pass's
+// vertex entry point places its vertices by it. instance and vertex are in.instance and in.vertex, which on D3D12 count
+// from the draw's first instance only where an entry point itself reads them (architecture.md, gfx).
 struct PlacedVertex {
     shape: CogShape,
     world: mat4x4f,
@@ -92,7 +93,9 @@ fn place_vertex(in: Vertex, instance: u32, vertex: u32) -> PlacedVertex {
 //#endif
     shape = cog_morph(instance, vertex, shape);
     var world = cog_world(instance);
-//#if FACE_CAMERA & HAS_NORMAL
+//#if FACE_CAMERA_FULLY & HAS_NORMAL
+    world = cog_face_camera_fully(world, in.normal);
+//#elif FACE_CAMERA & HAS_NORMAL
     world = cog_face_camera(world, in.normal);
 //#endif
 //#if HAS_JOINTS & HAS_WEIGHTS

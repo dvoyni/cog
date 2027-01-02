@@ -6,8 +6,9 @@
 // draws as if white. It samples the texture only under HAS_BASE_COLOR_TEXTURE, the variants for the materials that set
 // it, where HAS_UV is there too. Under HAS_ALPHA_CUTOFF, the variants for the materials that have one, it discards what
 // is below the alpha whose bits ALPHA_CUTOFF_BITS holds. Under FACE_CAMERA, a material's feature, a card, a flat mesh
-// with normals, read at 1 under HAS_NORMAL for that alone, turns to the camera by cog:wgsl/face_camera. Under IS_FADING,
-// the variant for the two levels of what fades from one into the other, it drops the other's pixels by cog:wgsl/fade.
+// with normals, read at 1 under HAS_NORMAL for that alone, turns to the camera by cog:wgsl/face_camera about the
+// upright axis, and under FACE_CAMERA_FULLY, which goes before it, about all axes. Under IS_FADING, the variant for
+// the two levels of what fades from one into the other, it drops the other's pixels by cog:wgsl/fade.
 // In the depth pass it places its vertices as in the color one, and has a fragment stage only where a cutoff or a fade
 // drops something.
 // Group 1 is declared the same in every variant, so they share its layout and a material's bindings.
@@ -36,7 +37,7 @@ struct Vertex {
     @builtin(instance_index) instance: u32,
     @builtin(vertex_index) vertex: u32,
     @location(0) position: vec3f,
-//#if FACE_CAMERA & HAS_NORMAL
+//#if (FACE_CAMERA | FACE_CAMERA_FULLY) & HAS_NORMAL
     @location(1) normal: vec3f,
 //#endif
 //#if HAS_UV & HAS_BASE_COLOR_TEXTURE
@@ -61,13 +62,15 @@ struct Fragment {
 }
 
 // Where in stands in the world, after what its morph targets do, then its joints and its entity's world transform,
-// turned to the camera under FACE_CAMERA. Each pass's vertex entry point places its vertices by it. instance and vertex
-// are in.instance and in.vertex, which on D3D12 count from the draw's first instance only where an entry point
-// itself reads them (architecture.md, gfx).
+// turned to the camera under FACE_CAMERA or FACE_CAMERA_FULLY. Each pass's vertex entry point places its vertices by
+// it. instance and vertex are in.instance and in.vertex, which on D3D12 count from the draw's first instance only where
+// an entry point itself reads them (architecture.md, gfx).
 fn place_vertex(in: Vertex, instance: u32, vertex: u32) -> vec4f {
     let shape = cog_morph(instance, vertex, CogShape(in.position, vec3f(0.0), vec4f(0.0)));
     var world = cog_world(instance);
-//#if FACE_CAMERA & HAS_NORMAL
+//#if FACE_CAMERA_FULLY & HAS_NORMAL
+    world = cog_face_camera_fully(world, in.normal);
+//#elif FACE_CAMERA & HAS_NORMAL
     world = cog_face_camera(world, in.normal);
 //#endif
 //#if HAS_JOINTS & HAS_WEIGHTS
