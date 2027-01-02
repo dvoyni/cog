@@ -93,7 +93,8 @@ typedef struct cog_material_sampler { const char *name; cog_gfx_sampler sampler;
 //   0 position, 1 normal, 2 UV, 3 tangent, 4 color, 5 joints, 6 weights.
 // Joints, 4 a vertex, are UINT8X4 or UINT16X4, and their weights any of those formats of 4 components: unlit and lit
 // bend a mesh that has both, by the matrices a subscriber of COG_SCENE_DRAW_HOOK gives its entity. Under the feature
-// FACE_CAMERA both turn a card, a flat mesh with normals, to the camera, about the world's upright axis alone.
+// FACE_CAMERA both turn a card, a flat mesh with normals, to the camera, about the world's upright axis alone, and under
+// FACE_CAMERA_FULLY, which goes before it, about all axes, its top to the view's.
 // Any shader, cog's or a game's, is compiled once for each set of the flags it tests that what it draws has: a variant.
 // A flag counts where an #if tests it, or a #const gives it a default, in the shader or in what it includes, so a
 // shader that tests none is compiled once. From the mesh: HAS_NORMAL, HAS_UV, HAS_TANGENT, HAS_COLOR, HAS_JOINTS and
@@ -131,7 +132,8 @@ typedef struct cog_material_desc {
 
 // Scene shader contract (WGSL):
 //   @group(0) @binding(0) var<uniform> scene: CogScene;           // view, projection, camera position, scene time,
-//                                                                 // ambient light, light count, measure of detail
+//                                                                 // ambient light, light count, measure of detail,
+//                                                                 // the way its top points
 //   @group(0) @binding(1) var<storage> indices: array<u32>;       // each instance's slot in the mirror, a draw's
 //                                                                 // from its first instance_index, not from 0;
 //                                                                 // cog's own numbers may follow them
@@ -186,7 +188,8 @@ typedef struct cog_material_desc {
 //   whose position in the entity's local space lies outside its cog_clip, called in the fragment stage after anything
 //   taking derivatives. The built-in sprite and text shaders clip, and cog:wgsl/sprite's cog_sprite_sample does.
 //   #include cog:wgsl/face_camera gives cog_face_camera(world, normal), which turns an entity's world transform so that
-//   its card faces the camera, as lit and unlit do under FACE_CAMERA.
+//   its card faces the camera, as lit and unlit do under FACE_CAMERA, and cog_face_camera_fully(world, normal), as they
+//   do under FACE_CAMERA_FULLY.
 //   #include cog:wgsl/fade gives cog_fade(instance, position), by which a shader fades from a level of detail into the
 //   next, as lit and unlit do: it discards a fragment, whose @builtin(position) is position, that is the other level's,
 //   called in the fragment stage after anything taking derivatives, under the flag IS_FADING, which scene sets for what
@@ -439,6 +442,8 @@ typedef struct cog_scene_detail {
     bool       is_orthographic;   // it is the same at any distance
     cog_vec3   direction;         // the way the view looks, of length 1: what a card turns against where
                                   // is_orthographic
+    cog_vec3   up;                // the way the view's top points, of length 1: where a card's top goes under
+                                  // FACE_CAMERA_FULLY; {0} = the world's
     cog_entity camera;            // whose it is: the levels this camera chose are the view's too; {0} = no camera's
 } cog_scene_detail;
 

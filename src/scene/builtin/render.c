@@ -98,9 +98,11 @@ typedef struct gpu_scene {
     cog_vec3 ambient_light;
     uint32_t light_count;
     cog_vec4 detail;
+    cog_vec3 up;
+    float padding;
 } gpu_scene;
 
-static_assert(sizeof(gpu_scene) == 176);
+static_assert(sizeof(gpu_scene) == 192);
 
 // WebGPU's default minimum offset alignment for uniform and storage bindings, which every device accepts.
 constexpr uint32_t binding_alignment = 256;
@@ -890,11 +892,12 @@ static cog_vec4 pack_detail(const cog_scene_detail *detail) {
 }
 
 // The detail of pass's view v in a picture height pixels high: what pass gives, or else its own, and its camera's where
-// it names none.
+// it names none, with the world's up where it has none.
 static cog_scene_detail choose_detail(const cog_scene_pass *pass, const view *v, float height) {
     cog_scene_detail detail =
         pass->detail.pixels ? pass->detail : scene_detail_measure(&v->view, &v->projection, v->position, height);
     if (!detail.camera.index) detail.camera = pass->camera;
+    if (!cog_vec3_dot(detail.up, detail.up)) detail.up = (cog_vec3){0, 1, 0};
     return detail;
 }
 
@@ -1420,6 +1423,7 @@ static cog_gfx_buffer upload(scene_render *r, layout *l, cog_arena *arena) {
         .ambient_light = r->ambient_light,
         .light_count = l->lights,
         .detail = pack_detail(&l->v.detail),
+        .up = l->v.detail.up,
     };
     memcpy(data, &scene, sizeof scene);
     scene_light *visible = (scene_light *)(data + lights_at);
@@ -2250,8 +2254,13 @@ static uint64_t make_look_number(const map_numbering *n, const look *p, const co
     // Without a cutoff none of a material's values changes what is solid.
     if (desc->alpha_cutoff != 0) number = scene_material_mix_bindings(p->material, number, n->call);
     const cog_vec4 detail = pack_detail(&n->l->v.detail); // the camera's, which a card turns to
-    for (uint32_t i = 0; i < desc->feature_count; i++)
-        if (!strcmp(desc->features[i], "FACE_CAMERA")) number = scene_mix_bytes(number, &detail, sizeof detail);
+    const cog_vec3 *up = &n->l->v.detail.up;
+    for (uint32_t i = 0; i < desc->feature_count; i++) {
+        const bool is_full = !strcmp(desc->features[i], "FACE_CAMERA_FULLY");
+        if (is_full || !strcmp(desc->features[i], "FACE_CAMERA"))
+            number = scene_mix_bytes(number, &detail, sizeof detail);
+        if (is_full) number = scene_mix_bytes(number, up, sizeof *up);
+    }
     if (!p->given) return number;
     for (uint32_t i = 0; i < p->given->binding_count; i++) number = scene_mix_bind(number, &p->given->bindings[i]);
     return scene_mix_bytes(number, p->given->flags.text, p->given->flags.size);

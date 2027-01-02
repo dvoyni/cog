@@ -133,6 +133,30 @@ static void changing_things(void) {
 
 BODY(changing_things)
 
+static void turning_cards(void) {
+    make_lamps();
+    const cog_mesh quad = scene_api->mesh_get("cog:meshes/quad");
+    put(scene_world, cubes[0], scene_api->mesh_component(), &quad);
+    static const char *const features[] = {"FACE_CAMERA", "FACE_CAMERA_FULLY"};
+    for (int i = 0; i < 2; i++) {
+        const cog_material card = scene_api->material_create(
+            core_api->new_resource_id(), &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/lit"),
+                                                              .features = &features[i],
+                                                              .feature_count = 1});
+        put(scene_world, cubes[0], scene_api->material_component(), &card);
+        CHECK(step_until_shader_ready(gfx_api->shader_get("cog:shaders/lit")));
+        CHECK(platform_api->test_step() && step_until_variants_ready());
+        CHECK(platform_api->test_step() && platform_api->test_step());
+        CHECK_MAPS("a card", 0, 2);
+        CHECK_DRAWN_AGAIN(1, 2, transform_of(scene_world, scene_camera)->position.x += .5f);
+        // Its roll turns the second alone.
+        CHECK_DRAWN_AGAIN(i, 2, transform_of(scene_world, scene_camera)->rotation = cog_quat_from_euler(0, 0, .2f));
+        transform_of(scene_world, scene_camera)->rotation = cog_quat_identity();
+    }
+}
+
+BODY(turning_cards)
+
 static void compose_kept(void) {
     test_register_headless();
     cog_shadows_register();
@@ -150,6 +174,17 @@ TEST_CHILD(changes_things) {
 TEST(a_map_is_drawn_again_for_each_change_that_shows_in_it_and_kept_for_any_other) {
     struct test_child child;
     SPAWN(changes_things, &child);
+    check_child(&child);
+}
+
+TEST_CHILD(turns_kept_cards) {
+    compose_kept();
+    run_offscreen(body_turning_cards);
+}
+
+TEST(a_map_that_shows_a_card_is_drawn_again_as_the_cameras_move_turns_it_and_as_its_roll_does_one_fully_turned) {
+    struct test_child child;
+    SPAWN(turns_kept_cards, &child);
     check_child(&child);
 }
 

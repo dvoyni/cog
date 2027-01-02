@@ -1,6 +1,6 @@
 // Detail (api.md, scene; architecture.md, Scene, Detail): how many pixels a metre covers in a view, by its matrices and
-// its picture's height, and which way the view looks, a camera's for a pass with matrices of its own, and the one
-// number that scales it everywhere.
+// its picture's height, and which way the view looks and its top points, a camera's for a pass with matrices of its
+// own, and the one number that scales it everywhere.
 
 #include "gfx/api.h"
 #include "platform/api.h"
@@ -52,7 +52,8 @@ cog_scene_detail scene_detail_measure(const cog_mat4 *view, const cog_mat4 *proj
     // Clip y runs over 2 from the picture's bottom to its top.
     // A view looks down its own -Z.
     const cog_vec3 direction = cog_vec3_normalize((cog_vec3){-view->m[2], -view->m[6], -view->m[10]});
-    return (cog_scene_detail){position, height / 2 * zoom * scale_get(), is_orthographic, direction, {}};
+    const cog_vec3 up = cog_vec3_normalize((cog_vec3){view->m[1], view->m[5], view->m[9]});
+    return (cog_scene_detail){position, height / 2 * zoom * scale_get(), is_orthographic, direction, up, {}};
 }
 
 cog_scene_detail scene_camera_get_detail(cog_scene scene, cog_entity camera_entity, cog_size size) {

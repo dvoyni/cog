@@ -20,6 +20,8 @@ struct CogScene {
     detail: vec4f,       // the view's place, and in w its pixels a metre, times what scene_api->set_detail gave. Where
                          // it is orthographic w is below 0, and the same at any distance, and in place of the place is
                          // the way it looks, of length 1. In a light's view all is its camera's
+    up: vec3f,           // the way the top of the view that detail is of points, of length 1. In a light's view its
+                         // camera's
 }
 
 // An animation an entity plays, all zero for none: where its data starts in animation_data, its start, its speed and
@@ -79,6 +81,11 @@ struct CogLight {
 fn cog_detail_pixels(place: vec3f) -> f32 {
     if scene.detail.w < 0.0 { return -scene.detail.w; }
     return scene.detail.w / max(distance(place, scene.detail.xyz), 1e-6);
+}
+
+// -1 where world mirrors, its upper 3x3's determinant negative, else 1.
+fn cog_handedness(world: mat4x4f) -> f32 {
+    return select(1.0, -1.0, dot(world[0].xyz, cross(world[1].xyz, world[2].xyz)) < 0.0);
 }
 
 // The slot in the mirror of the draw's instance, where instances holds its material instance data.
