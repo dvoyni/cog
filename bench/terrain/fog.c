@@ -200,8 +200,8 @@ bool time_fog(const char *title, fogged_subject over) {
                       {.name = "  fog", .kind = PLAIN_FOG, .at_most = at_most[over][0]},
                       {.name = "  fog by height", .kind = FOG_BY_HEIGHT, .at_most = at_most[over][1]},
                       {.name = "    the background kept clear", .kind = FOG_BY_HEIGHT, .keeps_clear_color = true}};
-    if (over == FOG_OVER_SPRITES) return time_rows(title, rows, 3); // the background is behind them all
     if (!time_rows(title, rows, 4)) return false;
+    if (over == FOG_OVER_SPRITES) return true; // the background is drawn before them all as it is
     // A table of its own, since the sky takes time itself.
     fog_row under_sky[] = {{.name = "  no fog"}, {.name = "  fog by height", .kind = FOG_BY_HEIGHT}};
     char longer_title[64];

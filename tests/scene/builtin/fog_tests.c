@@ -69,35 +69,6 @@ TEST(a_number_of_a_fog_out_of_its_range_counts_as_the_nearest_in_it_and_one_not_
 
 // ---- the text that is compiled
 
-static char compiled[2][1 << 17]; // the lines of the last two texts compiled that are not blank, the last one first
-static typeof(cog_gfx_hooks.shader_compile) compile_shader;
-
-static cog_gfx_compiled keep_text(cog_bytes text, const cog_wgsl_reflection *reflection, cog_gfx_shader_gpu **gpu,
-                                  cog_gfx_refusal *refusal) {
-    memcpy(compiled[1], compiled[0], sizeof *compiled);
-    char *out = compiled[0];
-    for (const char *line = text.ptr, *end = line + text.size; line < end;) {
-        const char *next = memchr(line, '\n', (size_t)(end - line));
-        next = next ? next + 1 : end;
-        if (strspn(line, " \n") < (size_t)(next - line) && out + (next - line) < compiled[0] + sizeof *compiled) {
-            memcpy(out, line, (size_t)(next - line));
-            out += next - line;
-        }
-        line = next;
-    }
-    *out = 0;
-    return compile_shader(text, reflection, gpu, refusal);
-}
-
-// Cuts from text all from the first begin on, through the first end after it: false where it has none.
-static bool cut(char *text, const char *begin, const char *end) {
-    char *at = strstr(text, begin), *last = at ? strstr(at, end) : nullptr;
-    if (!last) return false;
-    last += strlen(end);
-    memmove(at, last, strlen(last) + 1);
-    return true;
-}
-
 // Compiles wgsl for a mesh with all that it may have, drawn with a fade: its text is then the first of compiled.
 static void compile(const char *wgsl, bool is_fogged) {
     const char *const defines[] = {"HAS_NORMAL", "HAS_UV", "HAS_COLOR", "HAS_ALPHA_CUTOFF", "IS_FADING", "IS_FOGGED"};
@@ -128,14 +99,14 @@ static const char text_wgsl[] = {
 static void check_text(const char *wgsl, const char *call) {
     static char without[sizeof lit_wgsl + sizeof unlit_wgsl];
     strcpy(without, wgsl);
-    CHECK(cut(without, "#include cog:wgsl/fog", "\n"));
+    CHECK(cut_text(without, "#include cog:wgsl/fog", "\n"));
     for (char *begin; (begin = strstr(without, "//#if IS_FOGGED"));) {
         char *end = strstr(begin, "//#endif");
         const char *other = strstr(begin, "//#else");
         CHECK(end);
         const bool has_other = other && other < end;
-        if (has_other) CHECK(cut(end, "//#endif", "\n"));
-        CHECK(cut(begin, "//#if IS_FOGGED", has_other ? "//#else\n" : "//#endif\n"));
+        if (has_other) CHECK(cut_text(end, "//#endif", "\n"));
+        CHECK(cut_text(begin, "//#if IS_FOGGED", has_other ? "//#else\n" : "//#endif\n"));
     }
     compile(wgsl, true);
     CHECK(strstr(compiled[0], call));
@@ -143,17 +114,17 @@ static void check_text(const char *wgsl, const char *call) {
     compile(wgsl, false);
     static const char *const functions[] = {"fn cog_fog_get(", "fn cog_fog_mix(", "fn cog_fog(",
                                             "fn cog_fog_far("};
-    for (int i = 0; i < 4; i++) CHECK(cut(compiled[0], functions[i], "\n}\n"));
+    for (int i = 0; i < 4; i++) CHECK(cut_text(compiled[0], functions[i], "\n}\n"));
     CHECK(strcmp(compiled[0], compiled[1]) == 0);
-    CHECK(cut(compiled[0], "fog_start: f32,", "fog_at_camera: f32,")); // CogScene's
+    CHECK(cut_text(compiled[0], "fog_start: f32,", "fog_at_camera: f32,")); // CogScene's
     // The var of lit and of unlit, which every variant declares.
-    if (strstr(call, "out_of_fog")) CHECK(cut(compiled[0], "out_of_fog: f32", "\n"));
+    if (strstr(call, "out_of_fog")) CHECK(cut_text(compiled[0], "out_of_fog: f32", "\n"));
     CHECK(!strstr(compiled[0], "fog") && !strstr(compiled[0], "FOG"));
 }
 
 static void compiling(void) {
     compile_shader = cog_gfx_hooks.shader_compile;
-    cog_gfx_hooks.shader_compile = keep_text;
+    cog_gfx_hooks.shader_compile = keep_compiled_text;
     make_scene_clearing_to((cog_color){});
     check_text(lit_wgsl, "(1.0 - saturate(material.out_of_fog))");
     check_text(unlit_wgsl, "(1.0 - saturate(out_of_fog))");

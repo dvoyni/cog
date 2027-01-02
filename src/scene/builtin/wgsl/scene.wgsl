@@ -22,7 +22,7 @@ struct CogScene {
                          // the way it looks, of length 1. In a light's view all is its camera's
     up: vec3f,           // the way the top of the view that detail is of points, of length 1. In a light's view its
                          // camera's
-    // The fog of the pass's camera, which cog:wgsl/fog reads, and no other shader by itself: zeros where it has none.
+    // The fog of the pass's camera, zeros where it has none, which cog:wgsl/fog reads, and cog:shaders/fog_background.
     fog_start: f32,      // metres
     fog_color: vec3f,    // linear RGB
     fog_most: f32,       // the most of a thing that it covers, 0 to 1

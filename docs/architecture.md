@@ -2446,7 +2446,7 @@ Scene tells each shader how its material blends, so a shader of the game's own s
 
 - **Until a variant is ready its things are drawn without fog,** or with the fog that they had, and so they stay where it fails, which the log tells. Nothing vanishes, nor as the fog goes: until the variant without it is ready a thing is drawn by the one in fog, which then hides nothing.
 - **With shadows and a fade beside it** a thing is drawn by the best of what it has: it keeps its shadows where fog comes on, and its fog where a light begins to cast. Where it has each alone and not both yet, it is drawn with the fog, since a thing with no fog stands out more than one with no shadow. Only what it is to end with is compiled, and nothing to stand in for it meanwhile.
-- **Each material may stop a frame as it compiles,** a phone for 90 to 185 ms (see What fog costs, below). To have none, a game gives its camera `cog_fog` as the level loads, with a `most_cover` of 0, which hides nothing and compiles all, and raises that later. It sets `thinning` from the start too if it is to be used. Such a camera pays for fog all the while, so one that is to have none has no component.
+- **Each material may stop a frame as it compiles,** a phone for 50 to 150 ms, and for 360 for terrain (see What fog costs, below). To have none, a game gives its camera `cog_fog` as the level loads, with a `most_cover` of 0, which hides nothing and compiles all, and raises that later. It sets `thinning` from the start too if it is to be used. Such a camera pays for fog all the while, so one that is to have none has no component.
 
 **A sky** is a mesh around the camera, on a shader of the game's own or on `unlit`. By `lit` and `unlit` it takes the fog of where it stands, which is a few metres away and so none. **One line gives it the far plane's,** `cog_fog_far`, and it then meets the land there with no line. This is such a shader whole, `shaders/sky.wgsl`, and its material, `sky.material.json`, which `test-scene` runs as they stand on this page:
 
@@ -2567,24 +2567,40 @@ What it gave, by the GPU's count, and in Chromium by whole frames, in fog that h
 | The land with no textures, from the ground, the small Radeon | 1.87 | 0.23 | 0.44 | 0.39 |
 | 40 sprites over the whole screen, the small Radeon | 10.85 | 2.28 | 2.67 | |
 | the same in Chromium | 10.93 | 2.28 | 2.65 | |
+| The land with no textures, from the air, the phone | 27.65 | -1.83 | 0.96 | 0.50 |
+| The land with no textures, from the ground, the phone | 22.27 | 0.70 | 2.84 | 2.82 |
+| 16 sprites over the whole screen, the phone | 65.8 | 2.49 | 5.16 | 2.53 |
 
-- **The phone is not measured yet.** In the research's sketches, at other sizes, squared fog added 3.0 ms and fog by height 4.8 to the land with no textures at 3280 × 1440, and squared fog 1.4 to 16 sprites over the whole screen at 1640 × 720.
+- **On the phone one limit is missed:** 16 sprites over the whole screen in fog by height take 5.2 ms more, and the limit is 4. The sprites' part is 2.5, as in plain fog, and the background's the rest: nothing hides it there, and a triangle over the whole screen takes 1.25 in one plain colour and as much again for its fog. `keep_clear_color` spares it, which is right where the sprites cover the picture.
+- **The phone's numbers hold only for what was compiled.** From the air the land in plain fog is 1.8 ms quicker than with none, in every run, as the research had it too: its driver likely makes a slower program of the shader without fog. What fog adds from the ground is the nearer to its price. While `cog:wgsl/fog` multiplied by the whole of `scene.view` in its branch for orthographic cameras, which no perspective one takes, fog by height took the phone 1.9 ms more from the ground and 2.4 from the air, and the small Radeon nothing.
+- **How the phone was timed:** by `adb shell`, its screen on, charging at 100 %, its battery at 28 to 31 °C, its skin at 31 to 36 and its GPU at 33 to 40, with no throttling told. Two runs of the same differ by up to 0.25 ms in what fog adds.
 - **Where fog by height goes from the air:** the land's own part is 0.45 of its 0.61, and the background's triangle the rest, half of it where the sky is seen and half, 0.09, where the land hides it and the GPU still tests it by depth. Of the land's part 0.05 is the branch for orthographic cameras, which a perspective one never takes.
 - **Where the background is drawn before all,** as The background takes it too says, it is paid for under the land as well: behind a sky that stands round the camera and is drawn first, fog by height adds 0.82 from the air and 0.78 from the ground. A kept depth does the same. `keep_clear_color` spares it.
 - **A camera with no fog costs the GPU nothing:** no other row of `bench-terrain` changed by more than runs differ, nor did `bench-sprites`, run by turns with the code before fog. **The processor pays for `out_of_fog` of `unlit`,** a uniform of its own, in every game: 1000 `unlit` materials, each drawn once, take 0.04 ms more of scene's time and 0.07 ms more of the whole frame's, 1.12 and not 1.05, and 256 KB more of a frame's uniform memory. Materials shared by many things cost it once for each draw that sets them.
 - **A variant that is not asked for costs nothing,** where in the research one shader that tests for fog took 5 % of the small Radeon's time, 15 % of Chromium's and up to 10 % of the phone's with fog off. That is why fog is a variant.
-- **How long a frame stops as fog comes on,** for a material of each shader, with no driver's cache, the median. In Chromium the variant shows some frames later, at the time in brackets. The phone's are the research's:
+- **How long a frame stops as fog comes on,** for a material of each shader, with no driver's cache, the median. In Chromium the variant shows some frames later, at the time in brackets:
 
-  | | The small Radeon | By height | Chromium | The phone |
-  |---|---|---|---|---|
-  | A sprite | 7.2 ms | 7.4 | 13.0 (16) | 185 |
-  | A text | 3.1 | 3.4 | 6.4 (9) | 112 |
-  | `unlit`, a picture | 2.6 | 2.9 | 5.3 (9) | 90 |
-  | `lit`, a picture | 6.3 | 6.6 | 11.5 (17) | 156 |
-  | Terrain, 3 maps | 19.8 | 20.2 | 29.3 (37) | 622 |
-  | All five at once | 38.0 | 40.1 | 47.8 (80) | not measured |
-  | All five, in a fog with a `most_cover` of 0 before | 0.2 | 0.4 | 3.6, as any frame there | not measured |
-- **On the web** it is to weigh at most 2.5 KB in gzip, in every game with scene, since nothing of it is linked apart: it is a fraction of what shadows weigh, and 2D games may use it. The research measured 1.3 to 1.9 for a 2D game and up to 2.2 with `lit`.
+  | | The small Radeon | By height | Chromium | The phone | By height |
+  |---|---|---|---|---|---|
+  | A sprite | 7.2 ms | 7.4 | 13.0 (16) | 143 | 151 |
+  | A text | 3.1 | 3.4 | 6.4 (9) | 71 | 76 |
+  | `unlit`, a picture | 2.6 | 2.9 | 5.3 (9) | 54 | 57 |
+  | `lit`, a picture | 6.3 | 6.6 | 11.5 (17) | 99 | 101 |
+  | Terrain, 3 maps | 19.8 | 20.2 | 29.3 (37) | 355 | 369 |
+  | All five at once | 38.0 | 40.1 | 47.8 (80) | 713 | 726 |
+  | All five, in a fog with a `most_cover` of 0 before | 0.2 | 0.4 | 3.6, as any frame there | 2.5, as any frame there | 2.1, the same |
+- **On the web** it weighs 3.5 KB of a game's `.wasm` in gzip, the mean of the 23 examples, 3.2 to 4.0 each, 2D and 3D alike, since nothing of it is linked apart. The aim was 2.5, and what is past it was accepted, as all of it is needed. Each part is what the examples lose with it taken out, one after another, the mean in bytes of `gzip -9`, which may shift by 100 or 200 in one game for no change of its own:
+
+  | | Bytes |
+  |---|---|
+  | The shaders: `cog:wgsl/fog`, its numbers in `CogScene`, and the calls in `lit`, `unlit`, sprites, texts and terrain | 793 |
+  | The background by height: its shader, its pipelines, its place among what is drawn, and its own pass where there are several colour targets | 709 |
+  | `cog_fog` brought into range and made the shaders' numbers, and a view's that have them | 535 |
+  | The variants, what stands in for one not ready or failed, and what the log says of it | 498 |
+  | The component, its description for files and tools, its defaults and its calls in the api | 484 |
+  | The one colour of the background, worked out on the processor, and painted over a part of the target | 303 |
+  | gfx's resolve of a multisampled colour that is kept with nothing drawn over it, for Metal | 138 |
+  | `out_of_fog` | 35 |
 
 ## Models
 
