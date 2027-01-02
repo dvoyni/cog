@@ -39,6 +39,12 @@ static void make_ball(void) {
 
 static const cog_mesh_layout layout = {{COG_GFX_VERTEX_FLOAT32X3}};
 
+static cog_mesh_lods make_lods(const cog_morph_target *targets, uint32_t target_count,
+                               const cog_mesh_lods_settings *settings) {
+    return cog_morph_mesh_lods_make(core_api->new_resource_id(), layout, COG_BYTES(ball.positions),
+                                    COG_BYTES(ball.indices), targets, target_count, settings);
+}
+
 static cog_mesh shown; // by the last view, the list's
 
 static void keep_shown(void *, void *data) {
@@ -64,8 +70,7 @@ static void check_levels(void) {
     make_ball();
     const cog_morph_target targets[] = {{"Fat", .positions = COG_BYTES(ball.fatter)},
                                         {"Mole", .positions = COG_BYTES(ball.mole)}};
-    const cog_mesh_lods lods = cog_morph_mesh_lods_make(core_api->new_resource_id(), layout, COG_BYTES(ball.positions),
-                                                        COG_BYTES(ball.indices), targets, 2, nullptr);
+    const cog_mesh_lods lods = make_lods(targets, 2, nullptr);
     CHECK(scene_api->mesh_lods_get_count(lods) >= 4);
     const cog_mesh full = mesh_anim_api->morph_mesh_create(core_api->new_resource_id(), layout,
                                                            COG_BYTES(ball.positions), COG_BYTES(ball.indices),
@@ -102,18 +107,13 @@ static void check_levels(void) {
     scene_api->mesh_lods_destroy(lods);
     core_api->on_log(keep_log, nullptr);
     const cog_morph_target damaged = {"Fat", .positions = {ball.fatter, sizeof ball.fatter - 12}};
-    CHECK_EQ_UINT(0, cog_morph_mesh_lods_make(core_api->new_resource_id(), layout, COG_BYTES(ball.positions),
-                                              COG_BYTES(ball.indices), &damaged, 1, nullptr).id);
+    CHECK_EQ_UINT(0, make_lods(&damaged, 1, nullptr).id);
     CHECK(strstr(core_api->get_last_error(), "target \"Fat\": positions.size"));
 
     cog_mesh_lods_settings settings = {.errors = {0.01f, 0.05f}, .error_count = 2, .most_triangles_kept = 1};
-    const cog_mesh_lods fewer = cog_morph_mesh_lods_make(core_api->new_resource_id(), layout,
-                                                         COG_BYTES(ball.positions), COG_BYTES(ball.indices), targets, 2,
-                                                         &settings);
-    CHECK_EQ_UINT(3, scene_api->mesh_lods_get_count(fewer));
+    CHECK_EQ_UINT(3, scene_api->mesh_lods_get_count(make_lods(targets, 2, &settings)));
     settings.errors[1] = 0.01f;
-    CHECK_EQ_UINT(0, cog_morph_mesh_lods_make(core_api->new_resource_id(), layout, COG_BYTES(ball.positions),
-                                              COG_BYTES(ball.indices), targets, 2, &settings).id);
+    CHECK_EQ_UINT(0, make_lods(targets, 2, &settings).id);
     CHECK_EQ_STR("cog_morph_mesh_lods_make: settings->errors[1] is 0.01, not above 0.01, the one before it",
                  core_api->get_last_error());
 }

@@ -70,6 +70,12 @@ static bool make_levels_by(const cog_mesh_lods_settings *settings, gltf_mesh_lev
                                  levels);
 }
 
+static bool make_levels_with_targets(const cog_morph_target *targets, uint32_t target_count, gltf_mesh_levels *levels) {
+    return gltf_mesh_levels_make(full_layout, (cog_bytes){vertices, vertex_count * sizeof *vertices},
+                                 (cog_bytes){indices, index_count * sizeof *indices}, targets, target_count, false,
+                                 &gltf_default_mesh_lods_settings, levels);
+}
+
 static bool make_levels(gltf_mesh_levels *levels) {
     return make_levels_by(&gltf_default_mesh_lods_settings, levels);
 }
@@ -206,9 +212,7 @@ TEST(a_shut_mouth_that_a_target_opens_has_no_triangle_across_it_at_any_level) {
 
     const cog_morph_target opened = {.positions = COG_BYTES(moved)};
     gltf_mesh_levels levels;
-    CHECK(gltf_mesh_levels_make(full_layout, (cog_bytes){vertices, vertex_count * sizeof *vertices},
-                                (cog_bytes){indices, index_count * sizeof *indices}, &opened, 1, false,
-                                &gltf_default_mesh_lods_settings, &levels));
+    CHECK(make_levels_with_targets(&opened, 1, &levels));
     for (uint32_t level = 1; level < levels.count; level++) {
         const scene_shared_mesh *part = &levels.parts[level];
         const uint32_t *triangles = (const uint32_t *)levels.indices.ptr + part->first_index;
@@ -471,9 +475,7 @@ TEST(a_flat_sheets_levels_keep_the_waves_of_its_targets_even_of_two_that_undo_ea
     }
     const cog_morph_target targets[] = {{.positions = COG_BYTES(raised)}, {.positions = COG_BYTES(lowered)}};
     gltf_mesh_levels levels;
-    CHECK(gltf_mesh_levels_make(full_layout, (cog_bytes){vertices, vertex_count * sizeof *vertices},
-                                (cog_bytes){indices, index_count * sizeof *indices}, targets, 2, false,
-                                &gltf_default_mesh_lods_settings, &levels));
+    CHECK(make_levels_with_targets(targets, 2, &levels));
     static cog_vec3 waved[2 * sizeof raised / sizeof *raised]; // the sheet's vertices, then its levels', raised
     const uint32_t shared_count = (uint32_t)(levels.vertices.size / sizeof *vertices);
     CHECK(shared_count <= sizeof waved / sizeof *waved);
