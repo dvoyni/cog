@@ -977,6 +977,14 @@ static void warn_of_lacking(material *m, uint8_t wanted, uint8_t lacking) {
     fail(m, "its shader failed with %s, so it is drawn without %s", flags, names);
 }
 
+// Whether m takes no fog, by its feature NO_FOG, which does nothing where its shader does not test it.
+static bool is_out_of_fog(const material *m, const cog_wgsl_reflection *reflection) {
+    static const char feature[] = "NO_FOG";
+    for (uint32_t i = 0; i < m->desc.feature_count; i++)
+        if (strcmp(m->desc.features[i], feature) == 0) return scene_flag_is_tested(reflection, feature);
+    return false;
+}
+
 scene_mesh_pipeline scene_material_pipeline(cog_material material, const cog_scene_pass *pass,
                                             const scene_mesh *mesh, bool mirrored, bool is_fading,
                                             uint8_t view_effects, scene_flag_names given,
@@ -994,7 +1002,8 @@ scene_mesh_pipeline scene_material_pipeline(cog_material material, const cog_sce
         .given = given,
         .targets = targets,
     };
-    uint8_t effects = scene_is_depth_pass(pass) ? 0 : view_effects;
+    // All that a view asks for is fog, of whatever kind.
+    uint8_t effects = scene_is_depth_pass(pass) || is_out_of_fog(m, reflection) ? 0 : view_effects;
     if (pass->is_shadowed) effects |= SCENE_SHADOWED;
     for (uint32_t i = 0; i < scene_effect_count; i++) {
         const scene_effect_kind *kind = &scene_effect_kinds[i];

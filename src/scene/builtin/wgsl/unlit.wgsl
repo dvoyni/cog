@@ -9,7 +9,8 @@
 // with normals, read at 1 under HAS_NORMAL for that alone, turns to the camera by cog:wgsl/face_camera about the
 // upright axis, and under FACE_CAMERA_FULLY, which goes before it, about all axes. Under IS_FADING, the variant for
 // the two levels of what fades from one into the other, it drops the other's pixels by cog:wgsl/fade. Under IS_FOGGED,
-// the variant for a pass whose camera has fog, its colour goes into that by cog:wgsl/fog.
+// the variant for a pass whose camera has fog, its colour goes into that by cog:wgsl/fog, less what out_of_fog
+// spares it.
 // In the depth pass it places its vertices as in the color one, and has a fragment stage only where a cutoff or a fade
 // drops something.
 // Group 1 is declared the same in every variant, so they share its layout and a material's bindings.
@@ -32,6 +33,9 @@ struct CogUnlitMaterial {
 @group(1) @binding(0) var<uniform> material: CogUnlitMaterial;
 @group(1) @binding(1) var base_color_texture: texture_2d<f32>;
 @group(1) @binding(2) var material_sampler: sampler;
+// How much of a camera's fog the surface is spared: 0 takes all of it, 1 none. A uniform of its own, since a game may
+// bind material to a buffer that ends with the colour, and one shorter than its struct fails the frame.
+@group(1) @binding(3) var<uniform> out_of_fog: f32;
 
 //#const ALPHA_CUTOFF_BITS=0u
 
@@ -130,7 +134,7 @@ fn get_color(in: Fragment) -> vec4f {
 
 @fragment fn fs_color(in: Fragment) -> @location(0) vec4f {
 //#if IS_FOGGED
-    return cog_fog(get_color(in), in.world_position);
+    return cog_fog_mix(get_color(in), cog_fog_get(in.world_position) * (1.0 - saturate(out_of_fog)));
 //#else
     return get_color(in);
 //#endif

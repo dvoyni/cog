@@ -94,7 +94,8 @@ typedef struct cog_material_sampler { const char *name; cog_gfx_sampler sampler;
 // Joints, 4 a vertex, are UINT8X4 or UINT16X4, and their weights any of those formats of 4 components: unlit and lit
 // bend a mesh that has both, by the matrices a subscriber of COG_SCENE_DRAW_HOOK gives its entity. Under the feature
 // FACE_CAMERA both turn a card, a flat mesh with normals, to the camera, about the world's upright axis alone, and under
-// FACE_CAMERA_FULLY, which goes before it, about all axes, its top to the view's.
+// FACE_CAMERA_FULLY, which goes before it, about all axes, its top to the view's. Under the feature NO_FOG a material of
+// any of them, or of any shader that includes cog:wgsl/fog, takes none of its camera's cog_fog.
 // Any shader, cog's or a game's, is compiled once for each set of the flags it tests that what it draws has: a variant.
 // A flag counts where an #if tests it, or a #const gives it a default, in the shader or in what it includes, so a
 // shader that tests none is compiled once. From the mesh: HAS_NORMAL, HAS_UV, HAS_TANGENT, HAS_COLOR, HAS_JOINTS and
@@ -200,7 +201,7 @@ typedef struct cog_material_desc {
 //   fades to nothing in it and by COG_GFX_BLEND_MULTIPLY to white, all else to the fog's colour. It is made of two,
 //   cog_fog_get(world_position), how much fog there is, 0 to 1, in either stage, and cog_fog_mix(color, fog), the
 //   colour in so much, in the fragment stage: the first in the vertex stage costs far less, as sprites and texts do it.
-//   A shader that calls none of them stays clear.
+//   A shader that calls none of them stays clear, and of one that does, a material with the feature NO_FOG.
 
 // Cameras: entities carrying cog_camera. The camera entity's world transform places it; it looks down its -Z axis, +Y up.
 // A zero-filled cog_camera is a perspective camera that clears to black. Aspect comes from the viewport's pixel size.
@@ -939,7 +940,7 @@ typedef struct cog_scene_api {
     // where the field is i32 or u32; an array is filled number by number, whatever its step, from its first, and what
     // is beyond count stays. The rest of the struct stays too. What was never set is the default of cog's shader, or of
     // its struct in a game's own, as CogLitMaterial has them, and else 0. Every entity with the material has it from the
-    // next frame drawn.
+    // next frame drawn. lit and unlit have "out_of_fog" too, how much of a camera's fog a thing is spared, 0 to 1.
     // Held while the material or its shader loads; then, or at once, a name the shader does not have or two structs
     // have, a matrix, one in a uniform bound to a buffer, and a count that is more than it holds are each logged, and
     // change nothing.

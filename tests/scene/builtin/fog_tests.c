@@ -2,8 +2,9 @@
 // on headless, the text that reaches the compiler without it, which has nothing of it, and by which variant a thing is
 // drawn as fog comes and goes, with shadows and a fade beside it, where a variant failed, and in which passes; and by
 // pixels, the three forms at known distances, each of a fog's numbers, an orthographic camera's distance, what glows,
-// each way to blend on meshes, sprites, letters and icons, the fog of a sprite's and a letter's corners, two cameras
-// over one world, and the background, where land meets it, over a viewport, and in passes of a game's own.
+// each way to blend on meshes, sprites, letters and icons, the fog of a sprite's and a letter's corners, what takes
+// less or none, two cameras over one world, and the background, where land meets it, over a viewport, and in passes of
+// a game's own.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
@@ -139,6 +140,8 @@ static void check_text(const char *wgsl, const char *call) {
     for (int i = 0; i < 3; i++) CHECK(cut(compiled[0], functions[i], "\n}\n"));
     CHECK(strcmp(compiled[0], compiled[1]) == 0);
     CHECK(cut(compiled[0], "fog_start: f32,", "fog_along: f32,")); // CogScene's
+    // The var of lit and of unlit, which every variant declares.
+    if (strstr(call, "out_of_fog")) CHECK(cut(compiled[0], "out_of_fog: f32", "\n"));
     CHECK(!strstr(compiled[0], "fog") && !strstr(compiled[0], "FOG"));
 }
 
@@ -146,8 +149,8 @@ static void compiling(void) {
     compile_shader = cog_gfx_hooks.shader_compile;
     cog_gfx_hooks.shader_compile = keep_text;
     make_scene_clearing_to((cog_color){});
-    check_text(lit_wgsl, "return cog_fog(");
-    check_text(unlit_wgsl, "return cog_fog(");
+    check_text(lit_wgsl, "(1.0 - saturate(material.out_of_fog))");
+    check_text(unlit_wgsl, "(1.0 - saturate(out_of_fog))");
     check_text(sprite_wgsl, "return cog_fog_mix(sample * in.color, in.fog);");
     check_text(text_wgsl, "return cog_fog_mix(color, glyph.fog);");
     cog_gfx_hooks.shader_compile = compile_shader;
@@ -381,6 +384,11 @@ static void passing(void) {
     cog_entity blended[COG_GFX_BLEND_MULTIPLY + 1];
     for (uint32_t i = COG_GFX_BLEND_ALPHA; i <= COG_GFX_BLEND_MULTIPLY; i++)
         blended[i] = square((cog_entity){}, 0, 0, make_blended(shader, (cog_gfx_blend)i));
+    const char *const feature = "NO_FOG";
+    const cog_entity unfogged = square((cog_entity){}, 0, 0, scene_api->material_create(
+        core_api->new_resource_id(), &(cog_material_desc){.shader = shader, .blend = COG_GFX_BLEND_ADD,
+                                                          .no_depth_write = true, .features = &feature,
+                                                          .feature_count = 1}));
     CHECK(step_until_shader_ready(shader) && draw_settled());
     const scene_inspected_pass *passes = passes_drawn(4);
     CHECK_DRAWN_IN(&passes[0], drawn, shader, false, fogged);
@@ -393,6 +401,13 @@ static void passing(void) {
         for (uint32_t k = COG_GFX_BLEND_ALPHA; k < i; k++)
             CHECK(find_shader_in(&passes[0], blended[i]) != find_shader_in(&passes[0], blended[k]));
     }
+
+    // With NO_FOG a material has one variant for every pass, which has neither fog's flags nor its blending's.
+    const cog_gfx_shader plain = scene_variant_get(shader, &(scene_variant_traits){
+                                                               .layout = &(cog_mesh_layout){},
+                                                               .features = (const char *const[]){"NO_FOG"},
+                                                               .feature_count = 1});
+    for (int i = 0; i < 4; i += 3) CHECK_EQ_UINT(plain.id, find_shader_in(&passes[i], unfogged));
 }
 
 BODY(passing)
@@ -687,6 +702,95 @@ TEST_CHILD(draws_leaning) {
 TEST(a_sprite_and_a_letter_take_the_fog_of_their_corners) {
     struct test_child child;
     SPAWN(draws_leaning, &child);
+    check_child(&child);
+}
+
+// A material of shader with the feature NO_FOG, drawn by alpha and writing no depth, as sprites and texts are.
+static cog_material make_unfogged(cog_gfx_shader shader) {
+    return scene_api->material_create(core_api->new_resource_id(),
+                                      &(cog_material_desc){.shader = shader, .blend = COG_GFX_BLEND_ALPHA,
+                                                           .no_depth_write = true,
+                                                           .features = (const char *const[]){"NO_FOG"},
+                                                           .feature_count = 1});
+}
+
+// Squares in rows of unlit and of lit, green, each given its colour in a way of its own, then a sprite and a letter.
+enum { BY_VAR, BY_DATA, BY_BUFFER, WAY_COUNT };
+
+static cog_vec3 get_sparing_place(int row, int column) {
+    return (cog_vec3){-100.5f + 60 * (float)column, 60.5f - 40 * (float)row, -100};
+}
+
+// Checks that so much of each way's square is hidden, in both rows, by a white fog.
+static void check_spared(const float hidden[WAY_COUNT]) {
+    CHECK(draw_picture());
+    for (int row = 0; row < 2; row++)
+        for (int way = 0; way < WAY_COUNT; way++)
+            check_color(scene_camera, get_sparing_place(row, way), (cog_vec3){hidden[way], 1, hidden[way]});
+}
+
+static void sparing(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    // As a game has them that knows of no fog: unlit's 16 bytes, and lit's 48 with zeros at their end.
+    const float unlit_green[4] = {0, 1, 0, 1}, lit_green[12] = {0, 0, 0, 1, 0, 1, 0, 0, 1};
+    const cog_bytes data[] = {COG_BYTES(unlit_green), COG_BYTES(lit_green)};
+    const cog_gfx_shader shaders[] = {gfx_api->shader_get("cog:shaders/unlit"), gfx_api->shader_get("cog:shaders/lit")};
+    cog_material materials[2][WAY_COUNT];
+    for (int row = 0; row < 2; row++) {
+        for (int way = 0; way < WAY_COUNT; way++) {
+            materials[row][way] = make_material(shaders[row]);
+            add_square_at(get_sparing_place(row, way), 20, materials[row][way]);
+        }
+        scene_api->material_set_var(materials[row][BY_VAR], "base_color", row ? lit_green : unlit_green, 4);
+        if (row) scene_api->material_set_var(materials[row][BY_VAR], "emissive", &lit_green[4], 3);
+        scene_api->material_set_binding(materials[row][BY_DATA], "material", (cog_gfx_bind){.data = data[row]});
+        const cog_gfx_buffer buffer =
+            gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_UNIFORM, data[row]);
+        scene_api->material_set_binding(materials[row][BY_BUFFER], "material", (cog_gfx_bind){.buffer = buffer});
+    }
+    const cog_color green = {0, 255, 0, 255};
+    const cog_material no_fog[] = {make_unfogged(gfx_api->shader_get("cog:shaders/sprite")),
+                                   make_unfogged(gfx_api->shader_get("cog:shaders/text"))};
+    const cog_vec3 places[] = {get_sparing_place(2, 0), get_sparing_place(2, 1)};
+    const cog_entity unfogged[] = {
+        add_white_sprite((cog_vec2){20, 20}, green, (cog_transform){places[0], cog_quat_identity(), {1, 1, 1}}),
+        add_glyph("H", green, (cog_transform){places[1], cog_quat_identity(), {1, 1, 1}})};
+    for (int i = 0; i < 2; i++) put(scene_world, unfogged[i], scene_api->material_component(), &no_fog[i]);
+    CHECK(settle_shader(shaders[0]) && settle_shader(shaders[1]) && settle_sprites_and_texts());
+    check_spared((const float[WAY_COUNT]){});
+
+    // What never set it takes all.
+    set_fog(scene_camera, &(cog_fog){.form = COG_FOG_LINEAR, .half_distance = 50, .most_cover = 1,
+                                     .color = {255, 255, 255, 255}});
+    check_spared((const float[WAY_COUNT]){1, 1, 1});
+    for (int i = 0; i < 2; i++) check_color(scene_camera, places[i], (cog_vec3){0, 1, 0});
+
+    // It changes as the game runs, outside its range it is the nearest in it, and nothing is made for it.
+    const uint64_t made = scene_pipelines_made();
+    const struct {
+        float value, hidden;
+    } steps[] = {{.5f, .5f}, {1, 0}, {7, 0}, {-1, 1}};
+    for (size_t i = 0; i < sizeof steps / sizeof *steps; i++) {
+        for (int row = 0; row < 2; row++)
+            for (int way = BY_VAR; way <= BY_DATA; way++)
+                scene_api->material_set_var(materials[row][way], "out_of_fog", &steps[i].value, 1);
+        check_spared((const float[WAY_COUNT]){steps[i].hidden, steps[i].hidden, 1});
+    }
+    CHECK_EQ_UINT(made, scene_pipelines_made());
+}
+
+BODY(sparing)
+
+TEST_CHILD(draws_spared) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_sparing);
+}
+
+TEST(out_of_fog_spares_lit_and_unlit_by_so_much_none_where_it_was_never_set_and_no_fog_spares_a_sprite_and_a_letter) {
+    struct test_child child;
+    SPAWN(draws_spared, &child);
     check_child(&child);
 }
 
