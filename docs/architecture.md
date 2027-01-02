@@ -2548,28 +2548,42 @@ What it is held to is [fog: what proves it, its limits, the tests and its weight
 
 | At most | Fog | Fog by height |
 |---|---|---|
-| The land of `bench/terrain/`, the small Radeon, and Chromium on it | 0.3 ms | 0.5 ms |
+| The land of `bench/terrain/` from the air, the small Radeon, and Chromium on it | 0.3 ms | 0.7 ms |
+| The land from the ground, the same two | 0.3 | 0.5 |
 | 40 sprites over the whole screen, the same two | 3 | 3 |
 | The land with no textures, the phone | 2.5 | 3.5 |
 | 16 sprites over the whole screen, the phone | 4 | 4 |
 | A camera with no fog | nothing | |
 
-What [the research](https://github.com/dvoyni/cog/issues/2518) measured, before any of it was built, in sketches of cog's own shaders, with squared fog:
+What it gave, by the GPU's count, and in Chromium by whole frames, in fog that half hides what is 1000 m away, and by height full up to 200 m and halving every 40 above:
 
-| | Without | Fog adds | By height |
-|---|---|---|---|
-| The land from the air, the small Radeon, 1080p | 4.94 ms | 0.21 | 0.35 |
-| the same in Chromium | 6.43 | 0.20 | 0.34 |
-| `lit` ground that fills the screen, the small Radeon | 1.57 | 0.17 | 0.27 |
-| 40 sprites over the whole screen, the small Radeon | 10.86 | 2.26, and 8.4 by the pixel | not measured |
-| `lit` ground, the phone, 3280 × 1440 | 29.2 | 2.1 | 3.3 |
-| The land with no textures, the same | 42.8 | 3.0 | 4.8 |
-| 16 sprites over the whole screen, the phone, 1640 × 720 | 37.4 | 1.4 | not measured |
+| | Without | Fog adds | By height | By height, `keep_clear_color` |
+|---|---|---|---|---|
+| The land, 4 grounds, from the air, the small Radeon | 5.06 ms | 0.25 | 0.61 | 0.45 |
+| the same in Chromium | 6.61 | 0.25 | 0.60 | 0.43 |
+| The land from the ground, the small Radeon | 4.34 | 0.22 | 0.45 | 0.40 |
+| the same in Chromium | 5.55 | 0.22 | 0.43 | 0.38 |
+| The land with no textures, from the air, the small Radeon | 2.11 | 0.25 | 0.60 | 0.43 |
+| The land with no textures, from the ground, the small Radeon | 1.87 | 0.23 | 0.44 | 0.39 |
+| 40 sprites over the whole screen, the small Radeon | 10.85 | 2.28 | 2.67 | |
+| the same in Chromium | 10.93 | 2.28 | 2.65 | |
 
-- **As it was built,** on the small Radeon at 1920 × 1080, `lit` ground over the whole screen takes 1.51 ms, squared fog adds 0.21 and fog by height 0.37, its background included. Over the lower half of the screen those are 0.80, 0.10 and 0.39, and where there is nothing but the background, fog by height takes 0.41. So by height the more of the picture is background, the more it costs. Where it is drawn before all, as The background takes it too says, it is paid for under the land as well: 0.78 over the whole screen and 0.59 over its lower half.
-- **The land of `bench/terrain/` as it was built,** on the small Radeon, by the medians of several runs, with 4 grounds: about 5.1 ms from the air, where fog adds 0.25 and fog by height 0.6 to 0.65, and 4.35 from the ground, where they add 0.23 and 0.45. **From the air fog by height is past its limit of 0.5,** with 8 grounds too, by which it adds 0.55, and with no textures, 0.6. With 4 the land's own part is 0.45, and the background's triangle takes the other 0.17: 0.04 for its fog, and 0.13 that it takes even with one plain colour, most likely as it is tested against the depth of land whose triangles are small, which the GPU cannot pass over in large pieces. So `keep_clear_color` brings it within the limit. The numbers for `lit` above are from before the sum was made a tenth cheaper.
-- **A variant that is not asked for costs nothing,** where one shader that tests for fog took 5 % of the small Radeon's time, 15 % of the phone's and 10 % of Chromium's with fog off. That is why fog is a variant.
-- **How long a frame stops for each material as fog comes on:** 90 to 185 ms on the phone and 622 for terrain, 5 to 12 and 32 on the small Radeon, 22 to 58 in Chromium.
+- **The phone is not measured yet.** In the research's sketches, at other sizes, squared fog added 3.0 ms and fog by height 4.8 to the land with no textures at 3280 × 1440, and squared fog 1.4 to 16 sprites over the whole screen at 1640 × 720.
+- **Where fog by height goes from the air:** the land's own part is 0.45 of its 0.61, and the background's triangle the rest, half of it where the sky is seen and half, 0.09, where the land hides it and the GPU still tests it by depth. Of the land's part 0.05 is the branch for orthographic cameras, which a perspective one never takes.
+- **Where the background is drawn before all,** as The background takes it too says, it is paid for under the land as well: behind a sky that stands round the camera and is drawn first, fog by height adds 0.82 from the air and 0.78 from the ground. A kept depth does the same. `keep_clear_color` spares it.
+- **A camera with no fog costs the GPU nothing:** no other row of `bench-terrain` changed by more than runs differ, nor did `bench-sprites`, run by turns with the code before fog. **The processor pays for `out_of_fog` of `unlit`,** a uniform of its own, in every game: 1000 `unlit` materials, each drawn once, take 0.04 ms more of scene's time and 0.07 ms more of the whole frame's, 1.12 and not 1.05, and 256 KB more of a frame's uniform memory. Materials shared by many things cost it once for each draw that sets them.
+- **A variant that is not asked for costs nothing,** where in the research one shader that tests for fog took 5 % of the small Radeon's time, 15 % of Chromium's and up to 10 % of the phone's with fog off. That is why fog is a variant.
+- **How long a frame stops as fog comes on,** for a material of each shader, with no driver's cache, the median. In Chromium the variant shows some frames later, at the time in brackets. The phone's are the research's:
+
+  | | The small Radeon | By height | Chromium | The phone |
+  |---|---|---|---|---|
+  | A sprite | 7.2 ms | 7.4 | 13.0 (16) | 185 |
+  | A text | 3.1 | 3.4 | 6.4 (9) | 112 |
+  | `unlit`, a picture | 2.6 | 2.9 | 5.3 (9) | 90 |
+  | `lit`, a picture | 6.3 | 6.6 | 11.5 (17) | 156 |
+  | Terrain, 3 maps | 19.8 | 20.2 | 29.3 (37) | 622 |
+  | All five at once | 38.0 | 40.1 | 47.8 (80) | not measured |
+  | All five, in a fog with a `most_cover` of 0 before | 0.2 | 0.4 | 3.6, as any frame there | not measured |
 - **On the web** it is to weigh at most 2.5 KB in gzip, in every game with scene, since nothing of it is linked apart: it is a fraction of what shadows weigh, and 2D games may use it. The research measured 1.3 to 1.9 for a 2D game and up to 2.2 with `lit`.
 
 ## Models
