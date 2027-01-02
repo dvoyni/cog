@@ -161,6 +161,7 @@ void run_items(cog_job_fn run, void *payload, uint32_t count) {
 }
 
 void create_land(void) {
+    if (heights) return;
     heights = core_api->alloc((size_t)LAND_POINTS * LAND_POINTS * sizeof *heights);
     splat_maps_of_4 = core_api->alloc(splat_map_size);
     splat_maps_of_8 = core_api->alloc(splat_map_size * 2);
