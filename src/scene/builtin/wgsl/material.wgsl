@@ -9,4 +9,5 @@ struct CogLitMaterial {
     roughness: f32,
     normal_scale: f32,       // how strongly the normal texture tilts; lit reads 0 as 1
     occlusion_strength: f32, // how much of the occlusion texture's darkening shows; lit reads 0 as 1
+    out_of_fog: f32,         // how much of a camera's fog the surface is spared: 0 takes all of it, 1 none
 }

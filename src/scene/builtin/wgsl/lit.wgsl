@@ -13,7 +13,8 @@
 // feature, a card, a flat mesh with normals, turns to the camera by cog:wgsl/face_camera about the upright axis, and
 // under FACE_CAMERA_FULLY, which goes before it, about all axes. Under IS_FADING, the variant for the two levels of
 // what fades from one into the other, it drops the other's pixels by cog:wgsl/fade. Under IS_FOGGED, the variant for a
-// pass whose camera has fog, its colour, all that glows in it, goes into that by cog:wgsl/fog.
+// pass whose camera has fog, its colour, all that glows in it, goes into that by cog:wgsl/fog, less what out_of_fog
+// spares it.
 // In the depth pass it places its vertices as in the color one, and has a fragment stage only where a cutoff or a fade
 // drops something.
 // Group 1 is declared the same in every variant, so they share its layout and a material's bindings.
@@ -187,7 +188,8 @@ fn get_base_color(uv: vec2f, color: vec4f) -> vec4f {
 //#endif
     let surface = CogSurface(in.world_position, normal, base_color.rgb, metallic, roughness, occlusion);
 //#if IS_FOGGED
-    return cog_fog(vec4f(cog_lighting(surface, in.layers) + emissive, base_color.a), in.world_position);
+    return cog_fog_mix(vec4f(cog_lighting(surface, in.layers) + emissive, base_color.a),
+                       cog_fog_get(in.world_position) * (1.0 - saturate(material.out_of_fog)));
 //#else
     return vec4f(cog_lighting(surface, in.layers) + emissive, base_color.a);
 //#endif

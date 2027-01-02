@@ -211,8 +211,8 @@ typedef struct struct_defaults {
     cog_bytes values;
 } struct_defaults;
 
-// Lit's material: base_color white, emissive black, metallic 0, and roughness, normal_scale and occlusion_strength 1,
-// laid out as WGSL lays out its struct. Unlit's is the base_color it begins with.
+// Lit's material: base_color white, emissive black, metallic 0, roughness, normal_scale and occlusion_strength 1, and
+// out_of_fog 0, laid out as WGSL lays out its struct. Unlit's is the base_color it begins with.
 static const float lit_material[12] = {1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1};
 static const struct_defaults unlit_struct = {nullptr, "CogUnlitMaterial", {lit_material, 4 * sizeof *lit_material}},
                              lit_struct = {&unlit_struct, "CogLitMaterial", {lit_material, sizeof lit_material}};

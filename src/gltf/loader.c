@@ -1713,7 +1713,7 @@ static const char *const texture_names[GLTF_SLOT_COUNT] = {
 typedef struct lit_values {
     float base_color[4];
     float emissive[3], metallic;
-    float roughness, normal_scale, occlusion_strength, padding;
+    float roughness, normal_scale, occlusion_strength, out_of_fog;
 } lit_values;
 
 static_assert(sizeof(lit_values) == 48);

@@ -784,7 +784,7 @@ cog_bytes scene_struct_get_defaults(const char *type);
 // another, with fewer (see scene_material_pipeline).
 typedef enum scene_effect : uint8_t {
     SCENE_SHADOWED = 1, // IS_SHADOWED: it reads shadows
-    SCENE_FOGGED = 2,   // IS_FOGGED: its camera has fog
+    SCENE_FOGGED = 2,   // IS_FOGGED: its camera has fog, and its material no NO_FOG
 } scene_effect;
 
 // What a mesh and a material drawn have, and what was given with them, by which their shader's variant is chosen.
@@ -932,19 +932,19 @@ bool scene_is_depth_pass(const cog_scene_pass *pass);
 // with the entity's drawing, from its shader's variant for mesh, it and them. is_fading is for a level of what fades:
 // until the one for it is ready, and for good where that failed, the one that does not fade is given in its place.
 // Where pass reads shadows and the shader tests IS_SHADOWED, it is for a variant with them, and where view_effects, the
-// scene_effects of pass's view, have fog, its name is not "depth" and the shader tests IS_FOGGED, for one in fog. Until
-// that is ready the first that is of these is given in its place: the one in fog without shadows, the one with shadows
-// and no fog, and the one with neither. Each is asked for only once all before it failed, and until then given only
-// where it was asked for before, so where none was nothing is. What it is then drawn without is logged, once for the
-// material and each effect. In a view with no fog one in fog stands in too, with the same shadows or without, where
-// there is one, as it draws the same there. mirrored is for entities whose world transforms mirror mesh, turning its
-// triangles' winding around: their front faces are clockwise. Its fragment entry point is fs_<pass>, or none where the
-// shader has no fs_<pass>, drawing depth only and leaving any colour targets as they are. In the pass "depth" those of
-// "color" stand in for the ones the shader lacks, the fragment one only where the material has a cutoff or is_fading. 0
-// while the material or that variant is not ready, for 0 silently and a stale handle failing call, and where the
-// material is skipped in the pass: the variant failed, or has no vs_<pass>, or the pass is "depth" and the material is
-// blended or writes no depth, silently, or it reads a location mesh does not have, but for 5 and 6, logged once. The
-// render callback's.
+// scene_effects of pass's view, all of them fog's, have fog, its name is not "depth", the shader tests IS_FOGGED and
+// the material has no NO_FOG, for one in fog. Until that is ready the first that is of these is given in its place: the
+// one in fog without shadows, the one with shadows and no fog, and the one with neither. Each is asked for only once
+// all before it failed, and until then given only where it was asked for before, so where none was nothing is. What it
+// is then drawn without is logged, once for the material and each effect. In a view with no fog one in fog stands in
+// too, with the same shadows or without, where there is one, as it draws the same there. mirrored is for entities whose
+// world transforms mirror mesh, turning its triangles' winding around: their front faces are clockwise. Its fragment
+// entry point is fs_<pass>, or none where the shader has no fs_<pass>, drawing depth only and leaving any colour
+// targets as they are. In the pass "depth" those of "color" stand in for the ones the shader lacks, the fragment one
+// only where the material has a cutoff or is_fading. 0 while the material or that variant is not ready, for 0 silently
+// and a stale handle failing call, and where the material is skipped in the pass: the variant failed, or has no
+// vs_<pass>, or the pass is "depth" and the material is blended or writes no depth, silently, or it reads a location
+// mesh does not have, but for 5 and 6, logged once. The render callback's.
 scene_mesh_pipeline scene_material_pipeline(cog_material material, const cog_scene_pass *pass,
                                             const scene_mesh *mesh, bool mirrored, bool is_fading,
                                             uint8_t view_effects, scene_flag_names given,

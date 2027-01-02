@@ -1,15 +1,16 @@
-// cog:wgsl/fog: cog_fog, by which what is drawn fades into its camera's fog, each blending in its own way, for
-// cog:shaders/unlit and cog:shaders/lit and for a game's own shader alike, and the two it is made of, cog_fog_get and
-// cog_fog_mix, which cog:shaders/sprite and cog:shaders/text call in a stage each (api.md, scene and Resources;
-// architecture.md, Scene, Fog). They test IS_FOGGED themselves, and the flags of how the material blends, which are
-// given beside that alone.
+// cog:wgsl/fog: cog_fog, by which what is drawn by a game's own shader fades into its camera's fog, each blending in
+// its own way, and the two it is made of, cog_fog_get and cog_fog_mix, which cog's shaders call: cog:shaders/unlit and
+// cog:shaders/lit both in the fragment stage, with what out_of_fog spares between them, and cog:shaders/sprite and
+// cog:shaders/text in a stage each (api.md, scene and Resources; architecture.md, Scene, Fog). They test IS_FOGGED
+// themselves, and the flags of how the material blends, which are given beside that alone, and NO_FOG, a material's
+// feature, for which scene gives none of those.
 
 #include cog:wgsl/scene
 
 // How much fog of the pass's camera there is at world_position, 0 to 1, and 0 where there is none. In either stage: in
 // the vertex one, and passed on, it costs far less, and is right for what faces the camera and is small in the picture.
 fn cog_fog_get(world_position: vec3f) -> f32 {
-//#if IS_FOGGED
+//#if IS_FOGGED & !NO_FOG
     var metres = distance(world_position, scene.camera_position);
     if scene.fog_along > 0.0 {
         // Behind the camera's place it is below 0.
@@ -28,7 +29,7 @@ fn cog_fog_get(world_position: vec3f) -> f32 {
 // color, linear, in so much fog, its alpha as it was, by how the material blends: to the fog's colour where it does not
 // or by its alpha, to nothing where it adds and to white where it multiplies. In the fragment stage.
 fn cog_fog_mix(color: vec4f, fog: f32) -> vec4f {
-//#if IS_FOGGED
+//#if IS_FOGGED & !NO_FOG
 //#if IS_BLENDED_PREMULTIPLIED
     let hidden_color = scene.fog_color * color.a;
 //#elif IS_BLENDED_ADD
