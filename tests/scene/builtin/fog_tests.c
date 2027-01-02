@@ -4,8 +4,8 @@
 // pixels, the three forms at known distances, each of a fog's numbers, an orthographic camera's distance, what glows,
 // each way to blend on meshes, sprites, letters and icons, the fog of a sprite's and a letter's corners, what takes
 // less or none, two cameras over one world, fog by height, its sum against an exact one, by which variant, on all that
-// is drawn and behind it, and in which order that is, and the background, where land meets it, over a viewport, and in
-// passes of a game's own.
+// is drawn and behind it, and in which order that is, the background, where land meets it, over a viewport, and in
+// passes of a game's own; and the page's sky, where land meets it, and its beacon, both taken from the page itself.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
@@ -14,6 +14,7 @@
 #include "scene/linear_color.h"
 #include "run.h"
 #include "test.h"
+#include "text_files.h"
 
 #include <float.h>
 #include <math.h>
@@ -22,6 +23,7 @@
 
 #include "effects.h"
 #include "offscreen.h"
+#include "page.h"
 
 // ---- the numbers
 
@@ -1497,5 +1499,165 @@ TEST_CHILD(asks_for_background) {
 TEST(a_pass_of_a_games_own_asks_for_the_background_in_fog_by_its_own_clear_over_the_viewport_in_its_first_target) {
     struct test_child child;
     SPAWN(asks_for_background, &child);
+    check_child(&child);
+}
+
+// ---- the page's two shaders
+
+// The page's sky and its material, as the files that the page says they are.
+static const char *get_sky_file(const char *path) {
+    static char shader[2048], material[2048];
+    const bool is_shader = !strcmp(path, "shaders/sky.wgsl");
+    if (!is_shader && strcmp(path, "sky.material.json") != 0) return nullptr;
+    char *text = is_shader ? shader : material;
+    copy_from_page("\n**A sky** is ", is_shader ? "wgsl" : "json", text);
+    return text;
+}
+
+// The sky's colours on the page, and a fog of another.
+static const cog_color horizon_color = {0xbc, 0xd0, 0xe4, 255}, zenith_color = {0x3f, 0x78, 0xc0, 255},
+                       sky_fog_color = {250, 120, 110, 255};
+
+// Checks that pixel x, y of picture is color, linear, with so much of it hidden by the sky's fog.
+static void check_in_sky_fog(int32_t x, int32_t y, cog_vec3 color, float hidden) {
+    const cog_vec3 rgb = cog_vec3_lerp(color, make_linear(sky_fog_color), hidden);
+    const uint8_t *is = pixel_in(picture, x, y);
+    const uint8_t expected[] = {srgb_byte(rgb.z), srgb_byte(rgb.y), srgb_byte(rgb.x), 255};
+    char message[128];
+    snprintf(message, sizeof message, "(%d, %d) reads (%u, %u, %u), not (%u, %u, %u)", x, y, is[2], is[1], is[0],
+             expected[2], expected[1], expected[0]);
+    CHECK(test_check(probe_near(is, expected, 2), __FILE__, __LINE__, message));
+}
+
+// Places the camera and the sky round it, size across, as view says, and draws.
+static bool draw_under_sky(const height_view *view, cog_entity sky, float size) {
+    const cog_vec3 place = {0, view->height, 0};
+    *transform_of(scene_world, scene_camera) = (cog_transform){place, get_turn(view), {1, 1, 1}};
+    *transform_of(scene_world, sky) = (cog_transform){place, cog_quat_identity(), {size, size, size}};
+    *(cog_camera *)ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component()) =
+        (cog_camera){.projection = view->projection, .far_plane = height_far, .clear_color = {0, 255, 0, 255}};
+    return draw_picture();
+}
+
+// Checks the sky at the picture's top, and on either side of the line where the land runs into the far plane, at the
+// picture's middle and at its sides: each has the exact sum of the fog on its own way, by which the two are alike.
+static void check_sky_meets_land(const height_view *view) {
+    int32_t edge = 0; // the land's first row
+    while (find_far_place(view, 0, edge).y > 0) edge++;
+    CHECK(edge > 20 && edge < target_height);
+    static const int32_t columns[] = {3, target_width / 2, target_width - 4};
+    for (int i = 0; i < 3; i++) {
+        const int32_t x = columns[i];
+        const cog_vec3 top = find_far_place(view, x, 3), last = find_far_place(view, x, edge);
+        const float up = cog_vec3_normalize(cog_vec3_sub(top, (cog_vec3){0, view->height, 0})).y;
+        check_in_sky_fog(x, 3, cog_vec3_lerp(make_linear(horizon_color), make_linear(zenith_color), sqrtf(up)),
+                         find_hidden(view, top));
+        check_in_sky_fog(x, edge - 1, make_linear(horizon_color), find_hidden(view, find_far_place(view, x, edge - 1)));
+        const float on_way = view->height / (view->height - last.y); // where it comes down on the land
+        check_in_sky_fog(x, edge, make_linear(horizon_color),
+                         find_hidden(view, (cog_vec3){last.x * on_way, 0, last.z * on_way}));
+        // No line: the picture changes there by no more than it does from the row above to the sky's last.
+        const uint8_t *above = pixel_in(picture, x, edge - 2), *sky = pixel_in(picture, x, edge - 1),
+                      *land = pixel_in(picture, x, edge);
+        for (int channel = 0; channel < 3; channel++)
+            CHECK(abs(land[channel] - sky[channel]) <= abs(sky[channel] - above[channel]) + 1);
+    }
+}
+
+static void meeting_sky(void) {
+    mount_text_files(get_sky_file);
+    make_scene_clearing_to((cog_color){});
+    cog_fog fog = height_fog;
+    fog.color = sky_fog_color;
+    fog.keep_clear_color = true;
+    set_fog(scene_camera, &fog);
+    const cog_transform flat = {{}, cog_quat_identity(), {3000, 1, 3000}};
+    const cog_mesh plane = scene_api->mesh_get("cog:meshes/plane"), sphere = scene_api->mesh_get("cog:meshes/sphere");
+    const cog_material land = make_material(gfx_api->shader_get("cog:shaders/unlit")),
+                       sky = scene_api->material_get("sky.material.json");
+    const cog_vec3 color = make_linear(horizon_color); // so that only the fog could tell it from the sky beside it
+    scene_api->material_set_var(land, "base_color", (float[]){color.x, color.y, color.z, 1}, 4);
+    const cog_component components[] = {scene_api->transform_component(), scene_api->mesh_component(),
+                                        scene_api->material_component()};
+    make_entity(components, (const void *const[]){&flat, &plane, &land}, 3);
+    const cog_entity dome = make_entity(components, (const void *const[]){&flat, &sphere, &sky}, 3);
+    CHECK(settle_id("sky.material.json") && settle_shader(gfx_api->shader_get("shaders/sky.wgsl")) &&
+          settle_shader(gfx_api->shader_get("cog:shaders/unlit")));
+    CHECK_EQ_INT(COG_RESOURCE_READY, core_api->get_resource_state("sky.material.json"));
+    static const height_view level = {180, 0, COG_CAMERA_PERSPECTIVE, 1}, down = {180, -.2f, COG_CAMERA_PERSPECTIVE, 1},
+                             flat_level = {60, 0, COG_CAMERA_ORTHOGRAPHIC, 1};
+    CHECK(draw_under_sky(&level, dome, 10));
+    check_sky_meets_land(&level);
+    CHECK(draw_under_sky(&down, dome, 10));
+    check_sky_meets_land(&down);
+
+    // Under an orthographic camera it is as large as its mesh, all of it in the fog straight ahead.
+    CHECK(draw_under_sky(&flat_level, dome, 100));
+    const float ahead = find_hidden(&flat_level, (cog_vec3){0, flat_level.height, -height_far});
+    check_in_sky_fog(target_width / 2, target_height / 2 + 2, make_linear(horizon_color), ahead);
+    check_in_sky_fog(target_width / 2, target_height / 2 + 45, make_linear(horizon_color), ahead);
+    CHECK(probe_near(pixel_in(picture, 3, 3), (const uint8_t[])GREEN, 0));
+}
+
+BODY(meeting_sky)
+
+TEST_CHILD(meets_sky) {
+    test_register_builtins();
+    cog_material_loader_register();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_meeting_sky);
+}
+
+TEST(the_pages_sky_meets_the_land_at_the_far_plane_with_no_line_in_fog_by_height_as_it_stands_on_the_page) {
+    struct test_child child;
+    SPAWN(meets_sky, &child);
+    check_child(&child);
+}
+
+static void shining(void) {
+    static char source[2048];
+    copy_from_page("\n**A shader of the game's own** takes no fog ", "wgsl", source);
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    scene_api->set_time_scale(scene, 0);
+    place_camera(scene_camera, (cog_vec3){1, 1, 1}, (cog_camera){});
+    set_fog(scene_camera, &(cog_fog){COG_FOG_LINEAR, 100, 0, 1, {0, 0, 255, 255}});
+    const cog_gfx_shader shader = make_shader(source);
+    static const float spared[] = {0, .5f, 1}; // of the fog, in which a quarter, half and all of each is hidden
+    for (int i = 0; i < 3; i++) {
+        const cog_material material = make_material(shader);
+        scene_api->material_set_var(material, "beacon_color", (float[]){.8f, .4f, 0, 1}, 4);
+        if (i) scene_api->material_set_var(material, "out_of_fog", &spared[i], 1);
+        add_square_at(get_square_place(i), squares[i].metres * .2f, material);
+    }
+    CHECK(settle_shader(shader));
+    for (int pulse = 0; pulse < 2; pulse++) {
+        if (pulse) { // on by a frame's time, many times over, and still again
+            scene_api->set_time_scale(scene, 20);
+            CHECK(platform_api->test_step());
+            scene_api->set_time_scale(scene, 0);
+            CHECK(scene_api->get_time(scene) > 0);
+        }
+        CHECK(draw_picture());
+        const float glow = .75f + .25f * sinf((float)scene_api->get_time(scene) * 3);
+        static const float hidden[] = {.25f, .25f, 0};
+        for (int i = 0; i < 3; i++)
+            check_color(scene_camera, get_square_place(i),
+                        cog_vec3_lerp((cog_vec3){.8f * glow, .4f * glow, 0}, (cog_vec3){0, 0, 1}, hidden[i]));
+    }
+}
+
+BODY(shining)
+
+TEST_CHILD(shines) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_shining);
+}
+
+TEST(the_pages_beacon_pulses_and_takes_less_fog_by_a_var_of_its_own_as_it_stands_on_the_page) {
+    struct test_child child;
+    SPAWN(shines, &child);
     check_child(&child);
 }
