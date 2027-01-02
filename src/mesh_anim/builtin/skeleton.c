@@ -29,7 +29,7 @@ static void free_queued(void *data) {
 }
 
 static void destroy(void *object) {
-    mesh_anim_tell_resource_changed();
+    mesh_anim_tell_boxes_outdated();
     platform_api->loop_queue(free_queued, &object, sizeof object);
 }
 
@@ -234,7 +234,7 @@ cog_skeleton mesh_anim_skeleton_create(cog_resource res, const cog_skeleton_desc
     cog_skeleton skeleton = {};
     if (sort_names(&made) && find_parents(&made) && sort_joints(&made, chain)) {
         skeleton.id = core_api->resource_put(res, &skeleton_type, build_skeleton(&made), COG_RESOURCE_READY, call);
-        mesh_anim_tell_resource_changed();
+        mesh_anim_tell_boxes_outdated();
     }
     core_api->arena_reset_to(arena, mark);
     return skeleton;

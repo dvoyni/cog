@@ -48,6 +48,13 @@ bool mesh_anim_morph_set_weight(cog_scene scene, cog_entity entity, const char *
 bool mesh_anim_morph_clear_weight(cog_scene scene, cog_entity entity, const char *target);
 bool mesh_anim_morph_get_weight(cog_scene scene, cog_entity entity, const char *target, float *weight);
 uint32_t mesh_anim_morph_get_targets(cog_scene scene, cog_entity entity, const char **names, uint32_t capacity);
+COG_THREADSAFE void mesh_anim_set_settings(const cog_mesh_anim_settings *settings);
+COG_THREADSAFE cog_mesh_anim_settings mesh_anim_get_settings(void);
+
+// ---- settings (settings.c)
+
+// The smallest_morph of the frame: what was set as its first view asked, whatever is set while it is drawn.
+float mesh_anim_get_smallest_morph(void);
 
 // ---- components (components.c)
 
@@ -616,7 +623,7 @@ float mesh_anim_get_swing(const mesh_anim_worn_skin *worn, const mesh_anim_shown
 typedef struct mesh_anim_box_state {
     uint64_t version; // the world's
     double time, until; // on the scene's clock
-    uint32_t resource_changes, morph_mesh_changes; // how many had been told of
+    uint32_t pose_box_changes, morph_mesh_changes; // how many had been told of
     bool has_targets;        // the mesh
     mesh_anim_worn_box worn; // the skin's before the targets grow it, empty where no character's pose bends the mesh
 } mesh_anim_box_state;
@@ -625,9 +632,9 @@ typedef struct mesh_anim_box_state {
 // its box was worked out last: 1 where no character's pose bends the mesh.
 float mesh_anim_get_worn_stretch(const cog_record *row);
 
-// Tells that a skeleton, a skin or a motion was made ready or destroyed, so that what it takes part in is worked out
-// again. After the change.
-COG_THREADSAFE void mesh_anim_tell_resource_changed(void);
+// Tells that a skeleton, a skin or a motion was made ready or destroyed, or that the game set another box_margin, so
+// that every box is worked out again. After the change.
+COG_THREADSAFE void mesh_anim_tell_boxes_outdated(void);
 
 // COG_SCENE_UPDATE_HOOK's subscriber: writes the cog_local_bounds of each entity of the scene with a cog_skin, or with
 // a mesh that has morph targets, whose box is not what it holds.
@@ -696,8 +703,8 @@ bool mesh_anim_play_morphs(const mesh_anim_showing *showing, uint32_t count, con
 // ---- meshes drawn in their moved shape (morph_draw.c)
 
 // COG_SCENE_DRAW_HOOK's subscriber: gives each row of the view's the vertices moved in an earlier one for its entity
-// and mesh, or else asks scene for room for them, where its mesh's targets, by their weights, take a vertex a pixel far
-// there or more, or change normals alone.
+// and mesh, or else asks scene for room for them, where its mesh's targets, by their weights, take a vertex as far
+// there as smallest_morph, or change normals alone.
 void mesh_anim_give_moved_vertices(void *payload, void *data);
 
 // COG_SCENE_MOVE_VERTICES_HOOK's subscriber: dispatches what writes them.

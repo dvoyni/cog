@@ -1,8 +1,9 @@
 // Meshes drawn in the shape their morph targets give them (architecture.md, Morph targets, How the vertices are moved).
 // At each COG_SCENE_DRAW_HOOK, so for each view once it has chosen what it shows, and at which level of detail, the
 // mesh of every row with a weight that is not 0 is given the moved vertices that an earlier view of the frame had made
-// for the same entity and mesh, or else room for them in scene's buffer, unless they would be moved less than a pixel
-// there; and at COG_SCENE_MOVE_VERTICES_HOOK, once all have asked, a dispatch for each different mesh writes them.
+// for the same entity and mesh, or else room for them in scene's buffer, unless they would be moved less than
+// smallest_morph there; and at COG_SCENE_MOVE_VERTICES_HOOK, once all have asked, a dispatch for each different mesh
+// writes them.
 //
 // What a frame moves of a scene's is kept until its next frame, in the numbers the dispatches read, its jobs, since a
 // view whose buffer is a new one has all of it dispatched again. The jobs of the views are one after another in one
@@ -124,17 +125,18 @@ typedef struct morphed_mesh {
 typedef struct morphed_view {
     const cog_scene_draw_data *draw;
     const cog_world_head *world;
+    float smallest_morph; // the frame's
     morphed_mesh *meshes;
     uint32_t count;
 } morphed_view;
 
-// Whether what takes a vertex of row's entity reach far in the world takes it less than a pixel far in draw's view, by
+// Whether what takes a vertex of row's entity reach far in the world takes it less than smallest_morph far in view, by
 // how large a metre is there at the nearest point of the entity's box. False while it has no box yet.
-static bool is_under_pixel(const cog_scene_draw_data *draw, const cog_record *row, float reach) {
+static bool is_too_small(const morphed_view *view, const cog_record *row, float reach) {
     const cog_bounds *bounds = cog_record_value(row, scene_api->bounds_component());
     if (!bounds) return false;
-    const cog_vec3 nearest = scene_find_nearest_point(bounds->box, draw->detail.position);
-    return reach * cog_scene_detail_get_pixels(&draw->detail, nearest) < 1;
+    const cog_vec3 nearest = scene_find_nearest_point(bounds->box, view->draw->detail.position);
+    return reach * cog_scene_detail_get_pixels(&view->draw->detail, nearest) < view->smallest_morph;
 }
 
 // What the frame's views so far found of entity as mesh draws it, by its place counted from 1, or 0 for nothing yet.
@@ -166,7 +168,7 @@ static void list_morphed(morphed_view *view, cog_arena *arena) {
             const found_mesh *found = &moved->found_meshes[place - 1];
             draw->first_vertices[i] = found->first_vertex;
             draw->versions[i] = found->version;
-            if (!found->reach || is_under_pixel(draw, cog_world_record(view->world, entity), found->reach)) continue;
+            if (!found->reach || is_too_small(view, cog_world_record(view->world, entity), found->reach)) continue;
         }
         if (is_repeated(draw, i)) continue;
         if (draw->meshes[i].id != last.id) morphs = mesh_anim_read_morph_mesh(last = draw->meshes[i]);
@@ -219,8 +221,8 @@ static float list_weights_on(morphed_mesh *mesh, const float *weights) {
     return reach;
 }
 
-// Works out the weights of the view's meshes from first to end, none for one that they take less than a pixel far
-// there, on any thread.
+// Works out the weights of the view's meshes from first to end, none for one that they take less than smallest_morph
+// far there, on any thread.
 static void work_out_weights(void *payload, uint32_t first, uint32_t end) {
     const morphed_view *view = payload;
     for (uint32_t i = first; i < end; i++) {
@@ -235,7 +237,7 @@ static void work_out_weights(void *payload, uint32_t first, uint32_t end) {
         const cog_world_transform *stands = cog_record_value(row, scene_api->world_transform_component());
         const mesh_anim_matrix to_world = mesh_anim_make_matrix(&stands->matrix);
         mesh->reach = reach * mesh_anim_get_worn_stretch(row) * mesh_anim_measure_stretch(&to_world);
-        if (is_under_pixel(view->draw, row, mesh->reach)) mesh->weight_count = 0;
+        if (is_too_small(view, row, mesh->reach)) mesh->weight_count = 0;
         mesh->version = scene_mix_bytes(1, mesh->weights, mesh->weight_count * sizeof *mesh->weights);
     }
 }
@@ -342,7 +344,8 @@ void mesh_anim_give_moved_vertices(void *, void *data) {
     if (!world) return;
     cog_arena *arena = core_api->get_thread_arena();
     const size_t mark = core_api->arena_mark(arena);
-    morphed_view view = {draw, world, COG_ARENA_ALLOC_ARRAY(arena, morphed_mesh, draw->entity_count), 0};
+    morphed_view view = {draw, world, mesh_anim_get_smallest_morph(),
+                         COG_ARENA_ALLOC_ARRAY(arena, morphed_mesh, draw->entity_count), 0};
     list_morphed(&view, arena);
     if (view.count) {
         const double began = mesh_anim_begin_posing();

@@ -2,8 +2,8 @@
 // each test in a child stepping an offscreen cog_test_run: the moved vertices read back from the GPU beside the sum
 // worked out here, with all of a mesh's targets on; by pixels, through lit and in a pass of depth alone, after a lost
 // device too; and on headless which entities are moved and by how many dispatches, once a frame for two views, and all
-// of them again as their buffer grows, what the profiler counts of them, which are moved less than a pixel and so left
-// as they are, and what else is once a frame has no room for more.
+// of them again as their buffer grows, what the profiler counts of them, which are moved less than a pixel, or than the
+// game's smallest_morph, and so left as they are, and what else is once a frame has no room for more.
 
 #include "mesh_anim/builtin/mesh_anim.h"
 #include "mesh_anim/characters.h"
@@ -406,9 +406,19 @@ TEST(what_a_view_shows_with_a_weight_on_is_moved_once_a_frame_by_a_dispatch_a_me
 // The frame's two views, each of all that stands there but for what its projection leaves out.
 static cog_scene_pass measured_views[2];
 
+// What the game sets as the frame begins, and between its views.
+static float smallest_morph = 1, smallest_between = 1;
+
+static void set_smallest_morph(float pixels) {
+    cog_mesh_anim_settings settings = mesh_anim_api->get_settings();
+    settings.smallest_morph = pixels;
+    mesh_anim_api->set_settings(&settings);
+}
+
 static void render_measured(void *, cog_gfx_texture target) {
     scene_api->update(scene);
     for (int i = 0; i < 2; i++) {
+        set_smallest_morph(i ? smallest_between : smallest_morph);
         cog_scene_pass *pass = &measured_views[i];
         pass->targets.color[0].texture = target;
         pass->targets.color[0].keep = true;
@@ -505,6 +515,21 @@ static void check_pixel_measure(void) {
         CHECK(platform_api->test_step());
         for (int view = 0; view < 2; view++) CHECK_EQ_INT(scale == 2, given[view][entity.index] != 0);
     }
+
+    // At the detail of 2 a weight of 0.6 moves it by 1.2 pixels in both views, and one of 0.001 by 0.002. What is set
+    // between the views counts for neither.
+    static const struct {
+        float weight, smallest, between;
+        bool is_moved;
+    } steps[] = {{0.6f, 1.5f, 1.5f, false}, {0.6f, 1.5f, 0, false}, {0.6f, 1.1f, 1.1f, true},
+                 {0.001f, 0.01f, 0.01f, false}, {0.001f, 0, 0, true}};
+    for (size_t i = 0; i < sizeof steps / sizeof *steps; i++) {
+        CHECK(set(entity, "Up", steps[i].weight));
+        smallest_morph = steps[i].smallest;
+        smallest_between = steps[i].between;
+        CHECK(platform_api->test_step());
+        for (int view = 0; view < 2; view++) CHECK_EQ_INT(steps[i].is_moved, given[view][entity.index] != 0);
+    }
 }
 
 BODY(check_pixel_measure)
@@ -514,7 +539,7 @@ TEST_CHILD(measures_pixels) {
     run_offscreen(body_check_pixel_measure);
 }
 
-TEST(a_mesh_is_moved_in_the_first_view_where_its_targets_together_take_a_vertex_a_pixel_far_or_turn_normals_alone) {
+TEST(a_mesh_is_moved_in_the_first_view_where_its_targets_together_take_a_vertex_as_far_as_is_set_or_turn_normals_alone) {
     struct test_child child;
     SPAWN(measures_pixels, &child);
     check_child(&child);
