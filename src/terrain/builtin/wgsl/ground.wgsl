@@ -12,6 +12,7 @@ struct CogGroundMaterial {
     repeat_every: array<vec4f, 64>, // metres of land to a copy of each ground's textures; 0 for COG_GROUND_REPEAT
     height_blend: f32,              // the power of 2 that a whole height multiplies a ground's weight by
     triplanar_sharpness: f32,       // the power that how much the land faces each side is raised to
+    out_of_fog: f32,                // how much of its camera's fog the land is spared, 0 to 1
 }
 @group(1) @binding(0) var<uniform> ground_material: CogGroundMaterial;
 @group(1) @binding(1) var material_sampler: sampler;

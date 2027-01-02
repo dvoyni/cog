@@ -967,10 +967,10 @@ For fog, each with the ticket that builds it. What the decisions left open, and 
 | **`NO_FOG` is tested there too,** as `IS_FOGGED & !NO_FOG`, and so is a feature of every shader with the include. Scene gives a material that has it neither flag of fog nor of blending, so it is compiled once | [scene: `out_of_fog` and `NO_FOG`, things that take less fog or none](https://github.com/dvoyni/cog/issues/2540) |
 | **A pass named `depth` is given no fog,** a camera's own among them, since where it runs `fs_color` it does so for what that discards | [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536) |
 | **Fog's numbers lie in `CogScene` after `up`,** from byte 188 to 240, as the surface below has them. `up` was added since the research counted 80 free bytes, and 68 were left; `lights` stays at 256. They are zeros in a view with no fog. What can be worked out once a view is, so a shader gets rates and not the distance, and no shader of a game's reads them by itself | [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536), [scene: fog by height](https://github.com/dvoyni/cog/issues/2539) |
-| **One formula for the three forms, with no branch:** over `m`, metres past `start`, `min(m * rates.x, 1) + 1 - exp(-m * (rates.y + m * rates.z))`, times `most_cover`, where of the three rates those of the other forms are 0. With `h` as `half_distance` less `start` they are `0.5 / h` for linear, `ln 2 / h` for exponential and `ln 2 / h²` for squared. `h` is a millimetre at least, so a `half_distance` that is not past `start` is a wall | [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536) |
+| **One formula for the three forms, with no branch:** over `m`, metres past `start`, `min(m * rates.x, 1) + 1 - exp2(-m * (rates.y + m * rates.z))`, times `most_cover`, where of the three rates those of the other forms are 0. With `h` as `half_distance` less `start` they are `0.5 / h` for linear, `1 / h` for exponential and `1 / h²` for squared. `h` is a millimetre at least, so a `half_distance` that is not past `start` is a wall | [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536) |
 | **A number is brought into its range as a view is laid out,** not in the component, which stays as the game wrote it. One not finite counts as its default and not as the least, as in `cog_camera_shadows` it does | [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536) |
 | **An orthographic camera's distance is counted from its own place,** along its view, and what is behind that has none. Not from its near plane, which is 1000 m behind it by default, so that `start` and `half_distance` would mean nothing that a game can see. Each pixel's way then begins on the camera's plane, straight behind it, and height is summed along that | [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536), [scene: fog by height](https://github.com/dvoyni/cog/issues/2539) |
-| **The sum by height** is `m` times the mean of the density on the whole way from the camera, `start` not cut off it: what lies below `level` counts as full, and what lies above by the difference of how thick it is at the way's two ends, over what the way climbs, as the code below has it. Heights are in the metres by which fog thins e times, and a way that climbs less than 0.0005 of those counts as climbing so much, so that nothing jumps as the view turns level. How thick it is at the camera's height is the same for the whole view, so that is worked out once, on the processor. Tried in 32-bit numbers against exact ones, at 300 000 places for each `thinning`, from 1 to 4000 m away, what it hides is off by 0.0006 of a thing at most, whatever `thinning` is, and by 0.001 where a GPU's `exp` is 2 steps off: a quarter of a step of an 8-bit picture. The formula that stood here before was off by 0.0003 from a metre up, but by 0.003 at 0.1 m and by 0.03 at a centimetre, and took a third longer: on the small Radeon fog by height added 0.45 ms to `lit` over the whole screen by it, and 0.36 by this. The prototype's changed over to another at a slope of 0.05, which shows | [scene: fog by height](https://github.com/dvoyni/cog/issues/2539) |
+| **The sum by height** is `m` times the mean of the density on the whole way from the camera, `start` not cut off it: what lies below `level` counts as full, and what lies above by the difference of how thick it is at the way's two ends, over what the way climbs, as the code below has it. Heights are in the metres in which fog halves, `thinning`, and a way that climbs less than 0.0007 of those counts as climbing so much, so that nothing jumps as the view turns level. How high the camera stands above `level`, and how thick it is there, are the same for the whole view, so they are worked out once, on the processor. With that and powers of 2 in place of e, by [terrain: land in fog](https://github.com/dvoyni/cog/issues/2542), fog takes about a tenth less of the small Radeon's time than the numbers after this say. Tried in 32-bit numbers against exact ones, at 300 000 places for each `thinning`, from 1 to 4000 m away, what it hides is off by 0.0006 of a thing at most, whatever `thinning` is, and by 0.001 where a GPU's `exp` is 2 steps off: a quarter of a step of an 8-bit picture. The formula that stood here before was off by 0.0003 from a metre up, but by 0.003 at 0.1 m and by 0.03 at a centimetre, and took a third longer: on the small Radeon fog by height added 0.45 ms to `lit` over the whole screen by it, and 0.36 by this. The prototype's changed over to another at a slope of 0.05, which shows | [scene: fog by height](https://github.com/dvoyni/cog/issues/2539) |
 | **A `thinning` above 0 and under a centimetre counts as one,** since below that the sum loses its figures, and by eye it is an edge either way | [scene: fog by height](https://github.com/dvoyni/cog/issues/2539) |
 | **With a fall of 0 the mean is 1,** to 3 parts in 10 000, so the variant by height draws fog with none right. So what has that variant alone, as `thinning` goes to 0, is drawn by it with nothing wrong, until the other is ready | [scene: fog by height](https://github.com/dvoyni/cog/issues/2539) |
 | **Which variant is drawn.** A thing may want shadows, fog of a kind and a fade at once. Tried in this order, each as its fading variant first where the thing fades, and doubles passed over: all it wants; the same shadows with the other kind of fog; no shadows with the fog it wants; no shadows with the other kind; its shadows without fog; neither. The first that is ready is drawn. Only the first is asked for. Each of the rest is looked at where something asked for it before, and is asked for only once all before it have failed, so nothing is compiled only to stand in. This is what shadows' rule becomes, with two more choices. In a view with no fog one in fog is the other kind, in both its places: there `CogScene`'s numbers are zeros, by which it draws the same, so that what was only ever drawn in fog does not vanish as its camera loses it. It is looked at alone and never asked for | [scene: a camera's fog, over lit and unlit](https://github.com/dvoyni/cog/issues/2536), [scene: fog by height](https://github.com/dvoyni/cog/issues/2539) |
@@ -989,12 +989,13 @@ For fog, each with the ticket that builds it. What the decisions left open, and 
 The sum by height, as it was built, under a perspective camera, where `metres` is what is past `start`:
 
 ```wgsl
-let start = (scene.camera_position.y - scene.fog_level) * scene.fog_fall;
+let start = scene.fog_above;
 var climb = (world_position.y - scene.camera_position.y) * scene.fog_fall;
-climb = select(climb, 5e-4, abs(climb) < 5e-4);
+climb = select(climb, 7e-4, abs(climb) < 7e-4);
 let end = start + climb;
 let below = clamp(-min(start, end), 0.0, abs(climb));
-let full_metres = metres * (below + abs(scene.fog_at_camera - exp(-max(end, 0.0)))) / abs(climb);
+let above = 1.442695 * abs(scene.fog_at_camera - exp2(-max(end, 0.0)));   // 1 / ln 2
+let full_metres = metres * (below + above) / abs(climb);
 ```
 
 Where new code goes, where two tickets built at once would choose apart. AGENTS.md and architecture.md's [Repository](architecture.md#repository) name a file with the ticket that adds it:
@@ -2380,6 +2381,7 @@ struct CogGroundMaterial {
     repeat_every: array<vec4f, 64>,   // metres of land for each ground, four to a vector; 0 = 4
     height_blend: f32,                // how sharply grounds meet by their heights, 0 = by the splat maps alone; 12
     triplanar_sharpness: f32,         // the power by which TRIPLANAR weighs each side; 4
+    out_of_fog: f32,                  // how much of a camera's fog the land is spared, 0 to 1; 0
 }
 @group(1) @binding(0) var<uniform> ground_material: CogGroundMaterial;   // a material's vars, each by its field's name
 @group(1) @binding(1) var material_sampler: sampler;
@@ -2404,6 +2406,7 @@ fn cog_ground_weigh(map: texture_2d_array<f32>, splat: CogSplat, at: CogGroundPl
 | [terrain: 8 grounds, and one colour picture for far away](https://github.com/dvoyni/cog/issues/2376) | `cog_terrain_picture`; 8 grounds |
 | [terrain: grounds blended by height, and their repeats hidden](https://github.com/dvoyni/cog/issues/2377) | `cog_ground_weigh`; the feature `HIDE_REPEATS` |
 | [terrain: how sharply grounds meet, and from which sides they are laid, as vars of the material](https://github.com/dvoyni/cog/issues/2532) | `CogGroundMaterial` with `height_blend` and `triplanar_sharpness` |
+| [terrain: land in fog](https://github.com/dvoyni/cog/issues/2542) | `out_of_fog` in it |
 | [terrain: rock on steep slopes not stretched](https://github.com/dvoyni/cog/issues/2378) | `cog_ground_place` from the side; the feature `TRIPLANAR` |
 
 **What terrain gives scene for its own shader,** the bindings of group 3, which are cog's own and no shader but `cog:wgsl/terrain` reads by their numbers. All are declared outside every `#if`, and one a terrain has not is a texture of one texel:
@@ -3575,8 +3578,8 @@ What `cog_fog_mix` gives of a colour `c` and fog `f`, `F` being the fog's colour
     fog_most: f32,       // most_cover
     fog_rates: vec3f,    // linear's, exponential's and squared's, 0 but for the form there is
     fog_far: f32,        // the far plane, in the view's own units
-    fog_level: f32,      // metres, in the world's Y
-    fog_fall: f32,       // ln 2 over thinning; 0 = the same at every height
+    fog_above: f32,      // how far the camera is above level, over thinning
+    fog_fall: f32,       // 1 over thinning; 0 = the same at every height
     fog_along: f32,      // 0 under a perspective camera; under an orthographic one the metres in one of the view's units
     fog_at_camera: f32,  // how thick it is at the camera's height, 0 to 1, of full
 ```

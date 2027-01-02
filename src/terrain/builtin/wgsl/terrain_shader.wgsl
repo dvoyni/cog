@@ -4,9 +4,12 @@
 // without metallic-roughness rough and no metal, and without heights its grounds meet by their weights alone. The
 // feature OCCLUSION has the red of the metallic-roughness darken the ambient light, and cog:wgsl/ground's features are
 // its own too. Far away the terrain's colour picture takes the grounds' place, where it has one, on the smooth land,
-// rough and no metal, and there no texture of the grounds is read. The entity's cog_tint multiplies its colour. A pass
-// named depth draws it too, with a fragment stage only where there are holes to cut.
+// rough and no metal, and there no texture of the grounds is read. The entity's cog_tint multiplies its colour. Under
+// IS_FOGGED, the variant for a pass whose camera has fog, its colour goes into that by cog:wgsl/fog, for each pixel,
+// less what out_of_fog spares it. A pass named depth draws it too, with a fragment stage only where there are holes to
+// cut.
 
+#include cog:wgsl/fog
 #include cog:wgsl/ground
 
 // Read by no entry point, and declared as other scene shaders declare it, so that they share group 0's layout.
@@ -71,7 +74,12 @@ struct Fragment {
     occlusion = mix(occlusion, 1.0, picture.a);
 //#endif
     let surface = CogSurface(in.world_position, normal, in.color.rgb * base_color, metallic, roughness, occlusion);
+//#if IS_FOGGED
+    return cog_fog_mix(vec4f(cog_lighting(surface, in.layers), in.color.a),
+                       cog_fog_get(in.world_position) * (1.0 - saturate(ground_material.out_of_fog)));
+//#else
     return vec4f(cog_lighting(surface, in.layers), in.color.a);
+//#endif
 }
 
 struct DepthFragment {

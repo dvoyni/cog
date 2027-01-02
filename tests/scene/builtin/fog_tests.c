@@ -64,7 +64,7 @@ TEST(a_number_of_a_fog_out_of_its_range_counts_as_the_nearest_in_it_and_one_not_
     // One that is not past the start is a wall right behind it.
     CHECK_COUNTS_AS(half_distance, 9, 10);
     const scene_fog_numbers wall = make_numbers((cog_fog){COG_FOG_EXPONENTIAL, 9, 10, 1});
-    CHECK(isfinite(wall.rates.y) && expf(-.01f * wall.rates.y) < .01f);
+    CHECK(isfinite(wall.rates.y) && exp2f(-.01f * wall.rates.y) < .01f);
 }
 
 // ---- the text that is compiled

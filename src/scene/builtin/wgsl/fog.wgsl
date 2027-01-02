@@ -12,12 +12,13 @@
 // the vertex one, and passed on, it costs far less, and is right for what faces the camera and is small in the picture.
 fn cog_fog_get(world_position: vec3f) -> f32 {
 //#if IS_FOGGED & !NO_FOG
-    var metres = distance(world_position, scene.camera_position);
+    let way = scene.camera_position - world_position;
+    var metres = length(way);
 //#if IS_FOGGED_BY_HEIGHT
-    // How far above the level the way to the place starts, and how much it climbs, by metres in which fog thins e
-    // times, and how thick it is where the way starts: at the camera, or on the camera's plane right behind the place.
-    var start = (scene.camera_position.y - scene.fog_level) * scene.fog_fall;
-    var climb = (world_position.y - scene.camera_position.y) * scene.fog_fall;
+    // How far above the level the way to the place starts, and how much it climbs, by metres in which fog halves, and
+    // how thick it is where the way starts: at the camera, or on the camera's plane right behind the place.
+    var start = scene.fog_above;
+    var climb = -way.y * scene.fog_fall;
     var at_start = scene.fog_at_camera;
 //#endif
     if scene.fog_along > 0.0 {
@@ -27,7 +28,7 @@ fn cog_fog_get(world_position: vec3f) -> f32 {
         start += climb;
         climb = -scene.view[1].z * scene.fog_along * metres * scene.fog_fall;
         start -= climb;
-        at_start = exp(-max(start, 0.0));
+        at_start = exp2(-max(start, 0.0));
 //#endif
     }
     metres = max(metres - scene.fog_start, 0.0);
@@ -35,15 +36,15 @@ fn cog_fog_get(world_position: vec3f) -> f32 {
     // The metres of full fog that they are worth: by the mean on the whole way, of what of it lies below the level,
     // which is full, and above, which is the less the higher. One as good as level counts as climbing a little, so that
     // no two numbers that are the same are taken from one another and nothing jumps as the way turns level.
-    climb = select(climb, 5e-4, abs(climb) < 5e-4);
+    climb = select(climb, 7e-4, abs(climb) < 7e-4);
     let end = start + climb;
     let below = clamp(-min(start, end), 0.0, abs(climb));
-    metres *= (below + abs(at_start - exp(-max(end, 0.0)))) / abs(climb);
+    metres *= (below + 1.442695 * abs(at_start - exp2(-max(end, 0.0)))) / abs(climb); // 1 / ln 2
 //#endif
-    // The three forms in one, the rates of the two others being 0.
-    let hidden = min(metres * scene.fog_rates.x, 1.0) + 1.0 -
-                 exp(-metres * (scene.fog_rates.y + metres * scene.fog_rates.z));
-    return hidden * scene.fog_most;
+    // The three forms in one, the rates of the two others being 0: what is hidden, less 1.
+    let hidden = saturate(metres * scene.fog_rates.x) -
+                 exp2(-metres * (scene.fog_rates.y + metres * scene.fog_rates.z));
+    return hidden * scene.fog_most + scene.fog_most;
 //#else
     return 0.0;
 //#endif

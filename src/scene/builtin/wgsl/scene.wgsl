@@ -28,8 +28,8 @@ struct CogScene {
     fog_most: f32,       // the most of a thing that it covers, 0 to 1
     fog_rates: vec3f,    // linear's, exponential's and squared's, 0 but for the form there is
     fog_far: f32,        // the far plane, in the view's own units
-    fog_level: f32,      // the height it is full up to, in the world's Y
-    fog_fall: f32,       // ln 2 over the metres in which it halves above that; 0 = the same at every height
+    fog_above: f32,      // how far the camera is above the height it is full up to, in the metres in which it halves
+    fog_fall: f32,       // 1 over the metres in which it halves above that; 0 = the same at every height
     fog_along: f32,      // 0 under a perspective camera; under an orthographic one the metres in one of the view's units
     fog_at_camera: f32,  // how thick it is at the camera's height, 0 to 1, of full
 }
