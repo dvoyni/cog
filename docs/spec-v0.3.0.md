@@ -3547,7 +3547,7 @@ A pass's comment says too that it has its camera's fog, and that one with matric
 fn cog_fog(color: vec4f, world_position: vec3f) -> vec4f
 
 // How much fog there is at world_position, 0 to 1, and 0 where there is none. In either stage: in the vertex one, and
-// passed on, it costs far less, and is right for what is small in the picture or faces the camera.
+// passed on, it costs far less, and is right for what faces the camera and is small in the picture.
 fn cog_fog_get(world_position: vec3f) -> f32
 
 // color, linear, in so much fog, its alpha as it was, by how the material blends: to the fog's colour where it does not or

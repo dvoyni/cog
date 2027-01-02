@@ -796,6 +796,7 @@ typedef struct scene_variant_traits {
     const char *mesh_flag;         // by who made the mesh, NULL for none
     bool is_fading;                // IS_FADING
     uint8_t effects;               // scene_effects
+    cog_gfx_blend blend;           // the material's: in fog, and there alone, IS_BLENDED_ADD and the like
 } scene_variant_traits;
 
 // The flag of the variant for the two levels of what fades, by which cog:wgsl/fade drops pixels.

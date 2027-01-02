@@ -2,12 +2,14 @@
 // on headless, the text that reaches the compiler without it, which has nothing of it, and by which variant a thing is
 // drawn as fog comes and goes, with shadows and a fade beside it, where a variant failed, and in which passes; and by
 // pixels, the three forms at known distances, each of a fog's numbers, an orthographic camera's distance, what glows,
-// and two cameras over one world.
+// each way to blend on meshes, sprites, letters and icons, the fog of a sprite's and a letter's corners, and two
+// cameras over one world.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
 #include "cog.h"
 #include "gfx/builtin/probe.h"
+#include "scene/linear_color.h"
 #include "run.h"
 #include "test.h"
 
@@ -107,9 +109,17 @@ static const char unlit_wgsl[] = {
 #embed "../../../src/scene/builtin/wgsl/unlit.wgsl"
 , 0};
 
+static const char sprite_wgsl[] = {
+#embed "../../../src/scene/builtin/wgsl/sprite_shader.wgsl"
+, 0};
+
+static const char text_wgsl[] = {
+#embed "../../../src/scene/builtin/wgsl/text_shader.wgsl"
+, 0};
+
 // Checks that wgsl compiles without fog to the text that it would if all of fog had never been written into it, and
-// that this is all of it that there is.
-static void check_text(const char *wgsl) {
+// that this is all of it that there is, and that in fog it has call.
+static void check_text(const char *wgsl, const char *call) {
     static char without[sizeof lit_wgsl + sizeof unlit_wgsl];
     strcpy(without, wgsl);
     CHECK(cut(without, "#include cog:wgsl/fog", "\n"));
@@ -122,10 +132,11 @@ static void check_text(const char *wgsl) {
         CHECK(cut(begin, "//#if IS_FOGGED", has_other ? "//#else\n" : "//#endif\n"));
     }
     compile(wgsl, true);
-    CHECK(strstr(compiled[0], "return cog_fog("));
+    CHECK(strstr(compiled[0], call));
     compile(without, false);
     compile(wgsl, false);
-    CHECK(cut(compiled[0], "fn cog_fog(", "\n}\n"));
+    static const char *const functions[] = {"fn cog_fog_get(", "fn cog_fog_mix(", "fn cog_fog("};
+    for (int i = 0; i < 3; i++) CHECK(cut(compiled[0], functions[i], "\n}\n"));
     CHECK(strcmp(compiled[0], compiled[1]) == 0);
     CHECK(cut(compiled[0], "fog_start: f32,", "fog_along: f32,")); // CogScene's
     CHECK(!strstr(compiled[0], "fog") && !strstr(compiled[0], "FOG"));
@@ -135,8 +146,10 @@ static void compiling(void) {
     compile_shader = cog_gfx_hooks.shader_compile;
     cog_gfx_hooks.shader_compile = keep_text;
     make_scene_clearing_to((cog_color){});
-    check_text(lit_wgsl);
-    check_text(unlit_wgsl);
+    check_text(lit_wgsl, "return cog_fog(");
+    check_text(unlit_wgsl, "return cog_fog(");
+    check_text(sprite_wgsl, "return cog_fog_mix(sample * in.color, in.fog);");
+    check_text(text_wgsl, "return cog_fog_mix(color, glyph.fog);");
     cog_gfx_hooks.shader_compile = compile_shader;
 }
 
@@ -148,7 +161,7 @@ TEST_CHILD(compiles_without_fog) {
     run_offscreen(body_compiling);
 }
 
-TEST(without_fog_lit_and_unlit_compile_to_the_text_that_they_would_if_there_were_none) {
+TEST(without_fog_lit_unlit_sprites_and_texts_compile_to_the_text_that_they_would_if_there_were_none) {
     struct test_child child;
     SPAWN(compiles_without_fog, &child);
     check_child(&child);
@@ -190,6 +203,11 @@ constexpr uint8_t shadowed = SCENE_SHADOWED, fogged = SCENE_FOGGED, both = SCENE
                   find_shader_in((pass), (entity)))
 #define CHECK_DRAWN(entity, shader, is_fading, effects)                                                                \
     CHECK_DRAWN_IN(passes_drawn(1), entity, shader, is_fading, effects)
+
+static cog_material make_blended(cog_gfx_shader shader, cog_gfx_blend blend) {
+    return scene_api->material_create(
+        core_api->new_resource_id(), &(cog_material_desc){.shader = shader, .blend = blend, .no_depth_write = true});
+}
 
 static void set_fog(cog_entity camera, const cog_fog *fog) {
     put(scene_world, camera, scene_api->fog_component(), fog);
@@ -360,10 +378,21 @@ static void passing(void) {
                                                      &(cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC}}, 2);
     const cog_gfx_shader shader = make_shader(own_wgsl);
     const cog_entity drawn = square((cog_entity){}, 0, 0, make_material(shader));
+    cog_entity blended[COG_GFX_BLEND_MULTIPLY + 1];
+    for (uint32_t i = COG_GFX_BLEND_ALPHA; i <= COG_GFX_BLEND_MULTIPLY; i++)
+        blended[i] = square((cog_entity){}, 0, 0, make_blended(shader, (cog_gfx_blend)i));
     CHECK(step_until_shader_ready(shader) && draw_settled());
     const scene_inspected_pass *passes = passes_drawn(4);
     CHECK_DRAWN_IN(&passes[0], drawn, shader, false, fogged);
     for (int i = 1; i < 4; i++) CHECK_DRAWN_IN(&passes[i], drawn, shader, false, 0);
+
+    // How a material blends is told in fog alone, by a variant for each way but alpha's, which has that of none.
+    CHECK_EQ_UINT(find_shader_in(&passes[0], drawn), find_shader_in(&passes[0], blended[COG_GFX_BLEND_ALPHA]));
+    for (uint32_t i = COG_GFX_BLEND_ALPHA; i <= COG_GFX_BLEND_MULTIPLY; i++) {
+        CHECK_EQ_UINT(shader.id, find_shader_in(&passes[3], blended[i]));
+        for (uint32_t k = COG_GFX_BLEND_ALPHA; k < i; k++)
+            CHECK(find_shader_in(&passes[0], blended[i]) != find_shader_in(&passes[0], blended[k]));
+    }
 }
 
 BODY(passing)
@@ -375,7 +404,7 @@ TEST_CHILD(draws_passes) {
     run_offscreen(body_passing);
 }
 
-TEST(only_a_pass_of_a_camera_with_fog_is_fogged_and_not_one_named_depth_nor_one_of_its_own_matrices) {
+TEST(only_a_pass_of_a_camera_with_fog_is_fogged_not_depth_nor_one_of_its_own_matrices_and_it_alone_tells_of_blending) {
     struct test_child child;
     SPAWN(draws_passes, &child);
     check_child(&child);
@@ -500,6 +529,164 @@ TEST_CHILD(draws_in_fog) {
 TEST(half_is_hidden_at_half_distance_by_each_form_and_the_rest_as_its_numbers_say) {
     struct test_child child;
     SPAWN(draws_in_fog, &child);
+    check_child(&child);
+}
+
+static const cog_gfx_text_style size_32 = {.size = 32, .markup = true};
+
+// The middle of the only glyph of string, in its text's entity, in the default font.
+static cog_vec2 get_glyph_middle(const char *string) {
+    cog_gfx_text_glyph glyph = {};
+    gfx_api->font_layout_text(gfx_api->font_get("cog:fonts/default"), string, &size_32, &glyph, 1);
+    return (cog_vec2){glyph.rect.x + glyph.rect.w / 2, glyph.rect.y + glyph.rect.h / 2};
+}
+
+// A text of the one glyph of string in color, its middle at place, turned and scaled as transform says.
+static cog_entity add_glyph(const char *string, cog_color color, cog_transform transform) {
+    const cog_vec2 middle = get_glyph_middle(string);
+    const cog_vec3 scaled = {middle.x * transform.scale.x, middle.y * transform.scale.y, 0};
+    transform.position = cog_vec3_sub(transform.position, cog_quat_rotate(transform.rotation, scaled));
+    const cog_text text = {gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"),
+                                                string, &size_32), color};
+    return make_entity((const cog_component[]){scene_api->transform_component(), scene_api->text_component()},
+                       (const void *const[]){&transform, &text}, 2);
+}
+
+static cog_entity add_white_sprite(cog_vec2 size, cog_color color, cog_transform transform) {
+    const cog_sprite sprite = {gfx_api->sprite_get("cog:sprites/white"), size, color};
+    return make_entity((const cog_component[]){scene_api->transform_component(), scene_api->sprite_component()},
+                       (const void *const[]){&transform, &sprite}, 2);
+}
+
+// Steps until what sprites and texts are drawn with is ready.
+static bool settle_sprites_and_texts(void) {
+    return settle_id("cog:fonts/default") && settle_sprite(gfx_api->sprite_get("cog:sprites/white")) &&
+           settle_shader(gfx_api->shader_get("cog:shaders/text"));
+}
+
+// What is drawn by each way to blend, half clear, 100 m in front of an orthographic camera, over the clear colour.
+static const cog_color behind_all = {90, 140, 60, 255}, half_clear = {200, 100, 50, 128},
+                       fog_color = {60, 120, 220, 255};
+enum { UNLIT, LIT, SPRITE, LETTER, ICON, KIND_COUNT };
+
+static cog_vec3 get_blended_place(int kind, int blend) {
+    return (cog_vec3){-240.5f + 120 * (float)kind, 75.5f - 50 * (float)(blend - COG_GFX_BLEND_ALPHA), -100};
+}
+
+static cog_vec3 make_linear(cog_color color) {
+    return (cog_vec3){scene_linear(color.r), scene_linear(color.g), scene_linear(color.b)};
+}
+
+static void add_blended(int kind, cog_gfx_blend blend) {
+    const cog_transform transform = {get_blended_place(kind, blend), cog_quat_identity(), {1, 1, 1}};
+    const cog_vec3 color = make_linear(half_clear);
+    static const char *const shaders[] = {"cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite",
+                                          "cog:shaders/text", "cog:shaders/text"};
+    const cog_material material = make_blended(gfx_api->shader_get(shaders[kind]), blend);
+    if (kind == UNLIT || kind == LIT) {
+        const float alpha = half_clear.a / 255.f;
+        const bool glows = kind == LIT;
+        scene_api->material_set_var(material, "base_color", glows ? (float[]){0, 0, 0, alpha}
+                                                                  : (float[]){color.x, color.y, color.z, alpha}, 4);
+        if (glows) scene_api->material_set_var(material, "emissive", (float[]){color.x, color.y, color.z}, 3);
+        add_square_at(transform.position, 20, material);
+        return;
+    }
+    const cog_entity entity =
+        kind == SPRITE ? add_white_sprite((cog_vec2){20, 20}, half_clear, transform)
+                       : add_glyph(kind == LETTER ? "H" : "\\i{white}", half_clear, transform);
+    put(scene_world, entity, scene_api->material_component(), &material);
+}
+
+// What color, linear, drawn by blend in so much fog, leaves of behind, by what each way does: covers it by alpha, adds
+// to it or multiplies it.
+static float blend_channel(cog_gfx_blend blend, float color, float fog_channel, float fog, float behind) {
+    const float alpha = half_clear.a / 255.f, clear = 1 - fog;
+    switch (blend) {
+    case COG_GFX_BLEND_PREMULTIPLIED:
+        return fminf(color * clear + fog_channel * alpha * fog + behind * (1 - alpha), 1);
+    case COG_GFX_BLEND_ADD: return fminf(color * clear * alpha + behind, 1);
+    case COG_GFX_BLEND_MULTIPLY: return (color * clear + fog) * behind;
+    default: return (color * clear + fog_channel * fog) * alpha + behind * (1 - alpha);
+    }
+}
+
+static void check_blended(float fog) {
+    CHECK(draw_picture());
+    const cog_vec3 behind = make_linear(behind_all), of_fog = make_linear(fog_color);
+    for (int kind = 0; kind < KIND_COUNT; kind++) {
+        // An icon is in its own colours, white, at its text's alpha.
+        const cog_vec3 color = kind == ICON ? (cog_vec3){1, 1, 1} : make_linear(half_clear);
+        for (int i = COG_GFX_BLEND_ALPHA; i <= COG_GFX_BLEND_MULTIPLY; i++) {
+            const cog_gfx_blend blend = (cog_gfx_blend)i;
+            check_color(scene_camera, get_blended_place(kind, i),
+                        (cog_vec3){blend_channel(blend, color.x, of_fog.x, fog, behind.x),
+                                   blend_channel(blend, color.y, of_fog.y, fog, behind.y),
+                                   blend_channel(blend, color.z, of_fog.z, fog, behind.z)});
+        }
+    }
+}
+
+static void blending(void) {
+    make_scene_clearing_to(behind_all);
+    gfx_api->icon_register("white", gfx_api->sprite_get("cog:sprites/white"));
+    for (int kind = 0; kind < KIND_COUNT; kind++)
+        for (int i = COG_GFX_BLEND_ALPHA; i <= COG_GFX_BLEND_MULTIPLY; i++) add_blended(kind, (cog_gfx_blend)i);
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/unlit")) &&
+          settle_shader(gfx_api->shader_get("cog:shaders/lit")) && settle_sprites_and_texts());
+    check_blended(0);
+    cog_fog fog = {.form = COG_FOG_LINEAR, .half_distance = 100, .most_cover = 1, .color = fog_color,
+                   .keep_clear_color = true};
+    set_fog(scene_camera, &fog);
+    check_blended(.5f);
+    fog.half_distance = 50;
+    set_fog(scene_camera, &fog);
+    check_blended(1);
+}
+
+BODY(blending)
+
+TEST_CHILD(blends_in_fog) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_blending);
+}
+
+TEST(in_fog_what_covers_goes_to_its_colour_what_adds_to_nothing_and_what_multiplies_to_white_on_all_that_is_drawn) {
+    struct test_child child;
+    SPAWN(blends_in_fog, &child);
+    check_child(&child);
+}
+
+static void leaning(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    // Each leans far back, its lower edge before the camera and its upper one past 200 m, where all is hidden.
+    const cog_quat lean = cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, -1.4f);
+    const cog_vec3 sprite_place = {-100.5f, .5f, -150}, letter_place = {100.5f, .5f, -150};
+    const cog_color black = {0, 0, 0, 255};
+    add_white_sprite((cog_vec2){100, 400}, black, (cog_transform){sprite_place, lean, {1, 1, 1}});
+    add_glyph("H", black, (cog_transform){letter_place, lean, {4, 20, 1}});
+    set_fog(scene_camera, &(cog_fog){.form = COG_FOG_LINEAR, .half_distance = 100, .most_cover = 1,
+                                     .color = {255, 255, 255, 255}, .keep_clear_color = true});
+    CHECK(settle_sprites_and_texts() && draw_picture());
+    // Half way from none to all, where by its own 150 m it would be 3 quarters.
+    check_color(scene_camera, sprite_place, (cog_vec3){.5f, .5f, .5f});
+    check_color(scene_camera, letter_place, (cog_vec3){.5f, .5f, .5f});
+}
+
+BODY(leaning)
+
+TEST_CHILD(draws_leaning) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_leaning);
+}
+
+TEST(a_sprite_and_a_letter_take_the_fog_of_their_corners) {
+    struct test_child child;
+    SPAWN(draws_leaning, &child);
     check_child(&child);
 }
 
