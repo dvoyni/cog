@@ -941,10 +941,10 @@ typedef struct cog_scene_api {
     // where the field is i32 or u32; an array is filled number by number, whatever its step, from its first, and what
     // is beyond count stays. The rest of the struct stays too. What was never set is the default of cog's shader, or of
     // its struct in a game's own, as CogLitMaterial has them, and else 0. Every entity with the material has it from the
-    // next frame drawn. lit and unlit have "out_of_fog" too, how much of a camera's fog a thing is spared, 0 to 1.
-    // Held while the material or its shader loads; then, or at once, a name the shader does not have or two structs
-    // have, a matrix, one in a uniform bound to a buffer, and a count that is more than it holds are each logged, and
-    // change nothing.
+    // next frame drawn. lit, unlit and the shader of terrains have "out_of_fog" too, how much of a camera's fog a thing
+    // is spared, 0 to 1. Held while the material or its shader loads; then, or at once, a name the shader does not have
+    // or two structs have, a matrix, one in a uniform bound to a buffer, and a count that is more than it holds are
+    // each logged, and change nothing.
     COG_THREADSAFE void (*material_set_var)(cog_material material, const char *name, const float *values, uint32_t count);
     // material's binding of group 1 named name, as material_set_binding, material_set_var or its file set it, its data
     // valid until the next change of the material. False, with *bind zeroed, where none is set, or not yet, as the

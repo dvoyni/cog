@@ -36,9 +36,14 @@ static float get_metres_in_unit(const cog_mat4 *view) {
     return 1 / cog_vec3_length((cog_vec3){view->m[2], view->m[6], view->m[10]});
 }
 
-// How thick fog is, 0 to 1, of full, at height above its level, in the metres by which it thins e times.
+// 2 to the power of value, by expf, since exp2f would weigh 200 bytes more on the web.
+static float raise_2(float value) {
+    return expf(value * ln_2);
+}
+
+// How thick fog is, 0 to 1, of full, at height above its level, in the metres in which it halves.
 static float get_thickness(float height) {
-    return expf(-fmaxf(height, 0));
+    return raise_2(-fmaxf(height, 0));
 }
 
 scene_fog_numbers scene_make_fog_numbers(const cog_fog *given, const cog_camera *camera, const cog_mat4 *view,
@@ -51,28 +56,29 @@ scene_fog_numbers scene_make_fog_numbers(const cog_fog *given, const cog_camera 
                 unit = get_metres_in_unit(view),
                 level = bring_into_range(given->level, -FLT_MAX, FLT_MAX, defaults->level),
                 // A camera with a scale of 0 sees nothing, and has no heights to tell.
-                fall = thinning > 0 && isfinite(unit) ? ln_2 / fmaxf(thinning, least_thinning) : 0;
+                fall = thinning > 0 && isfinite(unit) ? 1 / fmaxf(thinning, least_thinning) : 0,
+                above = (position.y - level) * fall;
     return (scene_fog_numbers){
         .start = start,
         .color = {scene_linear(given->color.r), scene_linear(given->color.g), scene_linear(given->color.b)},
         .most = bring_into_range(given->most_cover, 0, 1, defaults->most_cover),
-        .rates = given->form == COG_FOG_SQUARED       ? (cog_vec3){0, 0, ln_2 / half / half}
-                 : given->form == COG_FOG_EXPONENTIAL ? (cog_vec3){0, ln_2 / half, 0}
+        .rates = given->form == COG_FOG_SQUARED       ? (cog_vec3){0, 0, 1 / half / half}
+                 : given->form == COG_FOG_EXPONENTIAL ? (cog_vec3){0, 1 / half, 0}
                                                       : (cog_vec3){.5f / half, 0, 0},
         .far = fminf(scene_camera_get_planes(camera).y, farthest),
-        .level = level,
+        .above = above,
         .fall = fall,
         .along = camera->projection == COG_CAMERA_ORTHOGRAPHIC ? unit : 0,
-        .at_camera = get_thickness((position.y - level) * fall),
+        .at_camera = get_thickness(above),
     };
 }
 
 // What share of full fog there is, in the mean, on a way that starts at height start and climbs, both as above: as
 // cog_fog_get of cog:wgsl/fog works it out.
 static float get_mean_thickness(float start, float climb) {
-    if (fabsf(climb) < 5e-4f) climb = 5e-4f;
+    if (fabsf(climb) < 7e-4f) climb = 7e-4f;
     const float end = start + climb, rise = fabsf(climb), below = cog_clamp(-fminf(start, end), 0, rise);
-    return (below + fabsf(get_thickness(start) - get_thickness(end))) / rise;
+    return (below + fabsf(get_thickness(start) - get_thickness(end)) / ln_2) / rise;
 }
 
 cog_vec4 scene_make_fogged_background(const scene_fog_numbers *fog, const cog_mat4 *view, cog_vec3 position,
@@ -82,9 +88,9 @@ cog_vec4 scene_make_fogged_background(const scene_fog_numbers *fog, const cog_ma
     const float unit = get_metres_in_unit(view), away = fminf(fog->far * unit, FLT_MAX);
     float metres = fmaxf(away - fog->start, 0);
     if (fog->fall > 0)
-        metres *= get_mean_thickness((position.y - fog->level) * fog->fall, -view->m[6] * unit * away * fog->fall);
+        metres *= get_mean_thickness(fog->above, -view->m[6] * unit * away * fog->fall);
     const float hidden = fminf(metres * fog->rates.x, 1) + 1 -
-                         expf(-metres * (fog->rates.y + metres * fog->rates.z)),
+                         raise_2(-metres * (fog->rates.y + metres * fog->rates.z)),
                 cover = hidden * fog->most;
     return (cog_vec4){cog_lerp(color.x, fog->color.x, cover), cog_lerp(color.y, fog->color.y, cover),
                       cog_lerp(color.z, fog->color.z, cover), color.w};

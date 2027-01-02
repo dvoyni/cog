@@ -628,7 +628,7 @@ typedef struct scene_fog_numbers {
     cog_vec3 color;
     float most;
     cog_vec3 rates;
-    float far, level, fall, along, at_camera;
+    float far, above, fall, along, at_camera;
 } scene_fog_numbers;
 
 // Those of given in the view of camera, whose matrix is view, from position, each of its fields brought into its range
