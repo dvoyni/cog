@@ -1,20 +1,22 @@
 // cog:wgsl/ground: how the grounds of a material's set are laid on the land and blend (api.md, Resources;
 // architecture.md, Terrain, Grounds and splat maps), for cog:shaders/terrain and for a game's own shader: any texture
 // array with a layer for each ground, by the splat that cog:wgsl/terrain gives. It includes cog:wgsl/terrain and
-// cog:wgsl/lighting, and the first two bindings of group 1 are its own. The features HEIGHT_BLEND, HIDE_REPEATS and
-// TRIPLANAR of a shader that includes it are its own too.
+// cog:wgsl/lighting, and the first two bindings of group 1 are its own. The features HIDE_REPEATS and TRIPLANAR of a
+// shader that includes it are its own too.
 
 #include cog:wgsl/terrain
 #include cog:wgsl/lighting
 
-// Metres of land that one copy of each ground's textures covers, four to a vector; 0 for COG_GROUND_REPEAT.
-@group(1) @binding(0) var<uniform> repeat_every: array<vec4f, 64>;
+// The vars of a material on a shader that includes this. Their defaults are given in embedded.c.
+struct CogGroundMaterial {
+    repeat_every: array<vec4f, 64>, // metres of land to a copy of each ground's textures; 0 for COG_GROUND_REPEAT
+    height_blend: f32,              // the power of 2 that a whole height multiplies a ground's weight by
+    triplanar_sharpness: f32,       // the power that how much the land faces each side is raised to
+}
+@group(1) @binding(0) var<uniform> ground_material: CogGroundMaterial;
 @group(1) @binding(1) var material_sampler: sampler;
 
 const COG_GROUND_REPEAT = 4.0;
-
-// How sharply grounds meet by their heights: the power of 2 that a whole height multiplies a ground's weight by.
-//#const HEIGHT_BLEND=12
 
 // How many of a ground's repeats its second read has with HIDE_REPEATS: no simple part of them, so that the two
 // patterns do not soon meet again.
@@ -70,8 +72,7 @@ fn cog_ground_place(world_position: vec3f, normal: vec3f) -> CogGroundPlace {
     let across = dpdx(world_position);
     let down = dpdy(world_position);
 //#if TRIPLANAR
-    var weights = normal * normal;
-    weights *= weights;
+    var weights = pow(abs(normal), vec3f(ground_material.triplanar_sharpness));
     weights = max(weights / (weights.x + weights.y + weights.z) - 0.05, vec3f(0.0));
     weights /= weights.x + weights.y + weights.z;
     let along_x = vec2f(sign(normal.x), 0.0);
@@ -97,7 +98,7 @@ fn cog_ground_place(world_position: vec3f, normal: vec3f) -> CogGroundPlace {
 // With HIDE_REPEATS it is mixed half and half with the same map laid larger.
 fn cog_ground_read_side(map: texture_2d_array<f32>, ground: u32, side: CogGroundSide) -> vec4f {
     let layer = min(ground, textureNumLayers(map) - 1u);
-    let given = repeat_every[layer / 4u][layer % 4u];
+    let given = ground_material.repeat_every[layer / 4u][layer % 4u];
     let metres = select(COG_GROUND_REPEAT, given, given > 0.0);
     let place = side.place / metres;
     let across = side.across / metres;
@@ -121,7 +122,7 @@ fn cog_ground_read(map: texture_2d_array<f32>, ground: u32, at: CogGroundPlace) 
     return read;
 }
 
-// splat with each weight times 2 to the power of its ground's height, map's red, times HEIGHT_BLEND, so that where
+// splat with each weight times 2 to the power of its ground's height, map's red, times height_blend, so that where
 // grounds meet the higher stands above the other, and without those there is then too little of to be worth reading.
 fn cog_ground_weigh(map: texture_2d_array<f32>, splat: CogSplat, at: CogGroundPlace) -> CogSplat {
     var heights: array<f32, COG_SPLAT_GROUNDS>;
@@ -133,7 +134,7 @@ fn cog_ground_weigh(map: texture_2d_array<f32>, splat: CogSplat, at: CogGroundPl
     // Counted down from the highest, which changes no share, so that no power is too large for a number.
     var weighed = splat;
     for (var i = 0u; i < COG_SPLAT_GROUNDS; i++) {
-        weighed.weights[i] *= exp2((heights[i] - highest) * f32(HEIGHT_BLEND));
+        weighed.weights[i] *= exp2((heights[i] - highest) * ground_material.height_blend);
     }
     return cog_splat_drop_least(weighed);
 }

@@ -1,8 +1,8 @@
 // Materials' vars (api.md, scene; architecture.md, Scene, Materials), each in a child: on headless, the bytes a
 // material's uniforms hold after vars of every kind are set by name, before its shader is ready, while its id loads and
-// after, with the defaults of what was not set, and each var that is told of and changes nothing; then, stepping an
-// offscreen cog_test_run, a var read back at a probe pixel, set before the shader is ready, again, and while the shader
-// is made anew after a device loss.
+// after, with the defaults of what was not set, a plugin's own among them, and each var that is told of and changes
+// nothing; then, stepping an offscreen cog_test_run, a var read back at a probe pixel, set before the shader is ready,
+// again, and while the shader is made anew after a device loss.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
@@ -30,12 +30,14 @@ static const char values_wgsl[] =
     "    twice: f32,\n"
     "}\n"
     "struct Others { twice: f32 }\n"
+    "struct Weather { rain: f32, fog: f32, wind: vec4f }\n"
     "@group(1) @binding(0) var<uniform> values: Values;\n"
     "@group(1) @binding(1) var<uniform> others: Others;\n"
     "@group(1) @binding(2) var<uniform> material: CogLitMaterial;\n"
     "@group(1) @binding(3) var<uniform> glow: f32;\n"
     "@group(1) @binding(4) var<uniform> whole: vec4f;\n"
     "@group(1) @binding(5) var<uniform> buffered: vec4f;\n"
+    "@group(1) @binding(6) var<uniform> weather: Weather;\n"
     "@vertex fn vs_color() -> @builtin(position) vec4f { return vec4f(0.0); }\n";
 
 typedef struct values {
@@ -67,6 +69,11 @@ static void load_unlit(void *, cog_resource res, const char *, cog_bytes, cog_by
 }
 
 static void setting_vars(void) {
+    float weather[] = {3, 4};
+    scene_api->material_set_struct_defaults("Weather", COG_BYTES(weather));
+    weather[0] = 9; // they were copied
+    scene_api->material_set_struct_defaults(nullptr, COG_BYTES(weather));
+    scene_api->material_set_struct_defaults("Weather", (cog_bytes){});
     cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), values_wgsl, nullptr, 0);
     cog_material material =
         scene_api->material_create(core_api->new_resource_id(), &(cog_material_desc){.shader = shader});
@@ -88,11 +95,13 @@ static void setting_vars(void) {
     SET(material, "offset", -2.75f, 1e20f);
     SET(material, "flags", 7.9f, -3, NAN);
     SET(material, "roughness", 0.25f);
+    SET(material, "fog", 0);
     CHECK(platform_api->test_step());
     values expected = {.speed = 3, .direction = {1, 2, 3}, .steps = {{1, 2, 3, 4}, {5}}, .offset = {-2, INT32_MAX},
                        .flags = {7, 0, 0}};
     CHECK(has_data(material, "values", COG_BYTES(expected)));
     CHECK_FLOATS(material, "material", 1, 1, 1, 1, 0, 0, 0, 0, 0.25f, 1, 1, 0);
+    CHECK_FLOATS(material, "weather", 3, 0, 0, 0, 0, 0, 0, 0);
     CHECK_FLOATS(material, "whole", 7, 2, 3, 4);
     CHECK_FLOATS(material, "glow", 0.5f);
     CHECK_FLOATS(loading, "material", 1, 0.5f, 1, 1);
@@ -143,6 +152,8 @@ TEST(a_var_changes_its_own_bytes_of_a_uniform_alone_and_one_that_cannot_be_set_i
         "scene_api->material_set_var: name is NULL",
         "scene_api->material_set_var: values is NULL",
         "scene_api->material_set_var: count is 0",
+        "scene_api->material_set_struct_defaults: type is NULL",
+        "scene_api->material_set_struct_defaults: the values of \"Weather\" are empty",
         "scene_api->material_create: desc->vars is NULL with a count of 1",
         "scene_api->material_create: desc->vars[0]: name is NULL",
     };

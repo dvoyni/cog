@@ -120,7 +120,7 @@ typedef struct cog_material_desc {
                                           // it; laid out as the shader's instance struct; 0 = none; one not
                                           // registered, or of size 0, refuses the desc
     const char *const *features;     // flags the shader tests, "HIDE_REPEATS", or with a value for its #const,
-    uint32_t        feature_count;   // "HEIGHT_BLEND=12"; copied. Fixed once the material is made. One the shader
+    uint32_t        feature_count;   // "RAIN=0.5"; copied. Fixed once the material is made. One the shader
                                      // never tests is warned of once. Each set is compiled apart, so use few values
     const cog_material_var *vars;    // what the shader's vars start at, copied, as scene_api->material_set_var sets them,
     uint32_t        var_count;       // before anything set by it or by material_set_binding, while the id loads too
@@ -900,7 +900,8 @@ typedef struct cog_scene_api {
     // struct there, "roughness" and not "material.roughness". values: count floats, copied, turned into whole numbers
     // where the field is i32 or u32; an array is filled number by number, whatever its step, from its first, and what
     // is beyond count stays. The rest of the struct stays too. What was never set is the default of cog's shader, or of
-    // a CogLitMaterial in a game's own, and else 0. Every entity with the material has it from the next frame drawn.
+    // its struct in a game's own, as CogLitMaterial has them, and else 0. Every entity with the material has it from the
+    // next frame drawn.
     // Held while the material or its shader loads; then, or at once, a name the shader does not have or two structs
     // have, a matrix, one in a uniform bound to a buffer, and a count that is more than it holds are each logged, and
     // change nothing.
@@ -983,6 +984,11 @@ typedef struct cog_scene_api {
     // that has one of those bindings set, as one given them before has, for another size than its targets', and inside a
     // pass.
     void (*draw_shadows)(cog_scene scene, cog_entity camera, cog_size size, cog_scene_pass *pass);
+    // For a plugin whose include declares a struct that materials' uniforms have: values are what such a uniform of group 1
+    // holds where a material sets none of it, in every shader, by type, the struct's name in WGSL, its bytes as WGSL lays
+    // them out, copied, and zeros past their end. Called once, before a shader with the struct is made. Refused, with the
+    // last error, for a NULL type, and for values that are empty.
+    COG_THREADSAFE void (*material_set_struct_defaults)(const char *type, cog_bytes values);
 } cog_scene_api;
 
 #define COG_SCENE_API         "cog.scene"

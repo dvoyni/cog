@@ -23,6 +23,14 @@ static const char terrain_shader_wgsl[] = {
 
 static const char shader_id[] = "cog:shaders/terrain", material_id[] = "cog:materials/terrain";
 
+// CogGroundMaterial, as WGSL lays it out, but for the padding at its end.
+typedef struct ground_material {
+    float repeat_every[256];
+    float height_blend, triplanar_sharpness;
+} ground_material;
+
+static const ground_material ground_defaults = {.height_blend = 12, .triplanar_sharpness = 4};
+
 typedef struct patch_grid {
     const char *id;
     uint32_t squares; // a side
@@ -72,6 +80,7 @@ void terrain_embed(void) {
     if (!is_embedded) {
         gfx_api->embed_wgsl("cog:wgsl/terrain", terrain_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/ground", ground_wgsl);
+        scene_api->material_set_struct_defaults("CogGroundMaterial", COG_BYTES(ground_defaults));
         core_api->resource_embed(shader_id, load_shader, nullptr);
         core_api->resource_embed(material_id, load_material, nullptr);
         for (uint32_t i = 0; i < patch_grid_count; i++)

@@ -3208,7 +3208,7 @@ A map that has nothing to show is in neither. `cog.scene.drawn` counts what maps
 
 **For Zig** nothing is new, and an agent gets no new tool.
 
-For settings. No version moves for them: scene's 2.0.0, terrain's and mesh_anim's 1.0.0 are v0.3.0's own. What they take the place of, `cog_gltf_loader_set_make_mesh_lods` and the feature `HEIGHT_BLEND`, goes without a trace.
+For settings. No version moves for them: scene's 2.0.0, terrain's and mesh_anim's 1.0.0 are v0.3.0's own. What they take the place of goes without a trace.
 
 **`cog/plugins/scene.h`, levels of detail,** the struct after `cog_smallest_size`, with [scene: levels of detail set by one struct, which can be read back](https://github.com/dvoyni/cog/issues/2527):
 
