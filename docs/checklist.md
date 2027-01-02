@@ -1987,9 +1987,9 @@ On each system the sections above name, and in each browser. It checks the faces
 
 ## Terrain
 
-On each system the sections above name, and in each browser. It checks the terrain example, [`examples/terrain`](../examples/terrain/README.md). Build and bundle it as each system's section says, with `terrain` among the names. On a phone a tap is the click, one finger drags, and the steps with a key or the right button are left out.
+On each system the sections above name, and in each browser. It checks the terrain example, [`examples/terrain`](../examples/terrain/README.md). Build and bundle it as each system's section says, with `terrain` among the names. On a phone a tap is the click, one finger drags, and the steps with a key or the right button are left out. Its fog is not seen yet in Safari, in Firefox and on an iPhone.
 
-1. [ ] Start the example. An island in a blue sea is seen from the air: a sandy beach, grass with some 300 pines, a grey mountain with a cliff at the back, brown paths that meet in the middle, a few burnt spots, and the grey stairs of a hole right of the middle. No line and no gap shows where the four terrains meet, in the middle of the island. At the left is a dark square, `Go`, and at the bottom the buttons `Walk`, `Paint`, `Winter`, `Triplanar` and `Hide repeats`, the last one orange, and two sliders, `Detail`, its thumb in the middle, and `Picture`, its thumb at the right end.
+1. [ ] Start the example. An island in a blue sea, whose far end fades into the sky with no line, is seen from the air: a sandy beach, grass with some 300 pines, a grey mountain with a cliff at the back, brown paths that meet in the middle, a few burnt spots, and the grey stairs of a hole right of the middle. No line and no gap shows where the four terrains meet, in the middle of the island. At the left is a dark square, `Go`, and at the bottom the buttons `Walk`, `Paint`, `Winter`, `Triplanar`, `Hide repeats`, which is orange, and `Fog: haze`, and two sliders, `Detail`, its thumb in the middle, and `Picture`, its thumb at the right end.
 2. [ ] Drag over the land, to all sides. The view turns with the drag, and nothing is dug.
 3. [ ] Press on `Go` above its middle and hold, then move to its sides, then below its middle. The camera flies on where it looks, turns to that side, and flies back. It stops as the button or the finger goes up.
 4. [ ] Hold W, A, S and D, then each arrow. The camera flies forward, left, back and right, and never goes into the ground.
@@ -2005,7 +2005,10 @@ On each system the sections above name, and in each browser. It checks the terra
 14. [ ] From the air, press `Hide repeats`, which turns blue. The land may be gone for a moment, the first time alone. The grass and the rock are now an even pattern that repeats; press it again, and no repeat catches the eye.
 15. [ ] Draw `Detail` to the left. The mountain and the far land grow simpler, with no gap. Draw it to the right: they are as fine as they get. No tree or stone changes.
 16. [ ] From the air, draw `Picture` slowly to the left. From the far end nearer and nearer the grounds lose their patterns and keep their colours, with no line, and the craters and what was painted go there. At the left end all of the land is so. Press `Winter`: all of it is snow with its pattern. Press it again, and draw `Picture` to the right end: all is as it was.
-17. [ ] The log has `the island is shown` once, and no error and no warning.
+17. [ ] From the air, press `Fog: haze`. It reads `Fog: mist`: the sky is pale, mist lies on the sea and the beach, the land shows through it and the mountain stands out of it. Press again, `Fog: none`: the sea ends in a line against a blue sky. Press again: `Fog: haze`, and the line is gone. No press stops the picture, and the land never blinks. With a keyboard, F does the same.
+18. [ ] With `Fog: mist`, fly down to the beach and along it. The trees fade one behind another, and nothing far away stands out dark. Then go up, slowly, as high as the mountain: the mist stays below, with no floor and no edge. Much higher the sea's far end shows faintly.
+19. [ ] Fly down into the sea off the beach. As the camera goes under, all turns dark green, the sand fades after some metres, and the sky and the shore show overhead. Come up again: the mist is back at once. Do it with `Fog: haze` and `Fog: none` too: each is back as it was, and nothing stops at the surface.
+20. [ ] The log has `the island is shown` once, and no error and no warning.
 
 ## Levels of detail
 
