@@ -83,6 +83,7 @@
 #include "gfx/api.h"
 #include "platform/api.h"
 #include "scene/builtin/scene.h"
+#include "scene/level_pixels.h"
 #include "cog.h"
 #include "core/api.h"
 
@@ -98,9 +99,11 @@ typedef struct gpu_scene {
     cog_vec3 ambient_light;
     uint32_t light_count;
     cog_vec4 detail;
+    cog_vec3 up;
+    float padding;
 } gpu_scene;
 
-static_assert(sizeof(gpu_scene) == 176);
+static_assert(sizeof(gpu_scene) == 192);
 
 // WebGPU's default minimum offset alignment for uniform and storage bindings, which every device accepts.
 constexpr uint32_t binding_alignment = 256;
@@ -287,7 +290,7 @@ struct scene_render {
     // hash leads or at the first free one after. At most half of it is taken.
     uint32_t *look_table;
     uint32_t look_table_capacity; // a power of 2
-    float fade;           // the part of its size over which a level comes and what is too small goes, 0 for at once
+    cog_detail_settings settings; // the frame's
     scene_levels *levels; // of the looks' entities that have a list
     uint32_t levels_count, levels_capacity;
     uint32_t newest_switching; // the newest generation of the entities kept whose level is, 0 for none
@@ -482,7 +485,6 @@ typedef struct gathering {
     const cog_chunk *chunks;
     const uint32_t *starts;
     cog_material unnamed; // what an entity with a mesh and no material draws
-    float smallest_size;  // of an entity with none of its own
     const char *call;
     cog_mutex looks; // guards render's looks
 } gathering;
@@ -510,7 +512,7 @@ static bool look_up(const gathering *g, found_looks *found, cog_mesh mesh, cog_m
         found->usable = scene_material_ready(material, &l->instance, &l->fade, call) &&
                         scene_material_desc(material, &desc, call);
         l->blended = found->usable && desc.blend != COG_GFX_BLEND_NONE;
-        if (!g->render->fade) l->fade = SCENE_FADE_NONE;
+        if (!g->render->settings.fade) l->fade = SCENE_FADE_NONE;
     }
     return found->usable;
 }
@@ -611,7 +613,7 @@ static uint32_t find_levels(const gathering *g, found_looks *found, uint32_t pla
         const cog_mesh_lod *lod = &list->items[i];
         const uint32_t triangles = (drawn->index_count ? drawn->index_count : drawn->vertex_count) / 3;
         scene_level *level = &levels.items[i];
-        pixels = scene_find_level_pixels(lod->pixels, pixels, triangles);
+        pixels = scene_find_level_pixels(lod->pixels, pixels, triangles, list->triangle_pixels);
         // As the level before it, which stands in for it until it is ready.
         *level = level[-1];
         level->pixels_squared = pixels * pixels;
@@ -635,7 +637,7 @@ static uint32_t find_levels(const gathering *g, found_looks *found, uint32_t pla
         drawn_with = wanted.material;
         level->fade = r->looks[found_place].fade;
     }
-    scene_find_level_fades(&levels, r->fade);
+    scene_find_level_fades(&levels, &r->settings);
     r->levels = scene_make_room(r->levels, &r->levels_capacity, r->levels_count + 1, sizeof *r->levels);
     r->levels[r->levels_count++] = levels;
     return r->looks[place].first_levels = r->levels_count;
@@ -736,7 +738,7 @@ static inline bool keep(gathering *g, const kept_from *c, uint32_t row, prepared
     const bool has_size = mesh.id && !atlas;
     const float smallest = !has_size           ? 0
                            : c->smallest_sizes ? c->smallest_sizes[row].pixels
-                                               : g->smallest_size;
+                                               : g->render->settings.smallest_size;
     const float scale_squared = has_size || shown->levels ? get_largest_scale_squared(&world->matrix) : 0;
     // Of the box scene_get_own_box gives, without the lock that a mesh's bounds take.
     const float diagonal_squared =
@@ -780,7 +782,7 @@ static void keep_chunks(void *payload, uint32_t first, uint32_t end) {
             .smallest_sizes = cog_chunk_column(chunk, SCENE_MIRROR_SMALLEST_SIZE),
             .ids = cog_chunk_ids(chunk),
             .is_smallest_set = cog_chunk_column(chunk, SCENE_MIRROR_SMALLEST_SIZE) ||
-                               g->smallest_size != scene_default_smallest_size,
+                               g->render->settings.smallest_size != scene_default_smallest_size,
         };
         prepared *nodes = g->render->nodes + g->starts[i];
         // One of entities with no mesh, whose cog_local_bounds tell where they are, is for a subscriber to have drawn.
@@ -856,9 +858,8 @@ static void gather(scene_render *r, scene_tree *tree, const char *call) {
     if (!world) return;
     scene_tree_settle(tree, world);
     uint32_t tree_count = number_tree(r, world, tree);
-    gathering g = {.render = r, .unnamed = default_material(), .smallest_size = scene_get_smallest_size(),
-                   .call = call};
-    r->fade = scene_get_detail_fade();
+    gathering g = {.render = r, .unnamed = default_material(), .call = call};
+    r->settings = scene_get_frame_detail_settings();
     uint32_t count, slots = 0;
     g.chunks = scene_mirror_chunks(r->mirror, &g.starts, &count);
     for (uint32_t i = 0; i < count; i++)
@@ -890,11 +891,12 @@ static cog_vec4 pack_detail(const cog_scene_detail *detail) {
 }
 
 // The detail of pass's view v in a picture height pixels high: what pass gives, or else its own, and its camera's where
-// it names none.
+// it names none, with the world's up where it has none.
 static cog_scene_detail choose_detail(const cog_scene_pass *pass, const view *v, float height) {
     cog_scene_detail detail =
         pass->detail.pixels ? pass->detail : scene_detail_measure(&v->view, &v->projection, v->position, height);
     if (!detail.camera.index) detail.camera = pass->camera;
+    if (!cog_vec3_dot(detail.up, detail.up)) detail.up = (cog_vec3){0, 1, 0};
     return detail;
 }
 
@@ -1238,7 +1240,8 @@ static chosen_looks choose_looks(const cull_work *work, const prepared *p, float
     if (over_smallest < 1 && !chosen.share) {
         const bool is_fading = choice == COG_SCENE_LEVEL_FADING && chosen.look != scene_no_look &&
                                r->looks[chosen.look].fade != SCENE_FADE_NONE;
-        const float end = 1 - r->fade, end_squared = is_fading ? end * end : kept_level ? scene_margin_squared : 1;
+        const float held_part = is_fading ? r->settings.fade : kept_level ? r->settings.switch_margin : 0,
+                    end_squared = (1 - held_part) * (1 - held_part);
         if (over_smallest < end_squared) {
             *visibility = CULLED;
             return (chosen_looks){scene_no_look};
@@ -1420,6 +1423,7 @@ static cog_gfx_buffer upload(scene_render *r, layout *l, cog_arena *arena) {
         .ambient_light = r->ambient_light,
         .light_count = l->lights,
         .detail = pack_detail(&l->v.detail),
+        .up = l->v.detail.up,
     };
     memcpy(data, &scene, sizeof scene);
     scene_light *visible = (scene_light *)(data + lights_at);
@@ -2250,8 +2254,13 @@ static uint64_t make_look_number(const map_numbering *n, const look *p, const co
     // Without a cutoff none of a material's values changes what is solid.
     if (desc->alpha_cutoff != 0) number = scene_material_mix_bindings(p->material, number, n->call);
     const cog_vec4 detail = pack_detail(&n->l->v.detail); // the camera's, which a card turns to
-    for (uint32_t i = 0; i < desc->feature_count; i++)
-        if (!strcmp(desc->features[i], "FACE_CAMERA")) number = scene_mix_bytes(number, &detail, sizeof detail);
+    const cog_vec3 *up = &n->l->v.detail.up;
+    for (uint32_t i = 0; i < desc->feature_count; i++) {
+        const bool is_full = !strcmp(desc->features[i], "FACE_CAMERA_FULLY");
+        if (is_full || !strcmp(desc->features[i], "FACE_CAMERA"))
+            number = scene_mix_bytes(number, &detail, sizeof detail);
+        if (is_full) number = scene_mix_bytes(number, up, sizeof *up);
+    }
     if (!p->given) return number;
     for (uint32_t i = 0; i < p->given->binding_count; i++) number = scene_mix_bind(number, &p->given->bindings[i]);
     return scene_mix_bytes(number, p->given->flags.text, p->given->flags.size);

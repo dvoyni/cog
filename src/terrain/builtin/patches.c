@@ -101,6 +101,7 @@ static uint32_t make_number(uint32_t x, uint32_t z, uint32_t level) {
 typedef struct patch_choice {
     const terrain_resource *terrain;
     cog_scene_detail detail; // the view's
+    cog_terrain_settings settings; // the frame's
     const cog_vec4 *planes;  // the view's, with offsets in place of their own
     float offsets[16];
     uint32_t plane_count;
@@ -130,10 +131,6 @@ static bool is_out_of_view(const patch_choice *choice, cog_box box, uint32_t *cr
     return false;
 }
 
-// How many pixels a square covers where it doubles in size, and how much of its level's range a vertex has behind it
-// where it begins to slide onto the next level. cog:wgsl/terrain has the same.
-static const float least_square_pixels = 6, slide_start = 0.85f;
-
 static float get_square_pixels(const patch_choice *choice, uint32_t level, cog_vec3 place) {
     return choice->terrain->grid_step * (float)(1u << level) * cog_scene_detail_get_pixels(&choice->detail, place);
 }
@@ -143,7 +140,7 @@ static float get_square_pixels(const patch_choice *choice, uint32_t level, cog_v
 // terrain a little off a grid step at it.
 static bool has_left_level(const patch_choice *choice, cog_box box, uint32_t level) {
     const cog_vec3 nearest = scene_find_nearest_point(box, choice->detail.position);
-    return get_square_pixels(choice, level, nearest) <= 0.99f * least_square_pixels;
+    return get_square_pixels(choice, level, nearest) <= 0.99f * choice->settings.square_pixels;
 }
 
 // Whether no vertex in box has begun to slide off level's grid: whether a square of it, at the box's farthest point, is
@@ -153,11 +150,13 @@ static bool is_on_level(const patch_choice *choice, cog_box box, uint32_t level)
     const cog_vec3 farthest = {view.x - box.min.x > box.max.x - view.x ? box.min.x : box.max.x,
                                view.y - box.min.y > box.max.y - view.y ? box.min.y : box.max.y,
                                view.z - box.min.z > box.max.z - view.z ? box.min.z : box.max.z};
-    return get_square_pixels(choice, level, farthest) * slide_start * 0.99f >= least_square_pixels;
+    return get_square_pixels(choice, level, farthest) * (1 - choice->settings.slide) * 0.99f >=
+           choice->settings.square_pixels;
 }
 
 // Whether every vertex of a patch of level stays in its box as it slides. It does until it slides past the level whose
-// one square is as large as the patch. It does not in a tiny picture, or at a detail far below 1.
+// one square is as large as the patch. It does not in a tiny picture, at a detail far below 1 or with a square_pixels
+// far above its default.
 static bool is_kept_in_box(const patch_choice *choice, cog_box box, uint32_t level) {
     return is_on_level(choice, box, level + (uint32_t)__builtin_ctz(choice->terrain->patch_squares));
 }
@@ -204,7 +203,8 @@ static void draw_terrain(const cog_scene_draw_data *draw, uint32_t place, const 
                          cog_vec3 corner) {
     // Twice, since scene gives the numbers room once it knows how many there are.
     patch_choice choice = {
-        .terrain = terrain, .detail = draw->detail, .planes = draw->planes, .plane_count = draw->plane_count};
+        .terrain = terrain, .detail = draw->detail, .settings = terrain_get_drawn_settings(), .planes = draw->planes,
+        .plane_count = draw->plane_count};
     choice.detail.position = cog_vec3_sub(choice.detail.position, corner);
     for (uint32_t i = 0; i < draw->plane_count; i++) {
         const cog_vec4 plane = draw->planes[i];
@@ -230,11 +230,11 @@ static void draw_terrain(const cog_scene_draw_data *draw, uint32_t place, const 
     metric_count(&patches_drawn, choice.count);
     choice.count = 0;
     choose_patches(&choice, 0, 0, largest, all_planes);
-    // By how large things stand in the view too where a vertex slides by it.
+    // By how large things stand in the view too, and the settings, where a vertex slides by them.
     uint64_t version = terrain->drawn_change_count;
     if (choice.is_sliding) {
         const float measure[] = {draw->detail.position.x, draw->detail.position.y, draw->detail.position.z,
-                                 draw->detail.pixels};
+                                 draw->detail.pixels, choice.settings.square_pixels, choice.settings.slide};
         version = scene_mix_bytes(version, measure, sizeof measure);
     }
     draw->versions[place] = version;

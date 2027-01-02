@@ -14,6 +14,11 @@ struct CogTerrain {
     grounds: array<vec4u, 2>, // the number in the material's set of each channel of each splat map
     splat_step: f32,    // grid steps from one point of a splat map to the next; 0 for a terrain with none
     squares: f32,       // a side
+    // The game's settings, as cog_terrain_settings has them.
+    picture_start: f32, // metres from the view from where the colour picture begins, and from where it is alone
+    picture_end: f32,
+    square_pixels: f32, // a square that covers fewer pixels doubles in size
+    slide: f32,         // the last part of its level's range, in distance, over which a vertex slides onto the next
 }
 
 @group(3) @binding(0) var<uniform> cog_terrain: CogTerrain;
@@ -34,12 +39,6 @@ struct CogTerrain {
 
 // How far from a whole number of grid steps from the world's origin a terrain is still drawn at it, in steps.
 const COG_TERRAIN_REACH = 0.01;
-
-// How many pixels a square covers where it doubles in size. patches.c has the same.
-const COG_TERRAIN_SQUARE_PIXELS = 6.0;
-// How much of its level's range a vertex has behind it, in distance, where it begins to slide onto the next level.
-// patches.c has the same.
-const COG_TERRAIN_SLIDE_START = 0.85;
 
 // The height at a point of the grid of level's squares, in metres above the entity.
 fn cog_terrain_height(point: vec2u, level: u32) -> f32 {
@@ -82,8 +81,8 @@ fn cog_terrain_place(instance: u32, corner: vec2f) -> vec3f {
         if level < last_level {
             let square = cog_terrain.grid_step * f32(1u << level);
             let at = vec3f(steps.x * cog_terrain.grid_step, height, steps.y * cog_terrain.grid_step);
-            let passed = COG_TERRAIN_SQUARE_PIXELS / (square * cog_detail_pixels(at));
-            slid = saturate((passed - COG_TERRAIN_SLIDE_START) / (1.0 - COG_TERRAIN_SLIDE_START));
+            let passed = cog_terrain.square_pixels / (square * cog_detail_pixels(at));
+            slid = saturate((passed - (1.0 - cog_terrain.slide)) / cog_terrain.slide);
         }
         place += vec3f(steps.x, height, steps.y) * (share * (1.0 - slid));
         share *= slid;
@@ -197,16 +196,12 @@ fn cog_terrain_splat(instance: u32, world_position: vec3f) -> CogSplat {
     return cog_splat_drop_least(splat);
 }
 
-// How far from the view, in metres, the colour picture begins to take the grounds' place, and has all of it.
-const COG_TERRAIN_PICTURE_START = 200.0;
-const COG_TERRAIN_PICTURE_END = 300.0;
-
 // The colour picture's colour at a place in the world, linear, and in a how much of the grounds' place it takes: 0
 // near by, where it is not read, and on a terrain without one. The fragment stage's, in uniform control flow, since it
 // takes derivatives.
 fn cog_terrain_picture(instance: u32, world_position: vec3f) -> vec4f {
 //#if HAS_COLOR_PICTURE
-    let share = smoothstep(COG_TERRAIN_PICTURE_START, COG_TERRAIN_PICTURE_END,
+    let share = smoothstep(cog_terrain.picture_start, cog_terrain.picture_end,
                            distance(world_position, scene.camera_position));
     let size = vec2f(textureDimensions(cog_terrain_color_picture));
     let steps = world_position.xz / cog_terrain.grid_step - cog_terrain_corner(instance);

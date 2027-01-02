@@ -51,7 +51,7 @@ A row of frames has:
 |---|---|
 | levels, by every default | a fade of 0.2, and what is under a pixel not drawn |
 | no fade | levels that switch at once |
-| a detail of 0.5 | `set_detail(0.5)` alone |
+| a detail of 0.5 | `detail` alone, in `cog_detail_settings` |
 | shadows by the simplest level | each thing's simplest level in the three views of depth, and nothing else changed |
 | by a phone's settings, all three | no fade and those two, what architecture.md says a game sets there |
 | no levels | the same things with their full meshes alone |

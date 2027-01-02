@@ -68,6 +68,14 @@ static inline cog_entity square(cog_entity parent, float x, float y, cog_materia
     return make_entity(components, values, material.id ? 4 : 3);
 }
 
+// Sets one field of how levels of detail are picked, and leaves the others.
+#define CHANGE_DETAIL(field, value)                                                                                    \
+    do {                                                                                                               \
+        cog_detail_settings changed_ = scene_api->get_detail_settings();                                               \
+        changed_.field = (value);                                                                                      \
+        scene_api->set_detail_settings(&changed_);                                                                     \
+    } while (0)
+
 // Steps while a variant a render asked for is pending.
 static inline bool step_until_variants_ready(void) {
     while (scene_variants_pending())

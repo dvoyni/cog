@@ -37,6 +37,7 @@ COG_THREADSAFE void scene_material_set_binding(cog_material material, const char
 COG_THREADSAFE void scene_material_set_var(cog_material material, const char *name, const float *values,
                                            uint32_t count);
 bool scene_material_get_binding(cog_material material, const char *name, cog_gfx_bind *bind);
+COG_THREADSAFE void scene_material_set_struct_defaults(const char *type, cog_bytes values);
 COG_THREADSAFE cog_material scene_material_get(const char *id);
 COG_THREADSAFE void scene_material_destroy(cog_material material);
 bool scene_camera_get_ray(cog_scene scene, cog_entity camera, cog_vec2 target_pixel, cog_ray *ray);
@@ -77,8 +78,6 @@ COG_THREADSAFE cog_material_lods scene_material_lods_get(const char *id);
 COG_THREADSAFE uint32_t scene_material_lods_get_count(cog_material_lods lods);
 COG_THREADSAFE void scene_material_lods_destroy(cog_material_lods lods);
 cog_component scene_smallest_size_component(void);
-COG_THREADSAFE void scene_set_smallest_size(float pixels);
-COG_THREADSAFE void scene_set_detail_fade(float part);
 cog_component scene_no_shadow_component(void);
 cog_component scene_camera_shadows_component(void);
 COG_THREADSAFE void scene_set_shadow_settings(const cog_shadow_settings *settings);
@@ -105,7 +104,8 @@ const cog_entity      *scene_get_visible_lights(cog_scene scene, cog_entity came
 void scene_draw_debug(cog_scene scene, const cog_scene_pass *pass);
 cog_joint_matrix *scene_joint_matrices_add(cog_scene scene, uint32_t count, uint32_t *first);
 uint32_t scene_moved_vertices_add(cog_scene scene, uint32_t count);
-COG_THREADSAFE void scene_set_detail(float detail);
+COG_THREADSAFE void scene_set_detail_settings(const cog_detail_settings *settings);
+COG_THREADSAFE cog_detail_settings scene_get_detail_settings(void);
 cog_scene_detail scene_camera_get_detail(cog_scene scene, cog_entity camera, cog_size size);
 uint32_t *scene_drawing_add(cog_scene scene, const cog_scene_drawing *drawing);
 bool scene_raycast(cog_scene scene, cog_ray ray, uint32_t layers, cog_scene_hit *hit);
@@ -745,8 +745,9 @@ typedef struct scene_default_texture {
 // shader's group 1 textures' defaults (api.md, Resources), their count in *count: none for a shader not built in.
 const scene_default_texture *scene_shader_defaults(cog_gfx_shader shader, uint32_t *count);
 
-// What a uniform of the WGSL type named type holds while a material sets none of it: the bytes of a built-in shader's
-// struct, CogLitMaterial in a game's own shader too, and {} for any other type, whose uniforms are zeros.
+// What a uniform of the WGSL type named type holds while a material sets none of it, in a game's own shader too: what
+// scene_material_set_struct_defaults was given for it, or scene has for its own, CogLitMaterial's, and {} for any other
+// type, whose uniforms are zeros.
 cog_bytes scene_struct_get_defaults(const char *type);
 
 // Shaders' variants (architecture.md, Scene, Materials), for any shader whose source tests a flag: one for each set of
@@ -1301,6 +1302,7 @@ constexpr uint32_t scene_sprite_design_size = 1u << 31;
 typedef struct scene_mesh_lods {
     uint32_t count;
     cog_mesh_lod items[COG_MESH_MAX_LODS]; // the full mesh first
+    float triangle_pixels; // the game's as the list was made, for its levels given no size
     void (*let_go)(void *data); // queued by its destroy, of the list's address: frees it, with the meshes it owns
 } scene_mesh_lods;
 
@@ -1367,20 +1369,13 @@ typedef struct scene_levels {
     scene_level items[COG_MESH_MAX_LODS];
 } scene_levels;
 
-// The size, in pixels, under which a level given the size given, 0 for none, is drawn: pixels_before is that of the
-// level before it, INFINITY for the full mesh, and triangles_before how many that one's mesh has, or the last's before
-// that has one.
-float scene_find_level_pixels(float given, float pixels_before, uint32_t triangles_before);
+// Fills the rest of levels, once their sizes, looks and fades are found, by the fade and the switch_margin of settings.
+// One comes at once where it or the one before it cannot fade.
+void scene_find_level_fades(scene_levels *levels, const cog_detail_settings *settings);
 
-// What scene_set_detail_fade gave, and before.
-float scene_get_detail_fade(void);
-
-// Fills the rest of levels, once their sizes, looks and fades are found, for a fade over part of each one's size. One
-// comes at once where it or the one before it cannot fade.
-void scene_find_level_fades(scene_levels *levels, float part);
-
-// What scene_set_smallest_size gave, and before.
-float scene_get_smallest_size(void);
+// The settings of levels of detail by which the frame being drawn goes (detail_settings.c): those that stood as its
+// first view asked, whatever is set meanwhile, and outside the render those set last. The main thread's.
+cog_detail_settings scene_get_frame_detail_settings(void);
 
 constexpr float scene_default_smallest_size = 1;
 
@@ -1415,10 +1410,6 @@ static inline uint32_t scene_get_kept_level(const scene_kept_levels *kept, cog_e
                ? kept->levels[entity.index]
                : 0;
 }
-
-// What an entity's distance squared counts as where it goes simpler, or too small, from the level it was drawn by: it
-// does so a tenth below the size at which it comes back.
-constexpr float scene_margin_squared = 0.9f * 0.9f;
 
 // What divides the square of detail's pixels at the point of box nearest to the view, as cog_scene_detail_get_pixels has
 // it: the distance there, squared, or 1 where the view is orthographic. Every view asks for every entity, so sizes are

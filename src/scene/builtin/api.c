@@ -82,7 +82,8 @@ static const cog_scene_api api = {
     .tint_component = scene_tint_component,
     .local_bounds_component = scene_local_bounds_component,
     .joint_matrices_add = scene_joint_matrices_add,
-    .set_detail = scene_set_detail,
+    .set_detail_settings = scene_set_detail_settings,
+    .get_detail_settings = scene_get_detail_settings,
     .camera_get_detail = scene_camera_get_detail,
     .drawing_add = scene_drawing_add,
     .material_set_var = scene_material_set_var,
@@ -101,13 +102,12 @@ static const cog_scene_api api = {
     .material_lods_get_count = scene_material_lods_get_count,
     .material_lods_destroy = scene_material_lods_destroy,
     .smallest_size_component = scene_smallest_size_component,
-    .set_smallest_size = scene_set_smallest_size,
-    .set_detail_fade = scene_set_detail_fade,
     .no_shadow_component = scene_no_shadow_component,
     .camera_shadows_component = scene_camera_shadows_component,
     .set_shadow_settings = scene_set_shadow_settings,
     .get_shadow_settings = scene_get_shadow_settings,
     .draw_shadows = scene_draw_shadows,
+    .material_set_struct_defaults = scene_material_set_struct_defaults,
 };
 
 // cog's scene, in the place of whatever is there.

@@ -13,7 +13,6 @@
 #include "run.h"
 #include "test.h"
 
-#include <math.h>
 #include <string.h>
 
 // ---- what the last frame's views were told
@@ -94,7 +93,7 @@ static void run_choosing(cog_test_fn body) {
     cog_hook_subscribe(COG_SCENE_DRAW_HOOK, keep_rows, nullptr);
     test_get_apis();
     platform_api->on_render(render_views, nullptr);
-    scene_api->set_detail_fade(0);
+    CHANGE_DETAIL(fade, 0);
     run_offscreen(body);
 }
 
@@ -107,9 +106,12 @@ static void choosing_by_size(void) {
                    fewer = make_mesh(4, false), dense = make_mesh(384, false), none = {};
     const cog_mesh_lods given = make_list((cog_mesh_lod[]){{full}, {one, 50}, {two, 20}, {none, 10}, {last, 5}}, 5),
                         unsorted = make_list((cog_mesh_lod[]){{full}, {one, 20}, {two, 50}}, 3),
-                        // Under 35 by 100 triangles, 14 by 16, 7 by 4 and half of the level before by 384.
+                        // Under 34.6 by 100 triangles, 13.9 by 16, 6.9 by 4 and half of the level before by 384.
                         worked_out = make_list((cog_mesh_lod[]){{many}, {few}, {fewer}, {none}, {last}}, 5),
                         denser = make_list((cog_mesh_lod[]){{many}, {dense, 20}, {few}}, 3);
+    // Under 49, and no other list, though it counts as they are drawn.
+    CHANGE_DETAIL(triangle_pixels, 16);
+    const cog_mesh_lods sooner = make_list((cog_mesh_lod[]){{many}, {few}}, 2);
     // A metre is a pixel, and a mesh 10 metres across.
     const struct {
         cog_mesh_lods list;
@@ -127,13 +129,15 @@ static void choosing_by_size(void) {
         {unsorted, {5.1f, 1, 1}, full},
         {unsorted, {3, 3, 3}, two},
         {unsorted, {1, 1, 1}, two},
-        {worked_out, {3.6f, 1, 1}, many},
+        {worked_out, {3.5f, 1, 1}, many},
         {worked_out, {3.4f, 1, 1}, few},
         {worked_out, {1.5f, 1, 1}, few},
         {worked_out, {1.3f, 1, 1}, fewer},
         {worked_out, {.71f, .1f, .1f}, fewer},
         {worked_out, {.6f, .1f, .1f}, none},
         {worked_out, {.3f, .1f, .1f}, last},
+        {sooner, {5, 1, 1}, many},
+        {sooner, {4.8f, 1, 1}, few},
         {denser, {1.1f, 1, 1}, dense},
         {denser, {.9f, .9f, .9f}, few},
     };
@@ -146,12 +150,12 @@ static void choosing_by_size(void) {
     CHECK_EQ_UINT(12, scene_get_look_count(scene));
 
     // Everything half as large.
-    scene_api->set_detail(0.5f);
+    CHANGE_DETAIL(detail, 0.5f);
     CHECK(platform_api->test_step());
     check_drawn(0, entities[0], one);
     check_drawn(0, entities[4], two);
     check_drawn(0, entities[11], few);
-    scene_api->set_detail(1);
+    CHANGE_DETAIL(detail, 1);
 }
 
 BODY(choosing_by_size)
@@ -390,7 +394,7 @@ static void fading_between(void) {
     const cog_material_lods materials =
         scene_api->material_lods_create(core_api->new_resource_id(), (cog_material[]){bark, picture}, 2);
     put(scene_world, entities[1], scene_api->material_lods_component(), &materials);
-    scene_api->set_detail_fade(.2f);
+    CHANGE_DETAIL(fade, .2f);
     CHECK(step_until_mesh_ready(last) && settle_shader(gfx_api->shader_get("cog:shaders/unlit")));
     // From a level kept while everything was as large, and after everything was smaller, all the same.
     for (int i = 0; i < 2; i++) {
@@ -399,16 +403,12 @@ static void fading_between(void) {
         check_drawn_with(0, entities[1], full, bark);
         CHECK_EQ_UINT(picture.id, find_row(0, entities[1])[1].material.id);
         CHECK_EQ_FLOAT(drawn_count, find_metric("cog.scene.drawn").value, 0);
-        scene_api->set_detail(.5f);
+        CHANGE_DETAIL(detail, .5f);
         CHECK(platform_api->test_step());
-        scene_api->set_detail(1);
+        CHANGE_DETAIL(detail, 1);
     }
 
-    const float refused[] = {-.1f, 1, NAN};
-    for (int i = 0; i < 3; i++) scene_api->set_detail_fade(refused[i]);
-    CHECK_EQ_STR("scene_api->set_detail_fade: part is nan, not a finite number of 0 or more and below 1",
-                 core_api->get_last_error());
-    scene_api->set_detail_fade(.1f);
+    CHANGE_DETAIL(fade, .1f);
     CHECK(platform_api->test_step());
     check_fading(0, entities[4], two, none);
     check_fading(0, entities[9], full, two);
@@ -426,9 +426,7 @@ TEST_CHILD(fades_between) {
 TEST(an_entity_has_a_row_for_each_of_two_levels_from_ones_size_to_a_fifth_less_or_to_the_next_ones) {
     struct test_child child;
     SPAWN(fades_between, &child);
-    CHECK_EQ_INT(0, child.exit_code);
-    CHECK(strstr(child.output, "set_detail_fade: part is -0.1"));
-    CHECK(!strstr(child.output, "level_tests.c"));
+    check_child(&child);
 }
 
 // ---- while what a level's material binds still loads
@@ -455,7 +453,7 @@ static void waiting_for_a_picture(void) {
                      // What far shows in the place of both.
                      gone = make_with_materials(make_list((cog_mesh_lod[]){{full}, {{}, 40}}, 2), full, 3, materials,
                                                 (cog_material){});
-    scene_api->set_detail_fade(.2f);
+    CHANGE_DETAIL(fade, .2f);
     CHECK(step_until_mesh_ready(one) && settle_shader(gfx_api->shader_get("cog:shaders/unlit")) &&
           platform_api->test_step());
     check_drawn_with(0, far, full, pictured[0]);
@@ -565,8 +563,8 @@ static void leaving_out_the_small(void) {
     while (!find_row(0, always[1])) CHECK(platform_api->test_step());
 
     for (int setting = 0; setting < SETTING_COUNT; setting++) {
-        scene_api->set_detail(setting == HALVED ? .5f : 1);
-        if (setting >= UNDER_3) scene_api->set_smallest_size(setting == UNDER_3 ? 3 : 0);
+        CHANGE_DETAIL(detail, setting == HALVED ? .5f : 1);
+        if (setting >= UNDER_3) CHANGE_DETAIL(smallest_size, setting == UNDER_3 ? 3 : 0);
         CHECK(platform_api->test_step());
         uint32_t drawn_count = 2; // the sprite and the text
         for (uint32_t i = 0; i < case_count; i++) {
@@ -583,16 +581,10 @@ static void leaving_out_the_small(void) {
         CHECK_EQ_FLOAT(2 * drawn_count, find_metric("cog.scene.drawn").value, 0);
     }
 
-    // A click hits what is not drawn, and what is refused changes nothing.
+    // A click hits what is not drawn.
     cog_scene_hit hit;
     CHECK(scene_api->raycast(scene, (cog_ray){{28, 14, 10}, {0, 0, -1}}, UINT32_MAX, &hit));
     CHECK(same_entity(entities[9], hit.entity));
-    const float refused[] = {-1, NAN, INFINITY};
-    for (int i = 0; i < 3; i++) scene_api->set_smallest_size(refused[i]);
-    CHECK_EQ_STR("scene_api->set_smallest_size: pixels is inf, not a finite number of 0 or more",
-                 core_api->get_last_error());
-    CHECK(platform_api->test_step());
-    CHECK(find_row(0, entities[1]));
 }
 
 BODY(leaving_out_the_small)
@@ -604,16 +596,14 @@ TEST_CHILD(leaves_out_the_small) {
 TEST(a_mesh_under_its_own_smallest_size_or_the_games_by_the_box_it_is_culled_by_is_left_out_of_a_view_and_its_light_s) {
     struct test_child child;
     SPAWN(leaves_out_the_small, &child);
-    CHECK_EQ_INT(0, child.exit_code);
-    CHECK(strstr(child.output, "set_smallest_size: pixels is -1"));
-    CHECK(!strstr(child.output, "level_tests.c"));
+    check_child(&child);
 }
 
 // ---- at a border
 
 // Draws a frame in which all counts as detail times as large.
 static bool step_at(float detail) {
-    scene_api->set_detail(detail);
+    CHANGE_DETAIL(detail, detail);
     return platform_api->test_step();
 }
 
@@ -649,13 +639,28 @@ static void keeping_at_borders(void) {
     }
 
     // With the game's own set, what has no list keeps by the margin too.
-    scene_api->set_smallest_size(.5f);
+    CHANGE_DETAIL(smallest_size, .5f);
     CHECK(step_at(.55f));
     check_drawn(0, plain, full);
     CHECK(step_at(.48f));
     check_drawn(0, plain, full);
     CHECK(step_at(.44f));
     check_drawn(0, plain, none);
+
+    // By a margin of its own, and by none at the size itself both ways.
+    const struct {
+        float margin, detail;
+        cog_mesh listed, sized;
+    } by_margins[] = {
+        {.5f, 1.01f, full, full}, {.5f, .51f, full, full}, {.5f, .49f, one, none}, {.5f, .99f, one, none},
+        {0, 1.01f, full, full},   {0, .99f, one, none},    {0, 1.01f, full, full},
+    };
+    for (uint32_t i = 0; i < sizeof by_margins / sizeof *by_margins; i++) {
+        CHANGE_DETAIL(switch_margin, by_margins[i].margin);
+        CHECK(step_at(by_margins[i].detail));
+        check_drawn(0, listed, by_margins[i].listed);
+        check_drawn(0, sized, by_margins[i].sized);
+    }
 }
 
 BODY(keeping_at_borders)
@@ -664,7 +669,7 @@ TEST_CHILD(keeps_at_borders) {
     run_choosing(body_keeping_at_borders);
 }
 
-TEST(a_level_and_a_smallest_size_that_was_set_hold_to_a_tenth_below_and_come_back_at_the_size_itself) {
+TEST(a_level_and_a_smallest_size_that_was_set_hold_to_the_margin_below_and_come_back_at_the_size_itself) {
     struct test_child child;
     SPAWN(keeps_at_borders, &child);
     check_child(&child);
@@ -706,8 +711,8 @@ static void switching_by_shader(void) {
     };
     for (int i = 3; i < 5; i++)
         put(scene_world, entities[i], scene_api->smallest_size_component(), &(cog_smallest_size){50});
-    scene_api->set_detail_fade(.2f);
-    scene_api->set_detail(.95f);
+    CHANGE_DETAIL(fade, .2f);
+    CHANGE_DETAIL(detail, .95f);
     while (!find_row(0, entities[0]))
         CHECK(platform_api->test_step() && gfx_api->shader_get_state(shaders[2]) != COG_RESOURCE_FAILED);
     // Until its variant has failed.
@@ -937,7 +942,7 @@ static void choosing_for_lights(void) {
         }
     }
 
-    scene_api->set_detail_fade(.2f);
+    CHANGE_DETAIL(fade, .2f);
     CHECK(platform_api->test_step());
     check_fading(BY_CAMERA, seen, full, one);
     check_fading(LIGHT_FADING, seen, full, one);

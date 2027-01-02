@@ -59,7 +59,7 @@ cog_mesh_lods create_separate_lods(cog_mesh_layout layout, size_t vertex_size, c
     gltf_mesh_levels levels;
     cog_mesh_lod lods[COG_MESH_MAX_LODS];
     uint32_t count = 1;
-    if (gltf_mesh_levels_make(layout, vertices, indices, NULL, 0, false, &levels)) {
+    if (gltf_mesh_levels_make(layout, vertices, indices, NULL, 0, false, &gltf_default_mesh_lods_settings, &levels)) {
         count = levels.count;
         for (uint32_t i = 0; i < count; i++)
             lods[i] = (cog_mesh_lod){create_part(layout, &levels, &levels.parts[i], vertex_size), levels.pixels[i]};

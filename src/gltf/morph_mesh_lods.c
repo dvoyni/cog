@@ -24,13 +24,16 @@ bool gltf_mesh_levels_add_targets(gltf_mesh_levels *levels, const cog_mesh_layou
 }
 
 cog_mesh_lods cog_morph_mesh_lods_make(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices,
-                                       const cog_morph_target *targets, uint32_t target_count) {
-    if (!target_count) return cog_mesh_lods_make(res, layout, vertices, indices);
-    if (!res.id) return (cog_mesh_lods){};
+                                       const cog_morph_target *targets, uint32_t target_count,
+                                       const cog_mesh_lods_settings *settings) {
+    cog_mesh_lods_settings checked;
+    if (!res.id || !gltf_read_mesh_lods_settings("cog_morph_mesh_lods_make", settings, &checked))
+        return (cog_mesh_lods){};
+    if (!target_count) return cog_mesh_lods_make(res, layout, vertices, indices, &checked);
     gltf_mesh_levels levels = {};
     cog_mesh_extra extras[GLTF_MESH_MAX_LEVELS];
     if (!mesh_anim_is_moving_vertices() ||
-        !gltf_mesh_levels_make(layout, vertices, indices, targets, target_count, false, &levels) ||
+        !gltf_mesh_levels_make(layout, vertices, indices, targets, target_count, false, &checked, &levels) ||
         !gltf_mesh_levels_add_targets(&levels, &layout, targets, target_count, extras)) {
         gltf_mesh_levels_free(&levels);
         // It says what is wrong with what it refuses.

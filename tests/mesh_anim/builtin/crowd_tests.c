@@ -140,7 +140,7 @@ static void check_posed(uint32_t characters, uint32_t jobs) {
 
 static void check_crowd(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
-    scene_api->set_smallest_size(0); // the second view shows each quad under a pixel large
+    CHANGE_DETAIL(smallest_size, 0); // the second view shows each quad under a pixel large
     create_resources();
     // In both views and asked for; out of both and asked for; and out of both.
     hero = create_dressed(0, 0.5f);

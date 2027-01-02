@@ -1989,7 +1989,7 @@ On each system the sections above name, and in each browser. It checks the faces
 
 On each system the sections above name, and in each browser. It checks the terrain example, [`examples/terrain`](../examples/terrain/README.md). Build and bundle it as each system's section says, with `terrain` among the names. On a phone a tap is the click, one finger drags, and the steps with a key or the right button are left out.
 
-1. [ ] Start the example. An island in a blue sea is seen from the air: a sandy beach, grass with some 300 pines, a grey mountain with a cliff at the back, brown paths that meet in the middle, a few burnt spots, and the grey stairs of a hole right of the middle. No line and no gap shows where the four terrains meet, in the middle of the island. At the left is a dark square, `Go`, and at the bottom the buttons `Walk`, `Paint`, `Winter`, `Triplanar` and `Hide repeats`, the last one orange, and a slider under `Detail`, its thumb in the middle.
+1. [ ] Start the example. An island in a blue sea is seen from the air: a sandy beach, grass with some 300 pines, a grey mountain with a cliff at the back, brown paths that meet in the middle, a few burnt spots, and the grey stairs of a hole right of the middle. No line and no gap shows where the four terrains meet, in the middle of the island. At the left is a dark square, `Go`, and at the bottom the buttons `Walk`, `Paint`, `Winter`, `Triplanar` and `Hide repeats`, the last one orange, and two sliders, `Detail`, its thumb in the middle, and `Picture`, its thumb at the right end.
 2. [ ] Drag over the land, to all sides. The view turns with the drag, and nothing is dug.
 3. [ ] Press on `Go` above its middle and hold, then move to its sides, then below its middle. The camera flies on where it looks, turns to that side, and flies back. It stops as the button or the finger goes up.
 4. [ ] Hold W, A, S and D, then each arrow. The camera flies forward, left, back and right, and never goes into the ground.
@@ -2003,8 +2003,9 @@ On each system the sections above name, and in each browser. It checks the terra
 12. [ ] Press `Winter`. The grass is snow and the pines are white, and the paths, the craters and what was painted are where they were. Press it again: it is summer as before.
 13. [ ] Fly up to the cliff and press `Triplanar`. The land may be gone for a moment, the first time alone. Before, the rock's pattern breaks along upright lines where the cliff turns; now it has no line, and is a little softer.
 14. [ ] From the air, press `Hide repeats`, which turns blue. The land may be gone for a moment, the first time alone. The grass and the rock are now an even pattern that repeats; press it again, and no repeat catches the eye.
-15. [ ] Draw the slider to the left. The mountain and the far land grow simpler, with no gap. Draw it to the right: they are as fine as they get. No tree or stone changes.
-16. [ ] The log has `the island is shown` once, and no error and no warning.
+15. [ ] Draw `Detail` to the left. The mountain and the far land grow simpler, with no gap. Draw it to the right: they are as fine as they get. No tree or stone changes.
+16. [ ] From the air, draw `Picture` slowly to the left. From the far end nearer and nearer the grounds lose their patterns and keep their colours, with no line, and the craters and what was painted go there. At the left end all of the land is so. Press `Winter`: all of it is snow with its pattern. Press it again, and draw `Picture` to the right end: all is as it was.
+17. [ ] The log has `the island is shown` once, and no error and no warning.
 
 ## Levels of detail
 
