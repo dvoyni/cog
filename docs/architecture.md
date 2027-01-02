@@ -2421,7 +2421,7 @@ It follows the rules of Settings a game changes, in Plugins, as far as a compone
 | add | nothing |
 | multiply | white, which changes nothing behind it |
 
-Scene tells each shader how its material blends, so a shader of the game's own says nothing of it.
+Scene tells each shader how its material blends, so a shader of the game's own says nothing of it. These are all the ways a material has. A shader that makes another of them, as one that adds under `COG_GFX_BLEND_PREMULTIPLIED` by an alpha of 0, fades as that `blend` does: the fog's colour comes by as much as its alpha covers, so there by nothing, and what adds fades away.
 
 **What takes it:** everything that a pass with the camera draws by cog's shaders, and by a game's that calls for it (see below). `lit`, `unlit` and terrain work it out for each pixel. Sprites and texts do at their corners, which costs far less where many lie over each other: one that faces the camera and is up to a third of the picture wide is off by 2 hundredths at most, one of half of it by 6, and one of the whole by 19. **A long sprite that lies along the view,** as a road does, has the fog of its two ends with a straight line between: a game cuts it up, or makes it a mesh. Debug shapes take none.
 

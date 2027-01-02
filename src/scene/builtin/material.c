@@ -923,6 +923,7 @@ static scene_mesh_pipeline find_pipeline(material *m, const drawn_for *wanted, b
                                                                       .mesh_flag = v->mesh_flag,
                                                                       .is_fading = is_fading,
                                                                       .effects = effects,
+                                                                      .blend = m->desc.blend,
                                                                   });
         if (gfx_api->shader_get_state(shader) == COG_RESOURCE_PENDING) return (scene_mesh_pipeline){};
         v->drawn_with = make_pipeline(m, shader, wanted->pass, wanted->mesh, wanted->mirrored, is_fading,
