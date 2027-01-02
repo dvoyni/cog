@@ -3955,7 +3955,7 @@ For fog:
 
   Under the sea the camera's fog becomes the water's, and back. All of fog's shaders are compiled by the time the land is shown.
 - **The owner's Android phone,** a moto g06: the lines above, and whether a `most_cover` of 0 from the start keeps its frames from stopping.
-- **The weight on the web,** in ReleaseSmall by `gzip -9`: at most 2.5 KB for every game with scene, 2D and 3D, over the whole map, or it goes back to the owner.
+- **The weight on the web,** in ReleaseSmall by `gzip -9`: at most 2.5 KB for every game with scene, 2D and 3D, over the whole map, or it goes back to the owner. It came to 3.5, the mean of the examples, and the owner accepted what is needed: see [What fog costs](architecture.md#what-fog-costs).
 - **By eye:** pictures of the example on Linux, in Chromium, on macOS and in the Windows machine, by who builds it; the owner once on a desktop and once on the phone. Safari, Firefox and iPhones are written down as not seen.
 - **By hand,** items in the checklist's part on terrain.
 - **Zig** has nothing new to call by itself.

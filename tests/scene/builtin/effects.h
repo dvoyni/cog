@@ -1,5 +1,6 @@
 // What the tests of the variants drawn with shadows and in fog share beside scene_run.h: shaders and materials made of
-// a source, a light that asks for shadows, the shader by which a pass drew an entity, and the lines of a child counted.
+// a source, a light that asks for shadows, the shader by which a pass drew an entity, the text that a shader is
+// compiled from, and the lines of a child counted.
 
 #pragma once
 
@@ -48,4 +49,35 @@ static inline uint32_t count_lines(const char *output, const char *with) {
     uint32_t count = 0;
     for (const char *at = output; (at = strstr(at, with)); at++) count++;
     return count;
+}
+
+// The lines that are not blank of the last two texts compiled while gfx's hook is keep_compiled_text, the last one
+// first, and the hook that it stands in for, which whoever sets it keeps here.
+static char compiled[2][1 << 17];
+static typeof(cog_gfx_hooks.shader_compile) compile_shader;
+
+static inline cog_gfx_compiled keep_compiled_text(cog_bytes text, const cog_wgsl_reflection *reflection,
+                                                  cog_gfx_shader_gpu **gpu, cog_gfx_refusal *refusal) {
+    memcpy(compiled[1], compiled[0], sizeof *compiled);
+    char *out = compiled[0];
+    for (const char *line = text.ptr, *end = line + text.size; line < end;) {
+        const char *next = memchr(line, '\n', (size_t)(end - line));
+        next = next ? next + 1 : end;
+        if (strspn(line, " \n") < (size_t)(next - line) && out + (next - line) < compiled[0] + sizeof *compiled) {
+            memcpy(out, line, (size_t)(next - line));
+            out += next - line;
+        }
+        line = next;
+    }
+    *out = 0;
+    return compile_shader(text, reflection, gpu, refusal);
+}
+
+// Cuts from text all from the first begin on, through the first end after it: false where it has none.
+static inline bool cut_text(char *text, const char *begin, const char *end) {
+    char *at = strstr(text, begin), *last = at ? strstr(at, end) : nullptr;
+    if (!last) return false;
+    last += strlen(end);
+    memmove(at, last, strlen(last) + 1);
+    return true;
 }

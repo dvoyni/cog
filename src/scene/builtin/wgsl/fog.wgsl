@@ -22,11 +22,13 @@ fn cog_fog_get(world_position: vec3f) -> f32 {
     var at_start = scene.fog_at_camera;
 //#endif
     if scene.fog_along > 0.0 {
-        // Behind the camera's place it is below 0.
-        metres = -(scene.view * vec4f(world_position, 1.0)).z * scene.fog_along;
+        // Along the view, and behind the camera's place below 0. By a dot product: with scene.view * the place in this
+        // branch a phone takes 2 ms more for a frame, under a perspective camera too, which never comes here.
+        let back = vec3f(scene.view[0].z, scene.view[1].z, scene.view[2].z) * scene.fog_along;
+        metres = dot(way, back);
 //#if IS_FOGGED_BY_HEIGHT
         start += climb;
-        climb = -scene.view[1].z * scene.fog_along * metres * scene.fog_fall;
+        climb = -back.y * metres * scene.fog_fall;
         start -= climb;
         at_start = exp2(-max(start, 0.0));
 //#endif

@@ -77,7 +77,7 @@ The rows of a table take turns, 15 times each, a few frames a turn, since two ru
 |---|---|
 | 4 grounds, no textures, `fog-land` | the land of the rows above, from the air and from the ground, in squared fog that half hides what is 1000 m away, and by height, full up to 200 m and halving every 40 m above, as the camera stands over it or in it. "The background kept clear" is that fog with `keep_clear_color`, so what is more without it is the background's |
 | a sky first, `fog-land` | the same in front of a sky round the camera that takes no fog and is drawn first, by which the background is drawn over the whole viewport, and under the land too. A kept depth does the same. Told against the same sky with no fog |
-| sprites over the whole screen, `fog-sprites` | 40, or 16 on Android, one behind another from 20 to 600 m away, each seen through |
+| sprites over the whole screen, `fog-sprites` | 40, or 16 on Android, one behind another from 20 to 600 m away, each seen through. Its background in fog by height is drawn whole and under them all, which "the background kept clear" spares it |
 | as fog comes on, `fog-start` | a small scene in which the camera is given fog: the usual frame before, the longest one after, and how long until everything is drawn in fog. Each of cog's shaders is timed alone, and all five at once. In "a fog of 0 before" the camera had that fog from the start, with a `most_cover` of 0, which is then raised, so there is nothing to wait for |
 
 - **In `fog-start`** each material has a shader no driver has seen, since a driver keeps what it once compiled, so these are a player's first start. Materials that differ by their colours and pictures alone share one. These times are the processor's, so they want a quiet machine.

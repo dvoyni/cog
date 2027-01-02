@@ -2020,19 +2020,10 @@ static void clear_viewport(const cog_gfx_targets *targets, bool color, bool dept
 static void draw_fog_background(cog_scene scene, const cog_gfx_targets *targets, const layout *l, cog_vec4 color,
                                 bool is_hidden, const char *call) {
     if (!l->buffer.id) return;
-    const view *v = &l->v;
-    struct {
-        cog_vec4 color, places[3];
-    } background = {.color = color};
-    const cog_mat4 world = scene_entity_world_transform(scene_get_world(scene, call), v->camera);
-    // A perspective view widens by as much as it reaches.
-    const float reach = v->fog.along > 0 ? 1 : v->fog.far;
-    for (int i = 0; i < 3; i++) {
-        const cog_vec3 place = cog_mat4_transform_point(
-            world, (cog_vec3){(i == 1 ? 3 : -1) * reach / v->projection.m[0],
-                              (i == 2 ? 3 : -1) * reach / v->projection.m[5], -v->fog.far});
-        background.places[i] = (cog_vec4){place.x, place.y, place.z};
-    }
+    const struct {
+        cog_vec4 color;
+        cog_mat4 view_to_world;
+    } background = {color, scene_entity_world_transform(scene_get_world(scene, call), l->v.camera)};
     gfx_api->set_pipeline(get_clear_pipeline(targets, (clear_pipeline){.in_fog = true, .is_hidden = is_hidden}));
     gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = l->buffer, .size = sizeof(gpu_scene)});
     // The rest of what cog:wgsl/scene declares, none of it read.

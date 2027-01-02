@@ -25,36 +25,7 @@ static const char terrain_wgsl[] = {
 #embed "../../../src/terrain/builtin/wgsl/terrain_shader.wgsl"
     , 0};
 
-static char compiled[1 << 17]; // the last text compiled, without its blank lines
-static typeof(cog_gfx_hooks.shader_compile) compile_shader;
-
-static cog_gfx_compiled keep_text(cog_bytes text, const cog_wgsl_reflection *reflection, cog_gfx_shader_gpu **gpu,
-                                  cog_gfx_refusal *refusal) {
-    size_t size = 0;
-    for (const char *line = text.ptr, *end = line + text.size; line < end;) {
-        const char *next = memchr(line, '\n', (size_t)(end - line));
-        next = next ? next + 1 : end;
-        const size_t length = (size_t)(next - line);
-        if (strspn(line, " \n") < length && size + length < sizeof compiled) {
-            memcpy(compiled + size, line, length);
-            size += length;
-        }
-        line = next;
-    }
-    compiled[size] = 0;
-    return compile_shader(text, reflection, gpu, refusal);
-}
-
-// Cuts from text all from begin on, through the first end after it: false where it has none.
-static bool cut(char *text, const char *begin, const char *end) {
-    char *at = strstr(text, begin), *last = at ? strstr(at, end) : nullptr;
-    if (!last) return false;
-    last += strlen(end);
-    memmove(at, last, strlen(last) + 1);
-    return true;
-}
-
-// Compiles wgsl for land with all that it may have, its text then in compiled.
+// Compiles wgsl for land with all that it may have, its text then the first of compiled.
 static void compile(const char *wgsl, bool is_fogged) {
     static const char *const defines[] = {
         "HAS_BASE_COLOR_TEXTURE", "HAS_NORMAL_TEXTURE", "HAS_METALLIC_ROUGHNESS_TEXTURE", "HAS_HEIGHT_TEXTURE",
@@ -69,25 +40,25 @@ static void check_text(void) {
     make_scene_clearing_to((cog_color){});
     terrain_embed();
     compile_shader = cog_gfx_hooks.shader_compile;
-    cog_gfx_hooks.shader_compile = keep_text;
+    cog_gfx_hooks.shader_compile = keep_compiled_text;
     compile(terrain_wgsl, true);
-    CHECK(strstr(compiled, "(1.0 - saturate(ground_material.out_of_fog))"));
+    CHECK(strstr(compiled[0], "(1.0 - saturate(ground_material.out_of_fog))"));
 
     // The shader as it would be had fog never been written into it.
-    static char unfogged[sizeof terrain_wgsl], without[sizeof compiled];
+    static char unfogged[sizeof terrain_wgsl];
     strcpy(unfogged, terrain_wgsl);
-    CHECK(cut(unfogged, "#include cog:wgsl/fog", "\n"));
+    CHECK(cut_text(unfogged, "#include cog:wgsl/fog", "\n"));
     char *fogged = strstr(unfogged, "//#if IS_FOGGED\n");
-    CHECK(fogged && cut(fogged, "//#if IS_FOGGED", "//#else\n") && cut(fogged, "//#endif", "\n"));
+    CHECK(fogged && cut_text(fogged, "//#if IS_FOGGED", "//#else\n") && cut_text(fogged, "//#endif", "\n"));
     compile(unfogged, false);
-    strcpy(without, compiled);
     compile(terrain_wgsl, false);
     static const char *const functions[] = {"fn cog_fog_get(", "fn cog_fog_mix(", "fn cog_fog(", "fn cog_fog_far("};
-    for (int i = 0; i < 4; i++) CHECK(cut(compiled, functions[i], "\n}\n"));
-    CHECK(strcmp(compiled, without) == 0);
+    for (int i = 0; i < 4; i++) CHECK(cut_text(compiled[0], functions[i], "\n}\n"));
+    CHECK(strcmp(compiled[0], compiled[1]) == 0);
     // All there is of it then is declared alone: CogScene's numbers and the var, each by every variant.
-    CHECK(cut(compiled, "fog_start: f32,", "fog_at_camera: f32,") && cut(compiled, "out_of_fog: f32", "\n"));
-    CHECK(!strstr(compiled, "fog") && !strstr(compiled, "FOG"));
+    CHECK(cut_text(compiled[0], "fog_start: f32,", "fog_at_camera: f32,"));
+    CHECK(cut_text(compiled[0], "out_of_fog: f32", "\n"));
+    CHECK(!strstr(compiled[0], "fog") && !strstr(compiled[0], "FOG"));
     cog_gfx_hooks.shader_compile = compile_shader;
 }
 
