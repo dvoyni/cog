@@ -7,19 +7,59 @@
 #include "gltf/gltf.h"
 #include "gltf/mesh_levels.h"
 
+#include <float.h>
 #include <inttypes.h>
+#include <stddef.h>
 #include <stdio.h>
+#include <string.h>
 
-static cog_gltf_settings settings = {.make_mesh_lods = true, .mesh_lods = gltf_default_mesh_lods_settings};
+// The lumens of a watt, by which glTF's lux and candela are Blender's watts again: its exporter's own number.
+constexpr float lumens_per_watt = 683;
+
+static cog_gltf_settings settings = {
+    .make_mesh_lods = true,
+    .mesh_lods = gltf_default_mesh_lods_settings,
+    .light_scale = 1 / lumens_per_watt,
+    .light_range_end = 0.01f,
+    .least_glass_cover = 0.25f,
+    .curve_rate = 60,
+};
 static cog_mutex lock; // of settings
+
+// Each of its numbers, whose trait has the same name: from least to most, as told ends a refusal.
+typedef struct number_range {
+    const char *name;
+    size_t offset;
+    float least, most;
+    const char *told;
+} number_range;
+
+#define FIELD(field) #field, offsetof(cog_gltf_settings, field)
+
+static const number_range number_ranges[] = {
+    {FIELD(light_scale), 0, FLT_MAX, "of 0 or more"},
+    {FIELD(light_range_end), FLT_MIN, 1, "above 0 and up to 1"},
+    {FIELD(least_glass_cover), 0, 1, "from 0 to 1"},
+    {FIELD(curve_rate), FLT_MIN, FLT_MAX, "above 0"},
+};
 
 // Whether each field of given is in its range. Otherwise false, with the first that is not in problem, which has room for
 // GLTF_PROBLEM_SIZE bytes and begins with the field's name, as it is in a model's traits: "mesh_lods.errors[1] is ...".
 static bool check_settings(const cog_gltf_settings *given, char *problem) {
     char of_mesh_lods[GLTF_PROBLEM_SIZE];
-    if (gltf_check_mesh_lods_settings(&given->mesh_lods, of_mesh_lods)) return true;
-    snprintf(problem, GLTF_PROBLEM_SIZE, "mesh_lods.%s", of_mesh_lods);
-    return false;
+    if (!gltf_check_mesh_lods_settings(&given->mesh_lods, of_mesh_lods)) {
+        snprintf(problem, GLTF_PROBLEM_SIZE, "mesh_lods.%s", of_mesh_lods);
+        return false;
+    }
+    for (size_t i = 0; i < sizeof number_ranges / sizeof *number_ranges; i++) {
+        const number_range *range = &number_ranges[i];
+        const float number = *(const float *)((const char *)given + range->offset);
+        if (number >= range->least && number <= range->most) continue;
+        snprintf(problem, GLTF_PROBLEM_SIZE, "%s is %g, not a finite number %s", range->name, (double)number,
+                 range->told);
+        return false;
+    }
+    return true;
 }
 
 void cog_gltf_loader_set_settings(const cog_gltf_settings *given) {
@@ -73,6 +113,13 @@ static uint32_t read_count(cog_json *in, const char *name) {
 static void check_read(cog_json *in, const cog_gltf_settings *given) {
     char problem[GLTF_PROBLEM_SIZE];
     if (!check_settings(given, problem)) cog_json_fail(in, "%s", problem);
+}
+
+void gltf_read_number_trait(cog_json *in, const char *name, cog_gltf_settings *given) {
+    const number_range *range = number_ranges;
+    while (strcmp(range->name, name) != 0) range++;
+    *(float *)((char *)given + range->offset) = read_number(in, name);
+    check_read(in, given);
 }
 
 static void read_errors(cog_json *in, cog_gltf_settings *given) {

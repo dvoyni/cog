@@ -6,6 +6,11 @@
 
 #include "cog.h"
 
+// Reads the trait of that name, a number of settings', the value due, over that field of settings, which are in their
+// range and stay so where nothing is wrong. A wrong value is a problem of in's that names it: "curve_rate is 0, not a
+// finite number above 0".
+void gltf_read_number_trait(cog_json *in, const char *name, cog_gltf_settings *settings);
+
 // Reads the trait "mesh_lods", the value due, over that field of settings, which are in their range and stay so where
 // nothing is wrong. A wrong value is a problem of in's that names its key, "mesh_lods.errors[1] is 0.01, not above 0.02,
 // the one before it", and an unknown key a warning, which begins with place: "\"hero.glb.traits\": ".
