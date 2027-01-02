@@ -189,6 +189,9 @@ bool cog_gfx_frame_end(bool submit);
 // texture.
 WGPURenderPassEncoder cog_gfx_pass_begun(void);
 
+// Tells that something is drawn in the pass begun, so that Metal resolves all of it (gpu_frame.c).
+void cog_gfx_tell_drawn(void);
+
 // The frame's command encoder, which passes and compute dispatches are encoded into in turn: NULL outside the render
 // callback.
 WGPUCommandEncoder cog_gfx_frame_encoder(void);

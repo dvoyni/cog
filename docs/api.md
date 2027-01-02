@@ -540,6 +540,7 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:shaders/terrain` | shader | a terrain's, painted by its splat maps with a material's set of grounds, and far away by its colour picture where it has one, through `cog:wgsl/ground` and lit through `cog:wgsl/lighting`, with a pass named `depth` too, which has a fragment stage only where there are holes to cut; there, as terrain's others here are, once `terrain_api->create`, `terrain_api->get`, the loading of a terrain's file or, with terrain registered, `scene_api->update` has first run |
 | `cog:shaders/debug` | shader | debug lines and text, for `scene_api->draw_debug`; not a material shader |
 | `cog:shaders/clear` | shader | a camera's clear over a viewport that leaves part of its target out, for `scene_api->render_forward`; not a material shader |
+| `cog:shaders/fog_background` | shader | what a camera clears to, in its `cog_fog` that thins with height, over its viewport, for `scene_api->render_forward` and for a pass with `fogs_background`; not a material shader |
 | `cog:shaders/morph_dispatch`, `cog:pipelines/morph_dispatch` | shader, pipeline | the compute dispatch that moves vertices by morph targets, there once the first mesh with targets is made; not a material shader |
 | `cog:wgsl/scene` | WGSL source | group 0 of the scene shader contract: `CogScene`, `CogAnimation`, `CogAnimations`, `CogLight`, their bindings and the mirror's helpers |
 | `cog:wgsl/lighting` | WGSL source | the metallic-roughness lighting functions of `cog:shaders/lit` |
@@ -550,11 +551,12 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:wgsl/skin` | WGSL source | `cog_skin`, the matrix an instance's joints bend a vertex by; it includes `cog:wgsl/moved` |
 | `cog:wgsl/face_camera` | WGSL source | `cog_face_camera`, an entity's world transform turned so that its card, a flat mesh, faces the camera, and `cog_face_camera_fully`, the same about all axes; it includes `cog:wgsl/scene` |
 | `cog:wgsl/fade` | WGSL source | `cog_fade`, which drops the pixels that one of two levels of detail leaves to the other while an entity fades between them, or those that one too small to be drawn has lost; it includes `cog:wgsl/scene` |
+| `cog:wgsl/fog` | WGSL source | `cog_fog`, a colour in the fog of the pass's camera, and the two it is made of, `cog_fog_get`, how much fog there is at a place, and `cog_fog_mix`, a colour in so much, and `cog_fog_far`, a sky's in that of the far plane; it includes `cog:wgsl/scene` |
 | `cog:wgsl/packed_normal` | WGSL source | `cog_pack_normal` and `cog_unpack_normal`, a normal in 4 bytes, as a `cog_moved_vertex` has it, and `cog_no_normal`; with no binding, for a compute shader that writes moved vertices too |
 | `cog:wgsl/sprite` | WGSL source | `CogSprite`, an entity's `cog_sprite_data`, its binding in group 0, the atlas in group 3, and functions for its place, color, UV, 9-slice, wrapping and flipbook frame |
 | `cog:wgsl/text` | WGSL source | `CogText`, an entity's `cog_text_data`, its binding in group 0, the font's and the icons' atlases in group 3, and functions for SDF, bitmap and pixel glyphs and for icons |
 | `cog:wgsl/terrain` | WGSL source | `cog_terrain_place`, where a vertex of a terrain stands in the world, `cog_terrain_normal`, the land's smooth normal at a pixel, for the fragment stage in uniform control flow, `cog_terrain_splat`, a `CogSplat`, the numbers in the material's set of the grounds there and their weights, which add up to 1, `COG_SPLAT_GROUNDS` of each, 4, or 8 for a terrain with two splat maps, called as `cog_terrain_normal` is, `cog_terrain_picture`, its colour picture's colour, linear, and in `a` how much of the grounds' place it takes, 0 near by and without one, called so too, `cog_terrain_cut_holes`, which discards a fragment in a hole, called after anything taking derivatives, and terrain's bindings in group 3; it includes `cog:wgsl/scene` |
-| `cog:wgsl/ground` | WGSL source | `cog_ground_place`, how the grounds lie at a pixel, for the fragment stage in uniform control flow, `cog_ground_blend`, the blend of any `texture_2d_array<f32>` with a layer for each ground, `cog_ground_blend_normals`, the land's normal with an array of normal maps on it, `cog_ground_weigh`, a splat with its weights changed by the grounds' heights, and bindings 0 and 1 of group 1, `ground_material`, a `CogGroundMaterial`, the struct of the vars `repeat_every`, `height_blend` and `triplanar_sharpness`, and `material_sampler`; the features `HIDE_REPEATS` and `TRIPLANAR` of a shader that includes it are read here; it includes `cog:wgsl/terrain` and `cog:wgsl/lighting` |
+| `cog:wgsl/ground` | WGSL source | `cog_ground_place`, how the grounds lie at a pixel, for the fragment stage in uniform control flow, `cog_ground_blend`, the blend of any `texture_2d_array<f32>` with a layer for each ground, `cog_ground_blend_normals`, the land's normal with an array of normal maps on it, `cog_ground_weigh`, a splat with its weights changed by the grounds' heights, and bindings 0 and 1 of group 1, `ground_material`, a `CogGroundMaterial`, the struct of the vars `repeat_every`, `height_blend`, `triplanar_sharpness` and `out_of_fog`, and `material_sampler`; the features `HIDE_REPEATS` and `TRIPLANAR` of a shader that includes it are read here; it includes `cog:wgsl/terrain` and `cog:wgsl/lighting` |
 | `cog:sprites/white` | sprite | 1×1 white, in an atlas of its own, so a `cog_sprite` of it in a colour draws a rectangle of its size in that colour; ready from the first update |
 | `cog:materials/default` | material | `cog:shaders/lit`, white; used by an entity with a mesh and no material |
 | `cog:materials/terrain` | material | `cog:shaders/terrain`, white and rough; given to an entity with a `cog_terrain` and no material |
@@ -566,9 +568,10 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 
 The built-in scene shaders read group 1 of their materials by these names. A binding left unset takes its default, and values are linear:
 
-- `material`: a uniform struct with these fields in this order: `base_color: vec4<f32>`, default white; for `cog:shaders/lit` also `emissive: vec3<f32>`, default black, `metallic: f32`, default 0, `roughness: f32`, default 1, and `normal_scale: f32` and `occlusion_strength: f32`, default 1, where lit reads 0 as 1, so data that leaves them zero draws right: 48 bytes, `CogLitMaterial` of `cog:wgsl/material`, which a custom shader may include for its own `material`. So `cog:materials/default` is matte white, not glTF's dark metal.
+- `material`: a uniform struct with these fields in this order: `base_color: vec4<f32>`, default white; for `cog:shaders/lit` also `emissive: vec3<f32>`, default black, `metallic: f32`, default 0, `roughness: f32`, default 1, and `normal_scale: f32` and `occlusion_strength: f32`, default 1, where lit reads 0 as 1, so data that leaves them zero draws right, and `out_of_fog: f32`, below: 48 bytes, `CogLitMaterial` of `cog:wgsl/material`, which a custom shader may include for its own `material`. A shader that includes it and is to heed its `out_of_fog` multiplies what `cog_fog_get` gives by `1.0 - material.out_of_fog`, since `cog_fog` knows of no material. So `cog:materials/default` is matte white, not glTF's dark metal.
 - `base_color_texture`, default white; for lit also `metallic_roughness_texture`, with roughness in G and metallic in B as glTF has them, default white, `normal_texture`, in tangent space, default flat, whose Z lit works out from its X and Y, so that one of two channels works, `emissive_texture`, times `emissive`, default white, and `occlusion_texture`, whose R darkens the ambient light alone, default white. One left unset is not sampled at all. The first time one is set on a material already drawn, its meshes may be missing for a few frames; `cog:textures/white` or `cog:textures/black` set from the start counts as set and avoids it. One that reads FAILED, its image missing, not decoded or unloaded, is drawn as its default. A mesh without UV draws without these textures, and one without normals, UV or tangents without `normal_texture`; lit shades a mesh without normals flat, each triangle by its own normal.
 - `material_sampler`, for every texture above; default `cog:samplers/linear_repeat`.
+- `out_of_fog: f32`, how much of a camera's `cog_fog` the surface is spared, from 0, the default, all the fog, to 1, none; one outside that counts as the nearest in it. It is a var, set by `scene_api->material_set_var(material, "out_of_fog", (float[]){0.7f}, 1)` or in a material's file, which changes while the game runs and compiles nothing. For `cog:shaders/lit` it is the last field of `material`, so a struct given whole gives it too; for `cog:shaders/unlit` it is a uniform of its own, and `material` is the 16 bytes of `base_color`.
 - Where the material's desc has an `alpha_cutoff`, both leave out the fragments whose alpha is below it: the alpha of `material`'s `base_color` times `base_color_texture`'s, the vertex colour's and the entity's `cog_tint`'s.
 - Under the feature `FACE_CAMERA` both turn a card, a flat mesh with plain normals, to the camera, about the world's upright axis alone, as `cog_face_camera` below does, its normals and tangents with it; a mesh without normals stays as it is. Under `FACE_CAMERA_FULLY` they turn it about all axes, its top to the top of the view, as `cog_face_camera_fully` does. A material with both features has the full turn.
 - A material is a shader, its state and its own bindings, with no atlas. Sprite and text materials, scene's own and custom ones, read the atlas from group 3, `cog_atlas`, a `texture_2d_array<f32>` with a layer per page, and `cog_atlas_sampler`, which `cog:wgsl/sprite` and `cog:wgsl/text` declare. Scene binds them itself for each batch, its sprites' atlas or its text's font's, with a sampler of the atlas's filter, nearest for pixel art and pixel fonts, so one material serves every atlas, and a batch breaks where the atlas changes. For a text it binds its icons' atlas beside them the same way, `cog_icon_atlas` and `cog_icon_atlas_sampler`, which `cog:wgsl/text` alone declares, `cog:sprites/white`'s where the text has none, and a batch breaks where that one changes too. A render pipeline's own group 2 stays its own beside it.
@@ -585,9 +588,11 @@ The built-in scene shaders read group 1 of their materials by these names. A bin
 
 `cog:wgsl/fade` includes `cog:wgsl/scene` and fades a mesh from one level of detail into the next on a custom shader as `cog:shaders/lit` does, by one call in the fragment stage, after anything that takes derivatives: `cog_fade(instance, position.xy);`, with the fragment's `@builtin(position)` and the instance, which the vertex stage passes on flat. While an entity fades scene draws both levels, each in the variant with the flag `IS_FADING`, and each keeps the pixels that the other drops, told by blue noise fixed to the screen. What gets too small to be drawn goes alone, in the same variant, and loses pixels by the same noise. The call tests the flag itself and does nothing without it, so what does not fade has no `discard` of it. A shader that does not call it has its levels switched at once. It writes no alpha, so blended materials fade by it too.
 
-`cog:shaders/terrain` reads these of its material, each an array with a ground's number as its layer, and each only where it is set: `base_color_texture`, white where it is not, `normal_texture`, `metallic_roughness_texture`, rough and no metal where it is not, whose red darkens the ambient light under the feature `OCCLUSION`, and `height_texture`, whose red is how high a ground stands, by which grounds meet as sharply as `height_blend` says; under the feature `HIDE_REPEATS` each is read a second time, laid larger; ground steeper than 45° is laid from the side, from the nearest of 8 directions, or under the feature `TRIPLANAR` mixed from up to three sides; `material_sampler`, as the shaders above; and `ground_material`, a uniform struct with these fields in this order, each of which `scene_api->material_set_var` sets by its own name, and which has its default where it is not set, in a game's shader over `cog:wgsl/ground` too: `repeat_every`, 256 numbers, how many metres of land one copy of each ground's textures covers, 4 where it is 0 or not set; `height_blend: f32`, default 12, the power of 2 that a whole height multiplies a ground's weight by, so that at 0 grounds meet by the splat maps alone; and `triplanar_sharpness: f32`, default 4, above 0 and at most 64, the power that how much the land faces each side is raised to under `TRIPLANAR`.
+`cog:wgsl/fog` includes `cog:wgsl/scene` and gives a custom shader the fog of its pass's camera, as `cog:shaders/lit` and `cog:shaders/unlit` have it, by one call, last in the fragment stage, after the light and what glows: `return cog_fog(color, world_position);`, with the colour linear and the fragment's place in the world. The alpha stays as it was. Where the camera has a `cog_fog` scene draws by the variant with the flag `IS_FOGGED`, which the call tests itself, and without it the colour comes back as it is, so one shader serves every camera. It fades a colour by its material's `blend`, which scene tells it beside that flag, so the shader says nothing of it: to the fog's colour where the material does not blend, or by alpha or premultiplied alpha, covering as much of what is behind it as before, to nothing where it adds, and to white, which changes nothing, where it multiplies. `cog_fog_get(world_position)`, how much fog there is at a place, from 0 to 1, in either stage, and `cog_fog_mix(color, fog)`, the colour in so much fog, in the fragment stage, are the two it is made of. The first called in the vertex stage, and passed on, costs far less, as `cog:shaders/sprite` and `cog:shaders/text` do it, and is right for what faces the camera and is up to about a third of the picture wide. A shader that calls none of them stays clear in the fog. All test the feature `NO_FOG`, by which a material of a shader with this include, sprites' and texts' among them, takes no fog, and is compiled once for passes with fog and without.
 
-Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own. Scene embeds its own, `cog:wgsl/scene`, `cog:wgsl/lighting`, `cog:wgsl/shadows`, `cog:wgsl/material`, `cog:wgsl/moved`, `cog:wgsl/packed_normal`, `cog:wgsl/morph`, `cog:wgsl/skin`, `cog:wgsl/face_camera`, `cog:wgsl/fade`, `cog:wgsl/sprite` and `cog:wgsl/text`, through `gfx_api->embed_wgsl` at its first call that may need them, `scene_api->create`, `scene_api->mesh_get`, `scene_api->material_create` or `scene_api->material_get`: a game's shader including them is created after one of those. terrain embeds `cog:wgsl/terrain` and `cog:wgsl/ground` the same way, and `cog:shaders/terrain` with them, at the first `terrain_api->create`, `terrain_api->get`, terrain's file loaded or `scene_api->update` once it is registered: a material's file on that shader is had after a terrain, not before.
+`cog:shaders/terrain` reads these of its material, each an array with a ground's number as its layer, and each only where it is set: `base_color_texture`, white where it is not, `normal_texture`, `metallic_roughness_texture`, rough and no metal where it is not, whose red darkens the ambient light under the feature `OCCLUSION`, and `height_texture`, whose red is how high a ground stands, by which grounds meet as sharply as `height_blend` says; under the feature `HIDE_REPEATS` each is read a second time, laid larger; ground steeper than 45° is laid from the side, from the nearest of 8 directions, or under the feature `TRIPLANAR` mixed from up to three sides; `material_sampler`, as the shaders above; and `ground_material`, a uniform struct with these fields in this order, each of which `scene_api->material_set_var` sets by its own name, and which has its default where it is not set, in a game's shader over `cog:wgsl/ground` too: `repeat_every`, 256 numbers, how many metres of land one copy of each ground's textures covers, 4 where it is 0 or not set; `height_blend: f32`, default 12, the power of 2 that a whole height multiplies a ground's weight by, so that at 0 grounds meet by the splat maps alone; `triplanar_sharpness: f32`, default 4, above 0 and at most 64, the power that how much the land faces each side is raised to under `TRIPLANAR`; and `out_of_fog: f32`, default 0, how much of a camera's `cog_fog` the land is spared, as `cog:shaders/lit` has it: 1040 bytes in all. The land takes that fog for each pixel, and under the feature `NO_FOG` none. A game's shader over `cog:wgsl/ground` takes fog by `cog:wgsl/fog`, and heeds the var by multiplying what `cog_fog_get` gives by `1.0 - saturate(ground_material.out_of_fog)`.
+
+Built-in meshes have position, normal, UV and tangent, at the locations the built-in shaders read (see scene). WGSL sources are for `#include`; they are not shaders on their own. Scene embeds its own, `cog:wgsl/scene`, `cog:wgsl/lighting`, `cog:wgsl/shadows`, `cog:wgsl/material`, `cog:wgsl/moved`, `cog:wgsl/packed_normal`, `cog:wgsl/morph`, `cog:wgsl/skin`, `cog:wgsl/face_camera`, `cog:wgsl/fade`, `cog:wgsl/fog`, `cog:wgsl/sprite` and `cog:wgsl/text`, through `gfx_api->embed_wgsl` at its first call that may need them, `scene_api->create`, `scene_api->mesh_get`, `scene_api->material_create` or `scene_api->material_get`: a game's shader including them is created after one of those. terrain embeds `cog:wgsl/terrain` and `cog:wgsl/ground` the same way, and `cog:shaders/terrain` with them, at the first `terrain_api->create`, `terrain_api->get`, terrain's file loaded or `scene_api->update` once it is registered: a material's file on that shader is had after a terrain, not before.
 
 ### Metrics
 
@@ -3803,7 +3808,8 @@ typedef struct cog_material_sampler { const char *name; cog_gfx_sampler sampler;
 // Joints, 4 a vertex, are UINT8X4 or UINT16X4, and their weights any of those formats of 4 components: unlit and lit
 // bend a mesh that has both, by the matrices a subscriber of COG_SCENE_DRAW_HOOK gives its entity. Under the feature
 // FACE_CAMERA both turn a card, a flat mesh with normals, to the camera, about the world's upright axis alone, and under
-// FACE_CAMERA_FULLY, which goes before it, about all axes, its top to the view's.
+// FACE_CAMERA_FULLY, which goes before it, about all axes, its top to the view's. Under the feature NO_FOG a material of
+// any of them, or of any shader that includes cog:wgsl/fog, takes none of its camera's cog_fog.
 // Any shader, cog's or a game's, is compiled once for each set of the flags it tests that what it draws has: a variant.
 // A flag counts where an #if tests it, or a #const gives it a default, in the shader or in what it includes, so a
 // shader that tests none is compiled once. From the mesh: HAS_NORMAL, HAS_UV, HAS_TANGENT, HAS_COLOR, HAS_JOINTS and
@@ -3903,6 +3909,14 @@ typedef struct cog_material_desc {
 //   next, as lit and unlit do: it discards a fragment, whose @builtin(position) is position, that is the other level's,
 //   called in the fragment stage after anything taking derivatives, under the flag IS_FADING, which scene sets for what
 //   fades.
+//   #include cog:wgsl/fog gives cog_fog(color, world_position), a linear colour in the fog of the pass's camera at a
+//   place in the world, its alpha as it was, and the colour itself where there is no fog: called last in the fragment
+//   stage, after the light and what glows, as lit and unlit do. What blends by COG_GFX_BLEND_ADD
+//   fades to nothing in it and by COG_GFX_BLEND_MULTIPLY to white, all else to the fog's colour. It is made of two,
+//   cog_fog_get(world_position), how much fog there is, 0 to 1, in either stage, and cog_fog_mix(color, fog), the
+//   colour in so much, in the fragment stage: the first in the vertex stage costs far less, as sprites and texts do it.
+//   For a sky cog_fog_far(color, direction) gives the colour in the fog of what stands at the far plane that way from
+//   the camera. A shader that calls none of them stays clear, and of one that does, a material with the feature NO_FOG.
 
 // Cameras: entities carrying cog_camera. The camera entity's world transform places it; it looks down its -Z axis, +Y up.
 // A zero-filled cog_camera is a perspective camera that clears to black. Aspect comes from the viewport's pixel size.
@@ -3921,6 +3935,33 @@ typedef struct cog_camera {
     bool            keep_color;     // don't clear color: draw over what is there
     bool            keep_depth;     // don't clear depth: test against the earlier cameras' on the target this frame
 } cog_camera;
+
+// How fog grows with distance.
+typedef enum cog_fog_form {
+    COG_FOG_SQUARED,       // what is near stays clear, and then it comes quickly
+    COG_FOG_EXPONENTIAL,   // thick from the first step, and long in closing
+    COG_FOG_LINEAR,        // as much with every metre, and all at twice half_distance, less start
+} cog_fog_form;
+
+// A component on a camera's entity: what it sees fades into color with distance. A camera without one has no fog. Every
+// number means what it says, 0 among them, so one of all zeros is a camera with none: in code begin from
+// scene_api->get_default_fog(). A number out of its range counts as the nearest in it, and one not finite as its
+// default. A field that a prefab's file leaves out has the default, which is beside each. All may change at every frame:
+// a shader is compiled for it only as a camera first has fog, and as thinning goes from 0 or to it.
+typedef struct cog_fog {
+    cog_fog_form form;         // COG_FOG_SQUARED
+    float     half_distance;   // metres from the camera at which a thing is half hidden, above 0; 250. Of an orthographic
+                               // camera, here and below, metres along its view from its own place
+    float     start;           // metres from the camera before which there is no fog, 0 or more; 0
+    float     most_cover;      // the most of a thing that fog covers, 0 to 1; 1, and 0 = no fog
+    cog_color color;           // its alpha is not looked at; {188, 203, 220, 255}, a pale blue
+    float     level;           // the height, in the world's Y, up to which fog is full; 0
+    float     thinning;        // metres above level over which fog halves, 0 or more; 0 = the same at every height
+    bool      keep_clear_color;   // the background takes no fog; false
+} cog_fog;
+
+COG_STATIC_ASSERT(sizeof(cog_fog) == 32 && offsetof(cog_fog, color) == 16 && offsetof(cog_fog, keep_clear_color) == 28,
+                  "cog_fog's layout");
 
 // Lights: entities carrying cog_light. The world transform scene_api->update derives places it, so its entity needs
 // cog_transform; directional and spot lights shine down its -Z axis.
@@ -4188,7 +4229,8 @@ typedef enum cog_scene_level_choice {
     COG_SCENE_LEVEL_SIMPLEST     // the last level in the list that has a mesh, at any distance
 } cog_scene_level_choice;
 
-// A pass of a render pipeline, which scene_api->draw draws and scene_api->draw_debug draws the debug shapes of.
+// A pass of a render pipeline, which scene_api->draw draws and scene_api->draw_debug draws the debug shapes of. What it
+// draws is in its camera's cog_fog; one with matrices of its own has none, nor has one named "depth".
 typedef struct cog_scene_pass {
     const char     *name;              // entry points vs_<name> and fs_<name>; a material whose shader lacks the first
                                        // is skipped. "depth" is for what is solid: blended materials, those with
@@ -4215,6 +4257,9 @@ typedef struct cog_scene_pass {
     float depth_bias;         // cog_gfx_pipeline_desc's two, for everything drawn: 0 = none. Finite, and not
                               // to be changed at every frame, since each material keeps a pipeline for each
     float depth_bias_slope;
+    bool  fogs_background;    // where its camera has cog_fog, what targets.color[0] is cleared to takes the fog of the
+                              // camera's far plane, over the camera's viewport. Nothing where that target is not
+                              // cleared, where the fog has keep_clear_color, and in a pass with no camera
 } cog_scene_pass;
 
 // How a shadow's edge is read: samples by samples of the map round the point, spacing apart, each blending 4 texels.
@@ -4671,10 +4716,10 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
     // where the field is i32 or u32; an array is filled number by number, whatever its step, from its first, and what
     // is beyond count stays. The rest of the struct stays too. What was never set is the default of cog's shader, or of
     // its struct in a game's own, as CogLitMaterial has them, and else 0. Every entity with the material has it from the
-    // next frame drawn.
-    // Held while the material or its shader loads; then, or at once, a name the shader does not have or two structs
-    // have, a matrix, one in a uniform bound to a buffer, and a count that is more than it holds are each logged, and
-    // change nothing.
+    // next frame drawn. lit, unlit and the shader of terrains have "out_of_fog" too, how much of a camera's fog a thing
+    // is spared, 0 to 1. Held while the material or its shader loads; then, or at once, a name the shader does not have
+    // or two structs have, a matrix, one in a uniform bound to a buffer, and a count that is more than it holds are
+    // each logged, and change nothing.
     COG_THREADSAFE void (*material_set_var)(cog_material material, const char *name, const float *values, uint32_t count);
     // material's binding of group 1 named name, as material_set_binding, material_set_var or its file set it, its data
     // valid until the next change of the material. False, with *bind zeroed, where none is set, or not yet, as the
@@ -4759,6 +4804,9 @@ The default render and the debug update, which `cog_run` and `cog_test_run` call
     // them out, copied, and zeros past their end. Called once, before a shader with the struct is made. Refused, with the
     // last error, for a NULL type, and for values that are empty.
     COG_THREADSAFE void (*material_set_struct_defaults)(const char *type, cog_bytes values);
+
+    cog_component (*fog_component)(void);              // cog_fog's, on a camera's entity
+    COG_THREADSAFE cog_fog (*get_default_fog)(void);   // the defaults beside cog_fog's fields
 } cog_scene_api;
 ```
 

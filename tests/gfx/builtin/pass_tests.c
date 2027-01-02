@@ -1,9 +1,10 @@
 // Passes (api.md, Passes and Drawing; architecture.md, Graphics, Passes and drawing): a pass outside the render
 // callback, in this process; then, each in a child stepping an offscreen cog_test_run and read through probe pixels,
 // four colour outputs into four targets, draws into a mip, an array layer, a cube face and a 3D slice sampled later,
-// depth cleared, tested and kept, a four-sample triangle resolved, a depth-only pipeline's depth tested later, and one
-// with a colour target writing depth alone in a pass drawing colour, the viewport and scissor, a draw sampling a
-// texture its pass renders into, and refused passes while the frame's other passes draw.
+// depth cleared, tested and kept, a four-sample triangle resolved, a kept colour resolved with nothing drawn, a
+// depth-only pipeline's depth tested later, and one with a colour target writing depth alone in a pass drawing colour,
+// the viewport and scissor, a draw sampling a texture its pass renders into, and refused passes while the frame's other
+// passes draw.
 
 #include "gfx/builtin/gfx.h"
 #include "cog.h"
@@ -423,6 +424,53 @@ TEST_CHILD(resolves) {
 TEST(a_four_sample_triangle_resolved_into_a_plain_texture_gives_blended_pixels_along_its_edge) {
     struct test_child child;
     SPAWN(resolves, &child);
+    check_child(&child);
+}
+
+// ---- a pass that draws nothing and resolves what it keeps
+
+static bool clears_depth;
+
+// A colour into four samples, then a pass that keeps and resolves it, draws nothing and clears another attachment: red
+// and a second colour, or green and a depth.
+static void render_undrawn(void *, cog_gfx_texture) {
+    const cog_vec4 color = clears_depth ? (cog_vec4){0, 1, 0, 1} : (cog_vec4){1, 0, 0, 1};
+    gfx_api->pass_begin(&(cog_gfx_pass){.color[0] = {.texture = scene.textures[0], .clear = color}});
+    gfx_api->pass_end();
+    cog_gfx_pass pass = {.color[0] = {.texture = scene.textures[0], .resolve = scene.textures[1], .keep = true}};
+    if (clears_depth)
+        pass.depth = (cog_gfx_attachment){.texture = scene.textures[3], .clear = {1}};
+    else
+        pass.color[1] = (cog_gfx_attachment){.texture = scene.textures[2]};
+    gfx_api->pass_begin(&pass);
+    gfx_api->pass_end();
+    probe_read(scene.textures[1]);
+}
+
+static void resolving_undrawn(void) {
+    static const cog_gfx_format formats[] = {COG_GFX_FORMAT_BGRA8_SRGB, COG_GFX_FORMAT_BGRA8_SRGB,
+                                             COG_GFX_FORMAT_BGRA8_SRGB, COG_GFX_FORMAT_DEPTH32F};
+    for (int i = 0; i < 4; i++)
+        scene.textures[i] = gfx_api->texture_create(
+            core_api->new_resource_id(),
+            &(cog_gfx_texture_desc){
+                .format = formats[i], .size = {20, 20}, .samples = i == 1 ? 1 : 4, .render_target = true});
+    PROBE({10, 10, RED});
+    clears_depth = true;
+    PROBE({10, 10, GREEN});
+}
+
+BODY(resolving_undrawn)
+
+TEST_CHILD(resolves_undrawn) {
+    test_register_builtins();
+    test_get_apis();
+    run_offscreen((cog_size){20, 20}, render_undrawn, body_resolving_undrawn);
+}
+
+TEST(a_kept_four_sample_colour_is_resolved_by_a_pass_that_clears_another_attachment_and_draws_nothing) {
+    struct test_child child;
+    SPAWN(resolves_undrawn, &child);
     check_child(&child);
 }
 

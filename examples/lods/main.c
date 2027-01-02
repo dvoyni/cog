@@ -394,7 +394,7 @@ static constexpr float EYE_HEIGHT = 1.7f;
 static cog_vec3 eye = {0, 2.6f, 15};
 static float yaw = -0.02f, pitch = -0.08f;   // radians
 
-// A drag that begins beside the controls looks around.
+// A drag that begins beside the controls looks around, to where it goes.
 static void look_around(void) {
     static bool is_held;
     if (!platform_api->is_mouse_button_down(COG_MOUSE_LEFT)) is_held = false;
@@ -402,8 +402,8 @@ static void look_around(void) {
     else {
         const float turn = 2.0f / (float)platform_api->get_window_size().h;
         const cog_vec2 moved = platform_api->get_mouse_delta();
-        yaw += moved.x * turn;
-        pitch = cog_clamp(pitch + moved.y * turn, -1.5f, 1.5f);
+        yaw -= moved.x * turn;
+        pitch = cog_clamp(pitch - moved.y * turn, -1.5f, 1.5f);
     }
 }
 

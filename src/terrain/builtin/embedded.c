@@ -26,7 +26,7 @@ static const char shader_id[] = "cog:shaders/terrain", material_id[] = "cog:mate
 // CogGroundMaterial, as WGSL lays it out, but for the padding at its end.
 typedef struct ground_material {
     float repeat_every[256];
-    float height_blend, triplanar_sharpness;
+    float height_blend, triplanar_sharpness, out_of_fog;
 } ground_material;
 
 static const ground_material ground_defaults = {.height_blend = 12, .triplanar_sharpness = 4};

@@ -124,6 +124,17 @@ static const cog_field camera_shadows_fields[] = {
     COG_FIELD_BOOL(cog_camera_shadows, spot_lights),
 };
 
+static const cog_field fog_fields[] = {
+    COG_FIELD_ENUM(cog_fog, form, "squared", "exponential", "linear"),
+    COG_FIELD_FLOAT(cog_fog, half_distance),
+    COG_FIELD_FLOAT(cog_fog, start),
+    COG_FIELD_FLOAT(cog_fog, most_cover),
+    COG_FIELD_COLOR(cog_fog, color),
+    COG_FIELD_FLOAT(cog_fog, level),
+    COG_FIELD_FLOAT(cog_fog, thinning),
+    COG_FIELD_BOOL(cog_fog, keep_clear_color),
+};
+
 // ---- what scene derives
 
 static const cog_field world_transform_inspected[] = {
@@ -194,6 +205,7 @@ static const struct {
     {&scene_components.no_shadow, "cog_no_shadow", 0, {}},
     {&scene_components.camera_shadows, "cog_camera_shadows", sizeof(cog_camera_shadows),
      {ROWS(camera_shadows_fields), .default_value = &scene_default_camera_shadows}},
+    {&scene_components.fog, "cog_fog", sizeof(cog_fog), {ROWS(fog_fields), .default_value = &scene_default_fog}},
     {&scene_components.entity, "cog_scene_entity", sizeof(scene_gpu_entity), {}},
     {&scene_components.atlas, "cog_scene_atlas", sizeof(scene_atlas), {}},
 };
@@ -304,4 +316,8 @@ cog_component scene_no_shadow_component(void) {
 
 cog_component scene_camera_shadows_component(void) {
     return scene_components.camera_shadows;
+}
+
+cog_component scene_fog_component(void) {
+    return scene_components.fog;
 }

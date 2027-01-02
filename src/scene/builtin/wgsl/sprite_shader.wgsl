@@ -4,7 +4,10 @@
 // group 3.
 // It draws what cog_sprite_sample does, but finds a sprite's place on its page, its clip and whether it is sliced once
 // for each vertex, not for each fragment, of which a large sprite has very many: only a sliced one reads the mirror again.
+// Under IS_FOGGED, the variant for a pass whose camera has fog, it finds how much of that there is so too, by
+// cog:wgsl/fog.
 
+#include cog:wgsl/fog
 #include cog:wgsl/scene
 #include cog:wgsl/sprite
 
@@ -18,6 +21,9 @@ struct Fragment {
     @location(5) @interpolate(flat) page: u32,
     @location(6) @interpolate(flat) is_sliced: u32,
     @location(7) @interpolate(flat) instance: u32,
+//#if IS_FOGGED
+    @location(8) fog: f32,
+//#endif
 }
 
 @vertex fn vs_color(@builtin(instance_index) instance: u32, @location(0) position: vec3f, @location(2) uv: vec2f)
@@ -35,6 +41,9 @@ struct Fragment {
     out.page = shown.page;
     out.is_sliced = u32(cog_sprite_is_sliced(shown));
     out.instance = instance;
+//#if IS_FOGGED
+    out.fog = cog_fog_get((cog_world(instance) * vec4f(at, 1.0)).xyz);
+//#endif
     return out;
 }
 
@@ -43,5 +52,9 @@ struct Fragment {
     if in.is_sliced != 0u { at = cog_sprite_uv(cog_sprite_frame(in.instance), in.uv); }
     let sample = textureSampleGrad(cog_atlas, cog_atlas_sampler, at.xy, in.page, dpdx(at.zw), dpdy(at.zw));
     if any(in.local < in.clip.xy) || any(in.local > in.clip.zw) { discard; }
+//#if IS_FOGGED
+    return cog_fog_mix(sample * in.color, in.fog);
+//#else
     return sample * in.color;
+//#endif
 }

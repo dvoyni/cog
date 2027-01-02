@@ -1,10 +1,11 @@
 # Terrain, measured
 
-`bench.c` draws 4 × 4 km of land with a height every metre, offscreen at 1920 × 1080 on the machine's GPU, under one sun, and times whole frames and terrain's own work in them, then the calls a game makes and what loading takes. `land.c` makes the land and how it is painted, the land the research timed, and `grounds.c` its 12 grounds, a colour, a normal and a metallic-roughness map of 1024 × 1024 each, as PNG and KTX2 files in memory: nothing is downloaded and nothing is written. It runs by hand, outside the suite, and fails only where the land or an image does not load. What it is held to, and what it gave, is in [architecture.md](../../docs/architecture.md#what-terrain-costs), What terrain costs.
+`bench.c` draws 4 × 4 km of land with a height every metre, offscreen at 1920 × 1080 on the machine's GPU, under one sun, and times whole frames and terrain's own work in them, then the calls a game makes and what loading takes. `fog.c` times what a camera's fog adds to a frame, over the land and over sprites, and `fog_start.c` how long a frame stops as fog comes on. `land.c` makes the land and how it is painted, the land the research timed, and `grounds.c` its 12 grounds, a colour, a normal and a metallic-roughness map of 1024 × 1024 each, as PNG and KTX2 files in memory: nothing is downloaded and nothing is written. It runs by hand, outside the suite, and fails only where the land or an image does not load, where fog does not come in half a minute, or where no part has the name given. What it is held to, and what it gave, is in [architecture.md](../../docs/architecture.md#what-terrain-costs), What terrain costs, and for fog in [What fog costs](../../docs/architecture.md#what-fog-costs).
 
-- **Natively,** in ReleaseFast: `zig build bench-terrain`. No window opens. It takes about a minute.
+- **Natively,** in ReleaseFast: `zig build bench-terrain`. No window opens. It takes about four minutes.
 - **On the web,** in ReleaseSmall, as a web game ships: `zig build bench-terrain -Dtarget=wasm32-wasi`. It runs in Playwright's Chromium, as the web's test programs do but on the machine's GPU, so it needs node, with Playwright where `NODE_PATH` points, and on Linux a display: put `xvfb-run` before it.
 - **On an Android phone,** in ReleaseFast: `zig build bench-terrain -Dtarget=aarch64-linux-android`, below.
+- **Some parts alone:** `-Dterrain-parts=fog-land,fog-sprites`, apart by commas, of `land`, all that is not fog's, `fog-start`, `fog-land` and `fog-sprites`.
 
 The first line names the GPU. The limits are for the small Radeon inside a Ryzen 9 7950X3D. Where Linux has several GPUs, name the one to use by its driver's file: put `env VK_DRIVER_FILES=/usr/share/vulkan/icd.d/radeon_icd.json` before the command. For Chromium under Xvfb name lavapipe's too, `radeon_icd.json:/usr/share/vulkan/icd.d/lvp_icd.json`, since Chromium shows its own window through a driver that Xvfb can show, and hangs with the Radeon's alone. Chromium gives no more of a GPU's name than its maker's.
 
@@ -20,6 +21,16 @@ The first line names the GPU. The limits are for the small Radeon inside a Ryzen
    ```
 
 The phone's screen shows nothing of it. The rows come one by one in the terminal, in a few minutes, and nothing is left on the phone. What matters most is the two rows of `4 grounds`: a whole frame of 16.7 ms or less is 60 frames a second. Then come the two of `8 grounds`.
+
+For fog alone, one at a time, each in under three minutes:
+
+```sh
+zig build bench-terrain -Dtarget=aarch64-linux-android -Dterrain-parts=fog-land
+zig build bench-terrain -Dtarget=aarch64-linux-android -Dterrain-parts=fog-sprites
+zig build bench-terrain -Dtarget=aarch64-linux-android -Dterrain-parts=fog-start
+```
+
+There the land has no textures, since with them it takes so long that fog is lost in it, and the sprites are 16. What matters is the last column, `it adds`, which has no limit on a phone; and of `fog-start` the rows `all five at once` and `all five, in a fog of 0 before`. Where `adb devices` lists an emulator too, put `ANDROID_SERIAL=<the phone's>` before each.
 
 ## How to read it
 
@@ -57,3 +68,17 @@ And below and above them:
 A test's clock stands still, so loading is not spread over frames here as the background budget of 4 ms spreads it in a game: these times are the work, and a game's loading screen is longer by the frames that it goes on over.
 
 The small Radeon has two speeds: where textures happen to lie in its memory changes a frame's time by up to 1.4 times. Take the least of several runs there.
+
+## How to read fog's
+
+The rows of a table take turns, 15 times each, a few frames a turn, since two runs of the same thing may differ by more than fog adds. "It adds" is the median of what a turn took more than the turn with no fog in the same round: by the GPU's count, and where the system does not tell that, as on the web, by whole frames. It is at most, in milliseconds, 0.3 over the land with 4 grounds, by height 0.7 from the air and 0.5 from the ground, and 3 over the sprites. What has no `at most` has no limit. It held to 0.02 ms while other programs kept the processor busy.
+
+| Table | What it is |
+|---|---|
+| 4 grounds, no textures, `fog-land` | the land of the rows above, from the air and from the ground, in squared fog that half hides what is 1000 m away, and by height, full up to 200 m and halving every 40 m above, as the camera stands over it or in it. "The background kept clear" is that fog with `keep_clear_color`, so what is more without it is the background's |
+| a sky first, `fog-land` | the same in front of a sky round the camera that takes no fog and is drawn first, by which the background is drawn over the whole viewport, and under the land too. A kept depth does the same. Told against the same sky with no fog |
+| sprites over the whole screen, `fog-sprites` | 40, or 16 on Android, one behind another from 20 to 600 m away, each seen through. Its background in fog by height is drawn whole and under them all, which "the background kept clear" spares it |
+| as fog comes on, `fog-start` | a small scene in which the camera is given fog: the usual frame before, the longest one after, and how long until everything is drawn in fog. Each of cog's shaders is timed alone, and all five at once. In "a fog of 0 before" the camera had that fog from the start, with a `most_cover` of 0, which is then raised, so there is nothing to wait for |
+
+- **In `fog-start`** each material has a shader no driver has seen, since a driver keeps what it once compiled, so these are a player's first start. Materials that differ by their colours and pictures alone share one. These times are the processor's, so they want a quiet machine.
+- **The background's own shader,** which fog by height has beside a material's, is made once in a program for what blends and once for what does not, so it is in the first round of `a sprite` and of `unlit` alone, and their medians are without it.

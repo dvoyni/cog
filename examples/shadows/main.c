@@ -516,7 +516,7 @@ static void show_counts(void) {
 
 // ---- the camera, which flies
 
-// A drag that begins beside the controls looks around.
+// A drag that begins beside the controls looks around, to where it goes.
 static void look_around(void) {
     static bool is_held;
     if (!platform_api->is_mouse_button_down(COG_MOUSE_LEFT)) is_held = false;
@@ -524,8 +524,8 @@ static void look_around(void) {
     else {
         const float turn = 2.0f / (float)platform_api->get_window_size().h;
         const cog_vec2 moved = platform_api->get_mouse_delta();
-        yaw += moved.x * turn;
-        pitch = cog_clamp(pitch + moved.y * turn, -1.5f, 1.5f);
+        yaw -= moved.x * turn;
+        pitch = cog_clamp(pitch - moved.y * turn, -1.5f, 1.5f);
     }
 }
 

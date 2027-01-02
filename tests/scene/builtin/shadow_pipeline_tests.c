@@ -6,6 +6,7 @@
 
 #include "cog.h"
 #include "offscreen.h"
+#include "page.h"
 #include "run.h"
 #include "test.h"
 
@@ -188,21 +189,6 @@ static const char tinted_wgsl[] =
     "    return vec4f(cog_lighting(surface, cog_layers(in.i)) * tint.rgb, 1.0);\n"
     "}\n";
 
-static char guide[] = {
-#embed "../../../docs/architecture.md"
-    , 0};
-
-// The guide's shader, the first WGSL after where it tells of such a surface, ended there; NULL for none.
-static const char *find_guides_shader(void) {
-    static const char fence[] = "\n```wgsl\n";
-    char *told = strstr(guide, "\n**A surface that shows a shadow alone** ");
-    char *start = told ? strstr(told, fence) : nullptr;
-    char *end = start ? strstr(start + strlen(fence), "\n```\n") : nullptr;
-    if (!end) return nullptr;
-    end[1] = '\0';
-    return start + strlen(fence);
-}
-
 typedef uint8_t picture[target_width * target_height * 4];
 
 static bool read_by(typeof(pipeline) drawn_by, cog_gfx_shader shader, picture pixels) {
@@ -277,8 +263,9 @@ TEST(a_pipeline_of_the_games_own_has_shadows_by_one_call_and_none_without_it_and
 // Lays the guide's surface, with a shadow in red that hides all, over the blue of what is cleared.
 static cog_gfx_shader lay_guides_surface(void) {
     make_stage();
-    const char *source = find_guides_shader();
-    if (!test_check(source, __FILE__, __LINE__, "the guide has the shader")) return (cog_gfx_shader){};
+    static char source[2048];
+    copy_from_page("\n**A surface that shows a shadow alone** ", "wgsl", source);
+    if (!test_check(source[0], __FILE__, __LINE__, "the guide has the shader")) return (cog_gfx_shader){};
     const cog_gfx_shader shader = gfx_api->shader_create(core_api->new_resource_id(), source, nullptr, 0);
     const cog_material material = scene_api->material_create(
         core_api->new_resource_id(),

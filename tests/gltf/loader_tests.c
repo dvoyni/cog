@@ -255,8 +255,8 @@ typedef struct made_material {
     size_t values_size;
     uint64_t textures[7]; // in the order of texture_names
     uint64_t sampler;
-    char feature[16]; // the first
-    float var[4];     // the first's numbers
+    char features[32]; // one after another, a space between
+    float var[4];      // the first's numbers
 } made_material;
 
 static const char *const texture_names[] = {"base_color_texture", "metallic_roughness_texture", "normal_texture",
@@ -277,8 +277,12 @@ static cog_material note_material(cog_resource res, const cog_material_desc *des
     for (uint32_t i = 0; i < desc->sampler_count; i++)
         if (strcmp(desc->samplers[i].name, "material_sampler") == 0)
             last_made_material->sampler = desc->samplers[i].sampler.id;
-    if (desc->feature_count)
-        snprintf(last_made_material->feature, sizeof last_made_material->feature, "%s", desc->features[0]);
+    for (uint32_t i = 0; i < desc->feature_count; i++) {
+        char *features = last_made_material->features;
+        const size_t length = strlen(features);
+        snprintf(features + length, sizeof last_made_material->features - length, "%s%s", i ? " " : "",
+                 desc->features[i]);
+    }
     if (desc->var_count)
         memcpy(last_made_material->var, desc->vars->values, (desc->vars->count < 4 ? desc->vars->count : 4) * 4);
     return wrapped_scene->material_create(res, desc);
@@ -1326,8 +1330,9 @@ static const char keyed_text[] = MODEL(ASSET, NODES,
     "{\"name\": \"Ground\"}, {\"name\": \"Gold\", \"normalTexture\": {\"index\": 1}}");
 
 static const char keyed_traits[] =
-    "{\"materials\": {\"Leaf\": {\"blend\": \"add\", \"alpha_cutoff\": 0.25, \"features\": [\"FACE_CAMERA\"],\n"
-    "\"textures\": {\"normal_texture\": \"shared/leaf.png\"}},\n"
+    "{\"materials\": {\"Leaf\": {\"blend\": \"add\", \"alpha_cutoff\": 0.25, "
+    "\"features\": [\"FACE_CAMERA\", \"NO_FOG\"],\n"
+    "\"textures\": {\"normal_texture\": \"shared/leaf.png\"}, \"vars\": {\"out_of_fog\": 0.75}},\n"
     "\"Ground\": {\"shader\": \"shaders/ground.wgsl\", \"features\": [\"REPEATS=4\"], \"depth_write\": false,\n"
     "\"textures\": {\"grounds\": [\"shared/sand.png\", \"shared/rock.png\"]},\n"
     "\"samplers\": {\"material_sampler\": {\"address\": \"clamp\"}}, \"vars\": {\"depth\": [1, 2, 3, 4]}},\n"
@@ -1355,7 +1360,7 @@ static void check_keys(void) {
     CHECK_EQ_INT(COG_GFX_BLEND_ADD, leaf->desc.blend);
     CHECK_EQ_FLOAT(0.25f, leaf->desc.alpha_cutoff, 0);
     CHECK_EQ_INT(COG_GFX_CULL_NONE, leaf->desc.cull);
-    CHECK_EQ_STR("FACE_CAMERA", leaf->feature);
+    CHECK_EQ_STR("FACE_CAMERA NO_FOG", leaf->features);
     CHECK(leaf->desc.no_depth_write);
     CHECK_EQ_UINT(get_id("keyed.gltf#image/0"), leaf->textures[0]);
     CHECK_EQ_UINT(get_id("shared/leaf.png"), leaf->textures[2]);
@@ -1363,8 +1368,15 @@ static void check_keys(void) {
     CHECK_EQ_FLOAT(0.5f, leaf->values[0], 0);
     CHECK_EQ_UINT(get_id("cog:shaders/unlit"), unlit->desc.shader.id);
     CHECK_EQ_INT(COG_GFX_BLEND_ADD, unlit->desc.blend);
-    CHECK_EQ_STR("FACE_CAMERA", unlit->feature);
+    CHECK_EQ_STR("FACE_CAMERA NO_FOG", unlit->features);
     CHECK_EQ_INT(COG_GFX_CULL_BACK, unlit->desc.cull);
+    // lit has it in the struct that holds the model's numbers, and unlit by itself.
+    cog_gfx_bind bind;
+    CHECK(scene_api->material_get_binding((cog_material){leaf->id}, "material", &bind) && bind.data.size == 48);
+    CHECK_EQ_FLOAT(0.5f, ((const float *)bind.data.ptr)[0], 0);
+    CHECK_EQ_FLOAT(0.75f, ((const float *)bind.data.ptr)[11], 0);
+    CHECK(scene_api->material_get_binding((cog_material){unlit->id}, "out_of_fog", &bind) && bind.data.size == 4);
+    CHECK_EQ_FLOAT(0.75f, *(const float *)bind.data.ptr, 0);
     // The normal map of the traits' has the tangents it needs, and a material without one none.
     CHECK_EQ_UINT(COG_GFX_VERTEX_FLOAT32X4, made_meshes[0].layout.formats[3]);
     CHECK_EQ_UINT(COG_GFX_VERTEX_NONE, made_meshes[1].layout.formats[3]);
@@ -1373,7 +1385,7 @@ static void check_keys(void) {
     // which the shader does without.
     const made_material *made = find_made("keyed.gltf#material/2");
     CHECK(made);
-    CHECK_EQ_STR("REPEATS=4", made->feature);
+    CHECK_EQ_STR("REPEATS=4", made->features);
     CHECK_EQ_UINT(get_id("keyed.gltf#material/2/grounds"), made->textures[6]);
     CHECK_EQ_INT(COG_RESOURCE_READY, gfx_api->texture_get_state((cog_gfx_texture){made->textures[6]}));
     CHECK_EQ_UINT(get_id("keyed.gltf#material/2/material_sampler"), made->sampler);

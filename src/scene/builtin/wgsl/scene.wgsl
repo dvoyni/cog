@@ -22,6 +22,16 @@ struct CogScene {
                          // the way it looks, of length 1. In a light's view all is its camera's
     up: vec3f,           // the way the top of the view that detail is of points, of length 1. In a light's view its
                          // camera's
+    // The fog of the pass's camera, zeros where it has none, which cog:wgsl/fog reads, and cog:shaders/fog_background.
+    fog_start: f32,      // metres
+    fog_color: vec3f,    // linear RGB
+    fog_most: f32,       // the most of a thing that it covers, 0 to 1
+    fog_rates: vec3f,    // linear's, exponential's and squared's, 0 but for the form there is
+    fog_far: f32,        // the far plane, in the view's own units
+    fog_above: f32,      // how far the camera is above the height it is full up to, in the metres in which it halves
+    fog_fall: f32,       // 1 over the metres in which it halves above that; 0 = the same at every height
+    fog_along: f32,      // 0 under a perspective camera; under an orthographic one the metres in one of the view's units
+    fog_at_camera: f32,  // how thick it is at the camera's height, 0 to 1, of full
 }
 
 // An animation an entity plays, all zero for none: where its data starts in animation_data, its start, its speed and
