@@ -1,5 +1,6 @@
 // A camera's fog (api.md, scene; architecture.md, Scene, Fog): its defaults, and what shaders take of it, worked out as
-// a view is laid out, each of its numbers brought into its range first. cog:wgsl/fog draws by them.
+// a view is laid out, each of its numbers brought into its range first. cog:wgsl/fog draws by them. And the colour that
+// a background of one colour has in it, by the same formula.
 
 #include "scene/builtin/scene.h"
 #include "scene/linear_color.h"
@@ -25,6 +26,11 @@ static float bring_into_range(float value, float least, float most, float otherw
     return isfinite(value) ? cog_clamp(value, least, most) : otherwise;
 }
 
+// How many metres one of view's own units is, along it.
+static float get_metres_in_unit(const cog_mat4 *view) {
+    return 1 / cog_vec3_length((cog_vec3){view->m[2], view->m[6], view->m[10]});
+}
+
 scene_fog_numbers scene_make_fog_numbers(const cog_fog *given, const cog_camera *camera, const cog_mat4 *view) {
     const cog_fog *defaults = &scene_default_fog;
     const float start = bring_into_range(given->start, 0, FLT_MAX, defaults->start),
@@ -41,8 +47,17 @@ scene_fog_numbers scene_make_fog_numbers(const cog_fog *given, const cog_camera 
         .far = scene_camera_get_planes(camera).y,
         .level = bring_into_range(given->level, -FLT_MAX, FLT_MAX, defaults->level),
         .fall = thinning > 0 ? ln_2 / fmaxf(thinning, least_thinning) : 0,
-        .along = camera->projection == COG_CAMERA_ORTHOGRAPHIC
-                     ? 1 / cog_vec3_length((cog_vec3){view->m[2], view->m[6], view->m[10]})
-                     : 0,
+        .along = camera->projection == COG_CAMERA_ORTHOGRAPHIC ? get_metres_in_unit(view) : 0,
     };
+}
+
+cog_vec4 scene_make_fogged_background(const scene_fog_numbers *fog, const cog_mat4 *view, cog_vec4 color) {
+    // The far plane is in the view's own units, which its camera's scale makes longer or shorter than a metre,
+    // and a scale of 0 endlessly.
+    const float metres = fminf(fmaxf(fog->far * get_metres_in_unit(view) - fog->start, 0), FLT_MAX),
+                hidden = fminf(metres * fog->rates.x, 1) + 1 -
+                         expf(-metres * (fog->rates.y + metres * fog->rates.z)),
+                cover = hidden * fog->most;
+    return (cog_vec4){cog_lerp(color.x, fog->color.x, cover), cog_lerp(color.y, fog->color.y, cover),
+                      cog_lerp(color.z, fog->color.z, cover), color.w};
 }

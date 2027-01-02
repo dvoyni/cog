@@ -69,9 +69,10 @@
 // into the target shares; one no camera drew into in the last frame goes. A camera clears colour and depth unless it
 // keeps them, but for the first camera drawing into a target in a frame, which always clears all of its depth, since
 // what it holds is the last frame's. A pass's load clears the whole target, so a camera whose viewport leaves part of
-// it out clears its viewport by drawing "cog:shaders/clear" over it instead, keeping the rest. Each of its passes draws
-// the scene's debug shapes last (debug.c); scene_draw_debug draws them for a game's own pass in a gfx pass of its
-// own, over what the pass's targets hold.
+// it out clears its viewport by drawing "cog:shaders/clear" over it instead, keeping the rest. In fog what it clears to
+// takes the fog of its far plane (fog.c), as in a game's own pass that asks for it by fogs_background. Each of its
+// passes draws the scene's debug shapes last (debug.c); scene_draw_debug draws them for a game's own pass in a gfx pass
+// of its own, over what the pass's targets hold.
 //
 // A device loss takes scene's own GPU objects with it, which no id's reload makes again. The first prepare after it
 // lets go of the shaders' variants, made again as they are first drawn with once their shaders are back, and of the
@@ -1998,6 +1999,33 @@ static void clear_viewport(const cog_gfx_targets *targets, bool color, bool dept
     gfx_api->draw(0, 3, 0, 1);
 }
 
+// Whether what colour target 0 of pass is cleared to takes the fog of its camera.
+static bool has_fogged_background(cog_scene scene, const cog_scene_pass *pass, const char *call) {
+    const cog_gfx_attachment *color = &pass->targets.color[0];
+    if (!pass->fogs_background || !pass->camera.index || !color->texture.id || color->keep) return false;
+    const cog_fog *fog = ecs_api->entity_read(scene_get_world(scene, call), pass->camera, scene_components.fog);
+    return fog && !fog->keep_clear_color;
+}
+
+// Clears viewport of colour target 0 of targets to color in a pass of its own before theirs, which then keeps it:
+// what paints a viewport writes every colour target of its pass, and the others are to stay as they are.
+static void clear_viewport_apart(cog_gfx_pass *targets, cog_rect viewport, cog_vec4 color) {
+    cog_gfx_pass apart = {.color[0] = targets->color[0]};
+    if (apart.color[0].resolve.id) {
+        // mip and layer are where it resolves to, which the pass itself does.
+        apart.color[0].resolve = (cog_gfx_texture){};
+        apart.color[0].mip = apart.color[0].layer = 0;
+    }
+    gfx_api->pass_begin(&apart);
+    const cog_gfx_targets formats = gfx_api->pass_targets();
+    if (scene_targets_have_color(&formats)) {
+        gfx_api->set_viewport(viewport);
+        clear_viewport(&formats, true, false, (gpu_clear){.color = color});
+    }
+    gfx_api->pass_end();
+    targets->color[0].keep = true;
+}
+
 // Counts the entities l draws: once a frame for camera, whatever passes it draws, and for each pass of a view of its
 // own, whose camera is {0}.
 static void count_drawn(scene_render *r, const layout *l, cog_entity camera) {
@@ -2007,7 +2035,8 @@ static void count_drawn(scene_render *r, const layout *l, cog_entity camera) {
 }
 
 // Draws pass, as scene_draw does, and with debug, the scene's debug shapes last. Where its camera's viewport leaves
-// part of its targets out, the attachments of viewport_clears, cleared, clear only the viewport.
+// part of its targets out, the attachments of viewport_clears, cleared, clear only the viewport. A background in fog is
+// painted over the viewport there too, and is the load's own clear where the viewport is the whole.
 static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_clears, bool debug) {
     static const char call[] = "scene_api->draw";
     if (!rendering(call) || !pass_valid(pass, call)) return;
@@ -2028,6 +2057,18 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
     cog_gfx_pass begun = pass->targets;
     begun.color[0].keep |= clear_color;
     begun.depth.keep |= clear_depth;
+    cog_vec4 background = color->clear;
+    if (has_fogged_background(scene, pass, call)) {
+        background = scene_make_fogged_background(&v.fog, &v.view, background);
+        if (partial)
+            clear_color = true;
+        else
+            begun.color[0].clear = background;
+    }
+    if (clear_color && (color[1].texture.id || color[2].texture.id || color[3].texture.id)) {
+        clear_viewport_apart(&begun, viewport, background);
+        clear_color = false;
+    }
     gfx_api->pass_begin(&begun);
     // Each draw's pipeline for the formats the pass draws into: none while it draws nothing, refused or waiting for a
     // texture, when they all read NONE.
@@ -2035,7 +2076,7 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
     bool drawn = targets.depth != COG_GFX_FORMAT_NONE || scene_targets_have_color(&targets);
     if (drawn && partial) gfx_api->set_viewport(viewport);
     if (drawn && (clear_color || clear_depth))
-        clear_viewport(&targets, clear_color, clear_depth, (gpu_clear){.color = color->clear, .depth = depth->clear.x});
+        clear_viewport(&targets, clear_color, clear_depth, (gpu_clear){.color = background, .depth = depth->clear.x});
     scene_mesh_pipeline *pipelines = COG_ARENA_ALLOC_ARRAY(arena, scene_mesh_pipeline, l->batch_count);
     memset(pipelines, 0, l->batch_count * sizeof *pipelines);
     const bool is_depth = scene_is_depth_pass(pass);
@@ -2481,6 +2522,7 @@ void scene_render_forward(cog_scene scene, cog_gfx_texture target) {
                                  .clear = {scene_linear(clear.r), scene_linear(clear.g),
                                            scene_linear(clear.b), clear.a / 255.0f}},
             .targets.depth = {.texture = depth, .keep = camera->keep_depth && !first, .clear = {1}},
+            .fogs_background = true,
         };
         // A stale target is logged by the pass.
         scene_draw_shadows(scene, entity, texture_size(drawn, 0, nullptr), &pass);
