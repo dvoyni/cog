@@ -520,6 +520,7 @@ typedef struct cog_gfx_attached {
     cog_gfx_object *resolve; // NULL for none
     bool keep;
     cog_vec4 clear;
+    bool discard;
 } cog_gfx_attached;
 
 // A pass as cog_gfx_pass_check resolved it: its attachments, the four colour ones then the depth one, what the

@@ -84,7 +84,7 @@ static WGPURenderPassColorAttachment color_attachment(const cog_gfx_attached *at
         .depthSlice = slices ? at->layer : WGPU_DEPTH_SLICE_UNDEFINED,
         .resolveTarget = resolved ? view_of(at->resolve, at->mip, at->layer) : nullptr,
         .loadOp = at->keep ? WGPULoadOp_Load : WGPULoadOp_Clear,
-        .storeOp = WGPUStoreOp_Store,
+        .storeOp = at->discard ? WGPUStoreOp_Discard : WGPUStoreOp_Store,
         .clearValue = {at->clear.x, at->clear.y, at->clear.z, at->clear.w},
     };
 }
@@ -96,7 +96,7 @@ static WGPURenderPassDepthStencilAttachment depth_attachment(const cog_gfx_attac
     return (WGPURenderPassDepthStencilAttachment){
         .view = view_of(at->texture, at->mip, at->layer),
         .depthLoadOp = load,
-        .depthStoreOp = WGPUStoreOp_Store,
+        .depthStoreOp = at->discard ? WGPUStoreOp_Discard : WGPUStoreOp_Store,
         .depthClearValue = at->clear.x,
         .stencilLoadOp = stencil ? load : WGPULoadOp_Undefined,
         .stencilStoreOp = stencil ? WGPUStoreOp_Store : WGPUStoreOp_Undefined,

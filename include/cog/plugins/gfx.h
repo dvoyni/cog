@@ -284,6 +284,8 @@ typedef struct cog_gfx_pipeline_desc {
     bool                  depth_write;
     float                 depth_bias, depth_bias_slope;   // triangles only
     uint32_t              samples;         // 0 = 1; 1 or 4; must match the targets
+    bool alpha_to_coverage;
+    uint32_t unwritten; // colour targets not written, a bit each
 } cog_gfx_pipeline_desc;
 
 // Passes
@@ -294,6 +296,7 @@ typedef struct cog_gfx_attachment {
     cog_gfx_texture resolve;   // MSAA: texture to resolve into, at mip and layer; 0 = none
     bool            keep;      // false: clear first; true: keep the contents
     cog_vec4        clear;     // clear color; for depth, clear.x
+    bool            discard;   // not stored at the pass end
 } cog_gfx_attachment;
 
 typedef struct cog_gfx_pass {

@@ -22,6 +22,7 @@ struct CogScene {
                          // the way it looks, of length 1. In a light's view all is its camera's
     up: vec3f,           // the way the top of the view that detail is of points, of length 1. In a light's view its
                          // camera's
+    look_pad: f32, look_cuts: u32, look_fades: u32, look_sky: u32, look_brightness: f32, look_to_sun: vec3f,
 }
 
 // An animation an entity plays, all zero for none: where its data starts in animation_data, its start, its speed and

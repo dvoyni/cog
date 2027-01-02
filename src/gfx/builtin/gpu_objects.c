@@ -91,7 +91,7 @@ WGPUTextureFormat cog_gfx_texture_format(cog_gfx_format format) {
     case COG_GFX_FORMAT_RGBA8_SRGB: return WGPUTextureFormat_RGBA8UnormSrgb;
     case COG_GFX_FORMAT_BGRA8: return WGPUTextureFormat_BGRA8Unorm;
     case COG_GFX_FORMAT_BGRA8_SRGB: return WGPUTextureFormat_BGRA8UnormSrgb;
-    case COG_GFX_FORMAT_RGB10A2: return WGPUTextureFormat_RGB10A2Unorm;
+    case COG_GFX_FORMAT_RGB10A2: return WGPUTextureFormat_RG11B10Ufloat;
     case COG_GFX_FORMAT_R16F: return WGPUTextureFormat_R16Float;
     case COG_GFX_FORMAT_RG16F: return WGPUTextureFormat_RG16Float;
     case COG_GFX_FORMAT_RGBA16F: return WGPUTextureFormat_RGBA16Float;

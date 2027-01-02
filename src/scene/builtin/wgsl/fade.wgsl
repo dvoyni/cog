@@ -57,3 +57,21 @@ fn cog_fade(instance: u32, position: vec2f) {
     if share != 0u && (noise < (share & 0x7fu)) == (share >= 0x80u) { discard; }
 //#endif
 }
+
+// PROTOTYPE: which of a pixel's four samples the draw's instance keeps.
+fn cog_fade_mask(instance: u32, position: vec2f) -> u32 {
+//#if IS_FADING
+    let share = indices[instance] >> 24u;
+    if share == 0u { return 15u; }
+    let cell = vec2u(position) & vec2u(31u);
+    let place = cell.y * 32u + cell.x;
+    let noise = (cog_fade_noise[place / 4u] >> ((place & 3u) * 8u)) & 0x7fu;
+    var mask = 0u;
+    for (var i = 0u; i < 4u; i++) {
+        if (((noise + i * 32u) & 0x7fu) < (share & 0x7fu)) != (share >= 0x80u) { mask |= 1u << i; }
+    }
+    return mask;
+//#else
+    return 15u;
+//#endif
+}

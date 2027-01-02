@@ -139,19 +139,29 @@ fn read_0_as_1(value: f32) -> f32 {
 }
 
 // The surface's own colour where its UV and its colour are those. It discards what the material's cutoff leaves out.
-fn get_base_color(uv: vec2f, color: vec4f) -> vec4f {
+fn get_base_color(uv: vec2f, color: vec4f, mask: ptr<function, u32>) -> vec4f {
     var base_color = material.base_color * color;
 //#if HAS_BASE_COLOR_TEXTURE & HAS_UV
     base_color *= textureSample(base_color_texture, material_sampler, uv);
 //#endif
 //#if HAS_ALPHA_CUTOFF
-    if base_color.a < bitcast<f32>(ALPHA_CUTOFF_BITS) { discard; }
+    let cutoff = bitcast<f32>(ALPHA_CUTOFF_BITS);
+    let sharp = saturate((base_color.a - cutoff) / max(fwidth(base_color.a), 0.0001) + 0.5);
+    if scene.look_cuts == 0u {
+        if base_color.a < cutoff { discard; }
+    } else {
+        if sharp < 0.125 { discard; }
+        *mask = (1u << u32(sharp * 4.0 + 0.5)) - 1u;
+    }
 //#endif
     return base_color;
 }
 
-@fragment fn fs_color(in: Fragment, @builtin(front_facing) front_facing: bool) -> @location(0) vec4f {
-    let base_color = get_base_color(in.uv, in.color);
+struct LookOutput { @location(0) color: vec4f, @builtin(sample_mask) mask: u32 }
+
+@fragment fn fs_color(in: Fragment, @builtin(front_facing) front_facing: bool) -> LookOutput {
+    var mask = 15u;
+    let base_color = get_base_color(in.uv, in.color, &mask);
     var metallic = material.metallic;
     var roughness = material.roughness;
     var emissive = material.emissive;
@@ -181,10 +191,10 @@ fn get_base_color(uv: vec2f, color: vec4f) -> vec4f {
     if !front_facing { normal = -normal; }
 //#endif
 //#if IS_FADING
-    cog_fade(in.instance, in.position.xy);
+    if scene.look_fades == 0u { cog_fade(in.instance, in.position.xy); } else { mask &= cog_fade_mask(in.instance, in.position.xy); }
 //#endif
     let surface = CogSurface(in.world_position, normal, base_color.rgb, metallic, roughness, occlusion);
-    return vec4f(cog_lighting(surface, in.layers) + emissive, base_color.a);
+    return LookOutput(vec4f(cog_lighting(surface, in.layers) + emissive, base_color.a), mask);
 }
 
 struct DepthFragment {
@@ -219,7 +229,8 @@ struct DepthFragment {
 //#if HAS_ALPHA_CUTOFF | IS_FADING
 @fragment fn fs_depth(in: DepthFragment) {
 //#if HAS_ALPHA_CUTOFF
-    _ = get_base_color(in.uv, in.color);
+    var mask = 15u;
+    _ = get_base_color(in.uv, in.color, &mask);
 //#endif
 //#if IS_FADING
     cog_fade(in.instance, in.position.xy);

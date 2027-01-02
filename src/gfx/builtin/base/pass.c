@@ -193,7 +193,7 @@ bool cog_gfx_pass_check(const cog_gfx_pass *pass, cog_gfx_pass_plan *plan, const
         const cog_gfx_attachment *given = i < cog_gfx_depth_attached ? &pass->color[i] : &pass->depth;
         if (!given->texture.id) continue;
         cog_gfx_attached *at = &plan->attached[i];
-        *at = (cog_gfx_attached){.mip = given->mip, .layer = given->layer, .keep = given->keep, .clear = given->clear};
+        *at = (cog_gfx_attached){.mip = given->mip, .layer = given->layer, .keep = given->keep, .clear = given->clear, .discard = given->discard};
         // One not ready yet makes the pass draw nothing, silently; a stale one failed the call.
         at->texture = cog_gfx_texture_ready(given->texture, call);
         if (!at->texture || !attach(given, i, at, call)) return false;

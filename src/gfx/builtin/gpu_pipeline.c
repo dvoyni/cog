@@ -152,7 +152,7 @@ WGPURenderPipeline cog_gfx_make_render_pipeline(WGPUDevice device, const cog_gfx
         targets[i] = (WGPUColorTargetState){
             .format = cog_gfx_texture_format(desc->color[i]),
             .blend = desc->blend[i] != COG_GFX_BLEND_NONE ? &blends[desc->blend[i]] : nullptr,
-            .writeMask = desc->fragment ? WGPUColorWriteMask_All : WGPUColorWriteMask_None,
+            .writeMask = desc->fragment && !(desc->unwritten & 1u << i) ? WGPUColorWriteMask_All : WGPUColorWriteMask_None,
         };
         target_count = i + 1;
     }
@@ -181,7 +181,7 @@ WGPURenderPipeline cog_gfx_make_render_pipeline(WGPUDevice device, const cog_gfx
                                   .frontFace = desc->front_clockwise ? WGPUFrontFace_CW : WGPUFrontFace_CCW,
                                   .cullMode = cull_modes[desc->cull]},
                     .depthStencil = desc->depth ? &depth : nullptr,
-                    .multisample = {.count = desc->samples, .mask = ~0u},
+                    .multisample = {.count = desc->samples, .mask = ~0u, .alphaToCoverageEnabled = desc->alpha_to_coverage},
                     .fragment = desc->fragment || target_count ? &fragment : nullptr,
                 });
 }

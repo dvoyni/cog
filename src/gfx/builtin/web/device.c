@@ -241,12 +241,12 @@ static void device_lost(WGPUDevice const *device, WGPUDeviceLostReason reason, W
 // textures; and the texture compressions, unless a test asks for none.
 static void request_device(WGPUAdapter adapter) {
     if (cog_gfx_device_failure) cannot_go_on(device_problem("no GPU device"), string_view(cog_gfx_device_failure));
-    static const WGPUFeatureName wanted[] = {WGPUFeatureName_Float32Filterable, WGPUFeatureName_BGRA8UnormStorage};
+    static const WGPUFeatureName wanted[] = {WGPUFeatureName_Float32Filterable, WGPUFeatureName_BGRA8UnormStorage, WGPUFeatureName_RG11B10UfloatRenderable};
     static const WGPUFeatureName compressions[] = {WGPUFeatureName_TextureCompressionBC,
                                                    WGPUFeatureName_TextureCompressionASTC};
-    WGPUFeatureName features[2 + 2];
+    WGPUFeatureName features[3 + 2];
     size_t count = 0;
-    for (size_t i = 0; i < 2; i++)
+    for (size_t i = 0; i < 3; i++)
         if (wgpuAdapterHasFeature(adapter, wanted[i])) features[count++] = wanted[i];
     for (size_t i = 0; i < 2 && !cog_gfx_without_compression; i++)
         if (wgpuAdapterHasFeature(adapter, compressions[i])) features[count++] = compressions[i];

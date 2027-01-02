@@ -87,6 +87,7 @@
 #include "cog.h"
 #include "core/api.h"
 
+#include "look.h"
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -101,9 +102,12 @@ typedef struct gpu_scene {
     cog_vec4 detail;
     cog_vec3 up;
     float padding;
+    look_numbers look;
 } gpu_scene;
 
-static_assert(sizeof(gpu_scene) == 192);
+static_assert(sizeof(gpu_scene) == 224);
+
+look_numbers look_now;
 
 // WebGPU's default minimum offset alignment for uniform and storage bindings, which every device accepts.
 constexpr uint32_t binding_alignment = 256;
@@ -180,6 +184,7 @@ typedef struct view {
     cog_entity camera;
     cog_scene_detail detail;
     cog_scene_level_choice level_choice;
+    look_numbers look;
 } view;
 
 // One instanced draw of a view: count instances, one of each entity but of those numbered, sharing a mesh, a material
@@ -1424,6 +1429,7 @@ static cog_gfx_buffer upload(scene_render *r, layout *l, cog_arena *arena) {
         .light_count = l->lights,
         .detail = pack_detail(&l->v.detail),
         .up = l->v.detail.up,
+        .look = l->v.look,
     };
     memcpy(data, &scene, sizeof scene);
     scene_light *visible = (scene_light *)(data + lights_at);
@@ -1738,6 +1744,7 @@ static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *cal
         *v = (view){pass->view, pass->projection, {world.m[12], world.m[13], world.m[14]},
                     pass->layers ? pass->layers : 1, {}, {}, pass->level_choice};
         v->detail = choose_detail(pass, v, (float)targets_size(&pass->targets, call).h);
+        v->look = look_now;
         return true;
     }
     cog_world world;
@@ -1752,6 +1759,7 @@ static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *cal
     v->camera = pass->camera;
     v->level_choice = pass->level_choice;
     v->detail = choose_detail(pass, v, viewport->h);
+    v->look = look_now;
     scene_camera_set_rendered(cameras, pass->camera, size);
     if (viewport->w == size.w && viewport->h == size.h) *viewport = (cog_rect){};
     return true;
