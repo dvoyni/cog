@@ -17,3 +17,8 @@ E and a drag fly.
 
 What it fakes: particles are rows of an array and not entities, drawn by one sorted buffer; the soft edge is by the height
 over the ground, not by the picture's depth.
+
+## The verdict, 2027-01-02
+
+The owner approved every effect as B shows it, sparks as stretched sprites (A of steps 10 and 11), and the fire at its third
+try: flames whose images burn, rising straight, none cut at the top. The answer in full is on cog #2566.
