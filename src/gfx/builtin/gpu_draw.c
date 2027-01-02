@@ -154,6 +154,8 @@ bool cog_gfx_encode_draw(const cog_gfx_draw_plan *plan, const char *call) {
         wgpuRenderPassEncoderDrawIndirect(pass, plan->arguments->gpu, plan->arguments_offset);
     else
         wgpuRenderPassEncoderDraw(pass, plan->count, plan->instance_count, plan->first, plan->first_instance);
+    // wgpu leaves out a draw of nothing, but for an indirect one.
+    if (plan->arguments || (plan->count && plan->instance_count)) cog_gfx_tell_drawn();
     return true;
 }
 
