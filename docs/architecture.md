@@ -2447,7 +2447,7 @@ Scene tells each shader how its material blends, so a shader of the game's own s
 - **With shadows and a fade beside it** a thing is drawn by the best of what it has: it keeps its shadows where fog comes on, and its fog where a light begins to cast. Where it has each alone and not both yet, it is drawn with the fog, since a thing with no fog stands out more than one with no shadow. Only what it is to end with is compiled, and nothing to stand in for it meanwhile.
 - **Each material may stop a frame as it compiles,** a phone for 90 to 185 ms (see What fog costs, below). To have none, a game gives its camera `cog_fog` as the level loads, with a `most_cover` of 0, which hides nothing and compiles all, and raises that later. It sets `thinning` from the start too if it is to be used. Such a camera pays for fog all the while, so one that is to have none has no component.
 
-**A sky** is a mesh around the camera, on a shader of the game's own or on `unlit`. By `lit` and `unlit` it takes the fog of where it stands, which is a few metres away and so none. **One line gives it the far plane's,** `cog_fog_far`, and it then meets the land there with no line. This is such a shader whole, `shaders/sky.wgsl`, which `test-scene` is to run as it stands on this page:
+**A sky** is a mesh around the camera, on a shader of the game's own or on `unlit`. By `lit` and `unlit` it takes the fog of where it stands, which is a few metres away and so none. **One line gives it the far plane's,** `cog_fog_far`, and it then meets the land there with no line. This is such a shader whole, `shaders/sky.wgsl`, and its material, `sky.material.json`, which `test-scene` runs as they stand on this page:
 
 ```wgsl
 #include cog:wgsl/fog
@@ -2475,6 +2475,7 @@ struct Fragment {
 @fragment fn fs_color(in: Fragment) -> @location(0) vec4f {
     let height = saturate(normalize(in.direction).y);
     let color = mix(sky.horizon_color, sky.zenith_color, sqrt(height));
+    // The line that gives it fog.
     return cog_fog_far(color, in.direction);
 }
 ```
@@ -2485,6 +2486,8 @@ struct Fragment {
 ```
 
 - **Its entity has `cog:meshes/sphere`,** scaled to some metres, and the game moves it to the camera's place in every frame. `depth_write` false keeps it from casting too.
+- **Where it covers the whole picture** the game sets the fog's `keep_clear_color`, so as not to pay for a background that the sky hides.
+- **Under an orthographic camera** it shows only as large as its mesh is, and all of it takes the fog straight ahead. With height the land beside it has more or less than that, so there a game leaves the sky out, and the background meets the land.
 - **Thick fog with no height hides a sky altogether,** since the far plane is past all of it. A game that wants both gives its fog a `thinning`, lowers `most_cover`, or leaves the line out, and then the land's far edge stands out against the sky.
 
 **A shader of the game's own** takes no fog until it calls for it, and stands out in it as if lit from within. `cog:wgsl/fog`, which brings `cog:wgsl/scene`, has:
@@ -2496,7 +2499,7 @@ struct Fragment {
 | `cog_fog_mix(color, fog)` | the colour in so much fog, in the fragment stage. With the one above called in the vertex stage it is cheap, as sprites and texts do it |
 | `cog_fog_far(color, direction)` | the colour in the fog of what stands at the far plane that way, for a sky. `direction` is from the camera, of any length |
 
-Each gives the colour back as it was where there is no fog, so one shader serves every camera and every pipeline. A `color` is a `vec4f`, linear, and its alpha stays. This one whole, `shaders/beacon.wgsl`, pulses, and takes less fog by a var of its own, which `test-scene` is to run as well:
+Each gives the colour back as it was where there is no fog, so one shader serves every camera and every pipeline. A `color` is a `vec4f`, linear, and its alpha stays. This one whole, `shaders/beacon.wgsl`, pulses, and takes less fog by a var of its own, and `test-scene` runs it as it stands too:
 
 ```wgsl
 #include cog:wgsl/fog
@@ -2520,6 +2523,7 @@ struct Fragment {
 
 @fragment fn fs_color(in: Fragment) -> @location(0) vec4f {
     let glow = 0.75 + 0.25 * sin(scene.time * 3.0);
+    // The line that spares it: cog_fog(color, in.world_position) alone gives it all the fog.
     let fog = cog_fog_get(in.world_position) * (1.0 - beacon.out_of_fog);
     return cog_fog_mix(vec4f(beacon.beacon_color.rgb * glow, beacon.beacon_color.a), fog);
 }
