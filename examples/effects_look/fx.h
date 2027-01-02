@@ -28,9 +28,9 @@ typedef struct effect { const char *name; layer layers[MOST_LAYERS]; } effect;
 enum { FIRE, SMOKE_COLUMN, SPARKS_BURST, EXPLOSION, DUST, MAGIC, PICKUP, MUZZLE, FIRE_FIRST, FIRE_PUFFS, EFFECT_COUNT };
 static const effect effects[EFFECT_COUNT] = {
     [FIRE] = {"fire", {
-        {"flames", .rate = 5.5f, .prewarm = true, .lifetime = {.7f, 1.2f}, .from = {0, .58f, 0}, .box = {.17f, .03f, .17f}, .angle = .1f, .speed = {.05f, .25f}, .size = {1.0f, 1.6f}, .spin = {-.08f, .08f}, .grows = {.85f, 1.05f},
+        {"flames", .rate = 5.5f, .prewarm = true, .lifetime = {.7f, 1.2f}, .from = {0, .68f, 0}, .box = {.16f, .03f, .16f}, .angle = .1f, .speed = {.05f, .25f}, .size = {1.15f, 2.0f}, .spin = {-.08f, .08f}, .grows = {.85f, 1.05f},
          .keys = {{0, 1, 1, 1, 0}, {.25f, 1, 1, 1, .85f}, {.7f, 1, 1, 1, .8f}, {1, 1, .8f, .7f, 0}}, .image = I_BURNING, .images = 32, .frames = 32, .fps = 26, .cover = .45f},
-        {"glow", .rate = 3, .prewarm = true, .lifetime = {.5f, .8f}, .from = {0, .42f, 0}, .box = {.08f, .05f, .08f}, .size = {1.5f, 2.1f}, .grows = {1, 1}, .keys = {{0, 1, .3f, .05f, 0}, {.5f, 1, .32f, .06f, .16f}, {1, 1, .25f, .04f, 0}}, .image = I_DOT, .images = 1},
+        {"glow", .rate = 3, .prewarm = true, .lifetime = {.5f, .8f}, .from = {0, .45f, 0}, .box = {.08f, .05f, .08f}, .size = {1.5f, 2.1f}, .grows = {1, 1}, .keys = {{0, 1, .3f, .05f, 0}, {.5f, 1, .32f, .06f, .16f}, {1, 1, .25f, .04f, 0}}, .image = I_DOT, .images = 1},
         {"smoke", .rate = 6, .prewarm = true, .lifetime = {2.4f, 3.8f}, .from = {0, 1.25f, 0}, .box = {.15f, .1f, .15f}, .angle = .2f, .speed = {.7f, 1.1f}, .size = {.5f, .8f}, .spin = {-.5f, .5f}, .is_turned = true, .gravity = {.12f, .25f, 0}, .drag = .25f, .noise = .5f, .noise_size = 1.4f,
          .grows = {.7f, 2.8f}, .keys = {{0, .06f, .055f, .05f, 0}, {.2f, .07f, .065f, .06f, .34f}, {1, .14f, .14f, .14f, 0}}, .image = I_SMOKE, .images = 4, .cover = 1, .is_lit = true, .dissolves = .7f},
         {"embers", .rate = 16, .prewarm = true, .lifetime = {.8f, 1.9f}, .from = {0, .3f, 0}, .box = {.2f, .05f, .2f}, .angle = .5f, .speed = {.9f, 2.6f}, .size = {.018f, .036f}, .gravity = {.1f, .6f, 0}, .drag = .8f, .noise = 3.2f, .noise_size = .6f,
