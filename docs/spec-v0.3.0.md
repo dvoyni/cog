@@ -3208,7 +3208,7 @@ A map that has nothing to show is in neither. `cog.scene.drawn` counts what maps
 
 **For Zig** nothing is new, and an agent gets no new tool.
 
-For settings. No version moves for them: scene's 2.0.0, terrain's and mesh_anim's 1.0.0 are v0.3.0's own. What they take the place of, `set_detail`, `set_smallest_size`, `set_detail_fade`, `cog_gltf_loader_set_make_mesh_lods` and the feature `HEIGHT_BLEND`, goes without a trace.
+For settings. No version moves for them: scene's 2.0.0, terrain's and mesh_anim's 1.0.0 are v0.3.0's own. What they take the place of, `cog_gltf_loader_set_make_mesh_lods` and the feature `HEIGHT_BLEND`, goes without a trace.
 
 **`cog/plugins/scene.h`, levels of detail,** the struct after `cog_smallest_size`, with [scene: levels of detail set by one struct, which can be read back](https://github.com/dvoyni/cog/issues/2527):
 
@@ -3235,7 +3235,7 @@ typedef struct cog_detail_settings {
 COG_STATIC_ASSERT(sizeof(cog_detail_settings) == 20, "cog_detail_settings' layout");
 ```
 
-and in `cog_scene_api`, in the place of `set_detail`, before `camera_get_detail`:
+and in `cog_scene_api`, before `camera_get_detail`:
 
 ```c
     // Every field counts from the next frame drawn, but triangle_pixels. Refused whole, with the last error and nothing

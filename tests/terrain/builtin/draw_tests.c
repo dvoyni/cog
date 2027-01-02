@@ -78,7 +78,7 @@ static void check_ground(void) {
     const cog_vec3 middle = {middle_x * step, 0, middle_z * step};
     make_scene_clearing_to(blue);
     look_down_at(middle, pixels_per_metre);
-    scene_api->set_detail(100); // the finest squares at any distance
+    CHANGE_DETAIL(detail, 100); // the finest squares at any distance
     cog_gfx_shader shader;
     const cog_material material = create_material(height_wgsl, &shader);
     cog_entity last;
@@ -256,7 +256,7 @@ static void check_holes(void) {
     static bool is_hole[128][128];
     uint32_t hole_count = 0;
     for (uint32_t i = 0; i < sizeof details / sizeof *details; i++) {
-        scene_api->set_detail(details[i]);
+        CHANGE_DETAIL(detail, details[i]);
         CHECK(read_whole_target(target));
         uint32_t wrong = 0;
         for (int32_t z = 0; z < 128; z++) {
@@ -393,7 +393,7 @@ static cog_camera get_camera(void) {
 static void check_as_mesh(void) {
     make_scene_clearing_to(blue);
     look_down_at((cog_vec3){}, 1);
-    scene_api->set_detail(100);
+    CHANGE_DETAIL(detail, 100);
     // Two cameras side by side, the right one showing layer 2 too.
     cog_camera camera = get_camera();
     camera.viewport = (cog_rect){0, 0, 0.5f, 1};
@@ -521,7 +521,7 @@ static bool take_pictures(uint8_t pictures[look_count][target_width * target_hei
     for (uint32_t i = 0; i < look_count; i++) {
         *transform_of(scene_world, scene_camera) = (cog_transform){
             looks[i].place, cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, looks[i].turn), {1, 1, 1}};
-        scene_api->set_detail(looks[i].detail);
+        CHANGE_DETAIL(detail, looks[i].detail);
         if (!read_whole_target(pictures[i])) return false;
     }
     return true;
@@ -638,7 +638,7 @@ static bool has_levels(uint32_t left, uint32_t right) {
 // Draws the land into target with its measure scaled, as a zoom scales it, but with each place where it was: a square
 // covers pixels in the left view, and twice as many in the right one.
 static bool draw_zoomed(float pixels, uint8_t target[target_width * target_height * 4]) {
-    scene_api->set_detail(pixels / 3); // the left camera's own
+    CHANGE_DETAIL(detail, pixels / 3); // the left camera's own
     return read_whole_target(target);
 }
 
@@ -710,7 +710,7 @@ static void check_lights(void) {
     show_wide_land(give_low_height, (const uint32_t[4]){}, material, shown);
     CHECK(settle_shader(shader) && step_until_land_drawn(shown));
     // A square of 2 metres covers 6 pixels for the camera at a level of 1, and would for the light at 0.
-    scene_api->set_detail(1.2f);
+    CHANGE_DETAIL(detail, 1.2f);
     platform_api->on_render(render_lights, nullptr);
     CHECK(platform_api->test_step());
     const scene_inspected_pass *passes = passes_drawn(4);

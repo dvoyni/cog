@@ -17,7 +17,7 @@ struct CogScene {
     time: f32,           // seconds on the scene clock
     ambient_light: vec3f, // linear RGB
     light_count: u32,    // of lights
-    detail: vec4f,       // the view's place, and in w its pixels a metre, times what scene_api->set_detail gave. Where
+    detail: vec4f,       // the view's place, and in w its pixels a metre, times the game's detail. Where
                          // it is orthographic w is below 0, and the same at any distance, and in place of the place is
                          // the way it looks, of length 1. In a light's view all is its camera's
 }

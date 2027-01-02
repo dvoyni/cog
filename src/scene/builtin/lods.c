@@ -95,6 +95,7 @@ static cog_mesh_lods put_mesh_list(cog_resource res, scene_mesh_lods *list, cons
                                    void (*let_go)(void *data), const char *call) {
     list->let_go = let_go;
     list->count = count;
+    list->triangle_pixels = scene_get_detail_settings().triangle_pixels;
     memcpy(list->items, lods, count * sizeof *lods);
     return (cog_mesh_lods){put_list(res, &mesh_lods_type, list, call)};
 }

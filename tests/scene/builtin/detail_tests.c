@@ -21,7 +21,7 @@ static cog_entity camera_at(cog_world world, cog_vec3 position, float scale, cog
 }
 
 static void restore_detail(void) {
-    scene_api->set_detail(1);
+    CHANGE_DETAIL(detail, 1);
 }
 
 // ---- a camera's, asked for
@@ -57,15 +57,9 @@ TEST(a_cameras_detail_follows_from_the_distance_the_zoom_the_pictures_height_and
         CHECK_EQ_FLOAT(10.8 / scale, cog_scene_detail_get_pixels(&detail, (cog_vec3){0, 0, -1}), 1e-4);
         CHECK_EQ_FLOAT(10.8 / scale, cog_scene_detail_get_pixels(&detail, (cog_vec3){0, 0, -900}), 1e-4);
     }
-    // The control, and what it refuses, which changes nothing.
-    scene_api->set_detail(0.5f);
-    EXPECT_ERROR("scene_api->set_detail: detail is");
-    const float refused[] = {0, -1, NAN, INFINITY};
-    for (int i = 0; i < 4; i++) {
-        scene_api->set_detail(refused[i]);
-        CHECK_EQ_FLOAT(270, scene_api->camera_get_detail(in, eye, size).pixels, 1e-2);
-    }
-    CHECK_EQ_STR("scene_api->set_detail: detail is inf, not a number above 0", core_api->get_last_error());
+    // The control.
+    CHANGE_DETAIL(detail, 0.5f);
+    CHECK_EQ_FLOAT(270, scene_api->camera_get_detail(in, eye, size).pixels, 1e-2);
     // The way it looks, whatever its entity's scale.
     cog_entity turned = camera_at(world, (cog_vec3){}, 3, (cog_camera){});
     transform_of(world, turned)->rotation = cog_quat_from_axis_angle((cog_vec3){0, 1, 0}, right_angle);
@@ -93,14 +87,21 @@ static void keep_told(void *, void *data) {
 }
 
 static cog_entity left_eye;
+static cog_scene other_scene; // of a thing 141 pixels large, and one under a pixel
+static bool is_setting;
 
-// The cameras' views, the detail set to half between them and the rest; then, by matrices of the pass's own, a view,
-// and the same by the left camera's detail, as a shadow's, twice; and a pass whose detail is wrong.
+// The cameras' views, the detail set to half between them and the rest, and nothing too small to be drawn; then, by
+// matrices of the pass's own, a view, and the same by the left camera's detail, as a shadow's, twice; a pass whose
+// detail is wrong, and another scene.
 static void render_views(void *, cog_gfx_texture target) {
     told_count = 0;
     scene_api->update(scene);
     scene_api->render_forward(scene, target);
-    scene_api->set_detail(0.5f);
+    if (is_setting) {
+        CHANGE_DETAIL(detail, 0.5f);
+        CHANGE_DETAIL(smallest_size, 0);
+        CHECK_EQ_FLOAT(0.5, scene_api->get_detail_settings().detail, 0); // what is drawn by is another
+    }
     cog_scene_pass pass = {.name = "color",
                            .view = cog_mat4_identity(),
                            .projection = cog_mat4_ortho(-100, 100, -50, 50, -1000, 1000),
@@ -109,12 +110,16 @@ static void render_views(void *, cog_gfx_texture target) {
     pass.detail = scene_api->camera_get_detail(scene, left_eye, (cog_size){target_width, target_height});
     for (int i = 0; i < 2; i++) scene_api->draw(scene, &pass);
     pass.detail.pixels = -1;
-    scene_api->draw(scene, &pass);
+    if (is_setting) scene_api->draw(scene, &pass);
+    scene_api->update(other_scene);
+    scene_api->render_forward(other_scene, target);
 }
 
-// Checks the frame's views, everything as large as scale has it.
-static void check_views(float scale) {
-    CHECK_EQ_UINT(5, told_count);
+// Checks the frame's views, everything as large as scale has it, and how many things the other scene's shows.
+static void check_views(float scale, uint32_t other_count) {
+    CHECK_EQ_UINT(6, told_count);
+    CHECK_EQ_FLOAT(scale, told[5].detail.pixels, 1e-4);
+    CHECK_EQ_UINT(other_count, told[5].entity_count);
     for (int i = 0; i < 5; i++) CHECK_EQ_FLOAT(-1, told[i].detail.direction.z, 1e-6);
     // The scene's own camera, a unit a pixel, then each half of the split screen, the right one's height half the
     // target's and its zoom its own.
@@ -143,13 +148,25 @@ static void telling_of_views(void) {
     left_eye = camera_at(scene_world, (cog_vec3){7, 0, 0}, 1,
                          (cog_camera){.fov_y = right_angle, .viewport = {0, 0, 0.5f, 1}, .order = 1});
     camera_at(scene_world, (cog_vec3){}, 1, (cog_camera){.viewport = {0.5f, 0, 0.5f, 0.5f}, .order = 2});
+    const cog_world world = ecs_api->world_create();
+    other_scene = scene_api->create(world);
+    camera_at(world, (cog_vec3){}, 1, (cog_camera){.projection = COG_CAMERA_ORTHOGRAPHIC});
+    const cog_mesh quad = scene_api->mesh_get("cog:meshes/quad");
+    for (int i = 0; i < 2; i++) {
+        const float side = i ? .5f : 100;
+        entity_in(world, (const cog_component[]){scene_api->transform_component(), scene_api->mesh_component()},
+                  (const void *const[]){&(cog_transform){{}, cog_quat_identity(), {side, side, side}}, &quad}, 2);
+    }
     platform_api->on_render(render_views, nullptr);
-    // What is set inside a frame counts from the next.
+    do CHECK(platform_api->test_step());
+    while (!told[5].entity_count);
+    // What is set inside a frame counts from the next, in every scene.
+    is_setting = true;
     CHECK(platform_api->test_step());
-    check_views(1);
+    check_views(1, 1);
     CHECK_EQ_STR("scene_api->draw: pass->detail.pixels is -1, not a number of 0 or more", core_api->get_last_error());
     CHECK(platform_api->test_step());
-    check_views(0.5f);
+    check_views(0.5f, 2);
 }
 
 BODY(telling_of_views)
@@ -196,7 +213,7 @@ static void shading_by_detail(void) {
     *(cog_camera *)ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component()) =
         (cog_camera){.fov_y = right_angle};
     PROBE({AT(0, 0), {0, srgb_byte(0.0625), srgb_byte(0.25), 255}, 1});
-    scene_api->set_detail(2);
+    CHANGE_DETAIL(detail, 2);
     PROBE({AT(0, 0), {0, srgb_byte(0.125), srgb_byte(0.5), 255}, 1});
 }
 

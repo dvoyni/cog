@@ -15,7 +15,7 @@ What each part shows:
 | `find_floor`, `walk` | walking: the ground by `terrain_api->raycast` and the stairs by `scene_api->raycast`, the nearer of the two. |
 | `Winter`, `show_look` | the same land in another material, `data/looks/winter.material.json`, whose grounds have the same numbers as summer's. |
 | `Triplanar`, `Hide repeats`, `make_look` | the two features of terrain's shader. Features are fixed once a material is made, so each choice is a material of its own. |
-| the slider, `set_detail` | how fine the land far away is drawn, by `scene_api->set_detail`. |
+| the slider, `move_slider` | how fine the land far away is drawn, by `detail` in `scene_api->set_detail_settings`. |
 
 **The land blinks once for each new choice of features.** Its shader is compiled for them as it is first drawn, and until then, a few frames, the land is not there. The next time it is. A game keeps one choice as a rule, and never shows this once its land is there.
 

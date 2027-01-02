@@ -320,9 +320,11 @@ static void write_element(cog_entity entity, cog_ui_element element) {
 }
 
 // The slider's middle is a detail of 1, as the author made the land, and its ends a twentieth of it and twice as much.
-static void set_detail(float at) {
+static void move_slider(float at) {
     write_element(thumb, make_thumb(at));
-    scene_api->set_detail(fmaxf(0.05f, 2 * at));
+    cog_detail_settings settings = scene_api->get_detail_settings();
+    settings.detail = fmaxf(0.05f, 2 * at);
+    scene_api->set_detail_settings(&settings);
 }
 
 static void press_button(uint32_t which);
@@ -338,7 +340,7 @@ static void answer_controls(void) {
         if (is_held && cog_entity_equal(told->entity, slider)) {
             const cog_ui_box *box = ecs_api->entity_read(world, slider, ui_api->box_component());
             const float along = told->position.x - box->rect.x - THUMB_WIDTH / 2.0f;
-            set_detail(cog_clamp(along / (box->rect.w - THUMB_WIDTH), 0, 1));
+            move_slider(cog_clamp(along / (box->rect.w - THUMB_WIDTH), 0, 1));
         } else if (is_held && cog_entity_equal(told->entity, pad)) {
             const cog_ui_box *box = ecs_api->entity_read(world, pad, ui_api->box_component());
             pad_push = (cog_vec2){cog_clamp((told->position.x - box->rect.x) / PAD_SIDE * 2 - 1, -1, 1),

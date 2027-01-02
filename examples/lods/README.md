@@ -14,9 +14,9 @@ What each part shows:
 | the columns | the same for an object of two materials, and so of two parts, each with levels of its own. It is 26 metres long, so seen close the stone and the roof change at different places. An artist who minds makes the levels. |
 | the figures, `walker.glb` | cog's levels of a mesh that joints bend: far off they are a few plain shapes, and the elbows and knees bend still. |
 | the strip of grass | what is too small to be drawn, which fades out. A tuft has 90 triangles, too few for cog to make levels of. |
-| `Detail`, `scene_api->set_detail` | everything counted smaller or larger than it stands. Drawn to the left it brings the simplest levels, the cards among them, before the camera. |
-| `Fade`, `scene_api->set_detail_fade` | how long one level takes to fade into the next. At 0 they switch. |
-| `Smallest size`, `scene_api->set_smallest_size` | under how many pixels a thing is not drawn. |
+| `Detail`, `detail` in `scene_api->set_detail_settings` | everything counted smaller or larger than it stands. Drawn to the left it brings the simplest levels, the cards among them, before the camera. |
+| `Fade`, its `fade` | how long one level takes to fade into the next. At 0 they switch. |
+| `Smallest size`, its `smallest_size` | under how many pixels a thing is not drawn. |
 | `Crowd`, `add_crowd` | 10,000 more trees, rocks and tufts on a desktop, 2000 on a phone and on the web. |
 | `show_counts` | the frames a second, and `cog.scene.drawn` and `cog.gfx.triangles` of cog's metrics, for which `main` calls `cog_core_metrics_register`. The things are entities, so a tree near by is two, and the controls are some twenty of them. |
 

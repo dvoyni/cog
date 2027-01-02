@@ -43,7 +43,7 @@ Each scene is made anew for each of its rows, and the rows take turns, 15 times 
 | 10 faces beside others | the faces with 100 skinned bodies, 1000 sprites and 100 texts, whose data are in the one buffer that the moved vertices go into. Where the faces add as much here as alone, sharing it costs nothing |
 
 - **In Chromium each frame has a dispatch more,** the same in every row, that keeps the GPU busy for about 2.5 ms on the small Radeon. A browser tells no time of the GPU's, and with less to do the GPU might wait for the page, which would hide what targets take. So a whole frame there is longer than natively, and what is added is not: natively the same dispatch changed no difference by more than 0.03 ms. On a large GPU it is too short, and Chromium's rows there may be the page's time.
-- **Every mesh with a weight on is moved,** however small it stands: what its targets take less than a pixel far is not moved in a game, so the benchmark raises `scene_api->set_detail`, which nothing else here goes by.
+- **Every mesh with a weight on is moved,** however small it stands: what its targets take less than a pixel far is not moved in a game, so the benchmark raises `detail` in `cog_detail_settings`, which nothing else here goes by.
 - **What else uses the GPU** adds to a time. A median far above its least says so: run it again. Differences under 0.03 ms mean nothing.
 
 ## What the faces are like

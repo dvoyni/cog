@@ -102,7 +102,7 @@ static void check_guides_shader(void) {
     put(scene_world, scene_camera, scene_api->camera_component(), &(cog_camera){.fov_y = pi / 3});
     *transform_of(scene_world, scene_camera) =
         (cog_transform){{0, 60, 70}, cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, -pi / 4), {1, 1, 1}};
-    scene_api->set_detail(0.3f);
+    CHANGE_DETAIL(detail, 0.3f);
     const cog_entity land = show_terrain(scene_world, (cog_entity){},
                                          (cog_vec3){-(float)squares / 2, 0, -(float)squares / 2}, create_land());
 
