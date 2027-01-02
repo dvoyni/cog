@@ -61,7 +61,7 @@ static int common[COMMON_SETTINGS] = {[SHOW] = SHOW_BOTH, [CAMERA] = SWAYS};
 typedef struct change { int setting, value; } change;
 typedef struct step { const char *text; int place, show, speed, rate, sparks; change a[8], b[8]; } step;
 static const step steps[] = {
-    {"Everything as proposed, to get a first look. W A S D, Q, E and a drag fly.", YARD, SHOW_B, 0, 0, 0},
+    {"Everything as proposed, to get a first look. Space: next step. C: every setting of A and B. T: slower. W A S D, Q, E and a drag fly.", YARD, SHOW_B, 0, 0, 0},
     {"A sword swung fast, at 30 frames a second. A: straight lines between the places it was at. B: a smooth curve through them.", SWORD, SHOW_BOTH, 1, 2, 0, .a = {{CURVE, 0}}},
     {"The same sword at full speed. A: straight. B: smoothed.", SWORD, SHOW_BOTH, 0, 0, 0, .a = {{CURVE, 0}}},
     {"How a sword's trail stands. A: as the blade did, from hilt to tip. B: a band that turns to the camera, behind the tip.", SWORD, SHOW_BOTH, 1, 0, 0, .b = {{FACING, 1}}},
@@ -225,7 +225,7 @@ static void set_cameras(void) {   // each half of the screen, or one of them alo
 static constexpr cog_color PANEL = {20, 25, 38, 205}, BUTTON = {52, 74, 112, 235}, CHANGED = {186, 104, 34, 245}, NEXT = {52, 128, 84, 245};
 static constexpr cog_gfx_text_style small = {.size = 13}, large = {.size = 17};
 typedef struct button { cog_entity entity; cog_gfx_text text; const setting *of; int *value; int set; } button;
-static button buttons[2 * SET_SETTINGS + COMMON_SETTINGS]; static int button_count; static cog_entity next_button, back_button, ui_root; static cog_gfx_text words, info;
+static button buttons[2 * SET_SETTINGS + COMMON_SETTINGS]; static int button_count; static cog_entity next_button, back_button, ui_root, columns; static cog_gfx_text words, info;
 static cog_entity element(cog_command_buffer buffer, cog_entity parent, cog_ui_element e) { cog_entity entity; ecs_api->command_buffer_create_entities(buffer, 1, (const cog_component[]){scene_api->node_component(), ui_api->element_component(), scene_api->visibility_component()}, (const void *const[]){&(cog_node){.parent = parent}, &e, &(cog_visibility){true, 1}}, 3, &entity); return entity; }
 static cog_gfx_text label(cog_command_buffer buffer, cog_entity parent, const char *string, const cog_gfx_text_style *style, unsigned flags, float width) { const cog_gfx_text text = gfx_api->text_create(NEW, gfx_api->font_get("cog:fonts/default"), string, style); element(buffer, parent, (cog_ui_element){.text = text, .color = WHITE, .flags = flags, .width = width}); return text; }
 static cog_ui_element button_look(cog_color color) { return (cog_ui_element){.color = color, .flags = COG_UI_AUTO_SIZE | COG_UI_TARGET, .padding = {8, 4, 8, 4}}; }
@@ -241,10 +241,11 @@ static void make_controls(void) {
     const cog_entity top = element(buffer, ui_root, (cog_ui_element){.color = PANEL, .flags = COG_UI_AUTO_SIZE, .layout = COG_UI_HORIZONTAL, .gap_x = 6, .padding = {8, 6, 8, 6}, .align_y = COG_UI_CENTER});
     for (int i = 0; i < COMMON_SETTINGS; i++) record_button(buffer, top, &common_settings[i], &common[i], -1); info = label(buffer, top, "", &small, COG_UI_AUTO_SIZE, 0);
     const cog_entity middle = element(buffer, ui_root, (cog_ui_element){.flags = COG_UI_AUTO_HEIGHT, .width_share = 1, .layout = COG_UI_HORIZONTAL, .align_x = COG_UI_SPACE_BETWEEN});
+    columns = middle;
     for (int set = 0; set < 2; set++) { const cog_entity column = element(buffer, middle, (cog_ui_element){.color = PANEL, .flags = COG_UI_AUTO_SIZE, .layout = COG_UI_VERTICAL, .gap_y = 4, .padding = {8, 6, 8, 6}}); label(buffer, column, set ? "B, right" : "A, left", &large, COG_UI_AUTO_SIZE, 0); for (int i = 0; i < SET_SETTINGS; i++) record_button(buffer, column, &set_settings[i], &sets[set][i], set); }
     const cog_entity low = element(buffer, ui_root, (cog_ui_element){.color = PANEL, .flags = COG_UI_AUTO_SIZE, .layout = COG_UI_HORIZONTAL, .gap_x = 10, .align_y = COG_UI_CENTER, .padding = {12, 8, 12, 8}});
     back_button = element(buffer, low, button_look(NEXT)); label(buffer, back_button, "Back", &large, COG_UI_AUTO_SIZE, 0); words = label(buffer, low, "Loading", &large, COG_UI_AUTO_HEIGHT | COG_UI_WRAP, 1000); next_button = element(buffer, low, button_look(NEXT)); label(buffer, next_button, "Next", &large, COG_UI_AUTO_SIZE, 0);
-    submit(ui_world, buffer); for (int i = 0; i < button_count; i++) name_button(&buttons[i]);
+    submit(ui_world, buffer); ((cog_visibility *)ecs_api->entity_write(ui_world, columns, scene_api->visibility_component()))->visible = false; for (int i = 0; i < button_count; i++) name_button(&buttons[i]);
 }
 static void enter_place(void) { const place *p = &places[common[PLACE]]; eye = p->eye, yaw = p->yaw, pitch = p->pitch, place_seconds = 0; if (common[CAMERA] == FREE) common[CAMERA] = SWAYS; }
 static void take_step(int to) {
@@ -261,6 +262,7 @@ static void answer_controls(void) {
         if (cog_entity_equal(told[i].entity, next_button)) { take_step(step_now + 1); break; } if (cog_entity_equal(told[i].entity, back_button)) { take_step(step_now - 1); break; } }
     if (pressed(COG_KEY_SPACE)) take_step(step_now + (is_back ? -1 : 1)); if (pressed(COG_KEY_BACKSPACE)) take_step(step_now - 1); if (pressed(COG_KEY_TAB)) set_common(SHOW, common[SHOW] == SHOW_A ? SHOW_B : SHOW_A); if (pressed(COG_KEY_V)) set_common(SHOW, SHOW_BOTH);
     if (pressed(COG_KEY_T)) set_common(SPEED, (common[SPEED] + 1) % 4); if (pressed(COG_KEY_P)) set_common(SPEED, common[SPEED] == 3 ? 0 : 3); if (pressed(COG_KEY_R)) set_common(RATE, (common[RATE] + 1) % 4); if (pressed(COG_KEY_M)) set_common(CAMERA, (common[CAMERA] + 1) % 3);
+    if (pressed(COG_KEY_C)) { cog_visibility *v = ecs_api->entity_write(ui_world, columns, scene_api->visibility_component()); v->visible = !v->visible; }
     if (pressed(COG_KEY_H)) is_hidden = !is_hidden, ((cog_visibility *)ecs_api->entity_write(ui_world, ui_root, scene_api->visibility_component()))->visible = !is_hidden; if (pressed(COG_KEY_ESCAPE)) platform_api->quit();
 }
 static void move_camera(float by) {
