@@ -43,7 +43,7 @@ fn neutral_with_darks(c: vec3f) -> vec3f {
 }
 ```
 
-Below 0.8 it changes nothing, so a scene that was fine without HDR looks the same with it, and a brand's colour stays itself. 0.8, where it starts to bend, and 0.15, how fast a bright colour goes to white, are settings too.
+Below 0.8 it changes nothing, so the curve leaves most of a scene that was fine without HDR as it was, and a brand's colour stays itself. White, at exactly 1, comes out at 0.9. 0.8, where it starts to bend, and 0.15, how fast a bright colour goes to white, are settings too.
 
 **Left out:** Blender's own AgX table, which looks almost as Godot's does and is a file of 1.4 MB, ACES, and an exposure that moves by itself: a game that moves it as the player goes indoors is enough.
 
