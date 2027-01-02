@@ -200,6 +200,26 @@ _Avoid_: shadow frustum, caster volume, the cascade's box, which its map covers 
 A shadow map not drawn again in a frame, since nothing it would show has changed since it was drawn.
 _Avoid_: cached shadow, static shadow, baked shadow, which never changes
 
+**Camera picture**:
+What a camera draws into when it has one of its own, in place of its target: a game chooses how finely its light is kept, how smooth its edges are, how large it is and what it holds beside colour. Post effects bring it to the target.
+_Avoid_: frame buffer, intermediate, back buffer, render target, which is any texture drawn into
+
+**Extra output**:
+Something a camera picture holds for each pixel beside its colour and its depth, such as the way a surface faces, named by the game and written by shaders that know the name.
+_Avoid_: G-buffer, MRT, attachment, channel
+
+**Post effect**:
+A material drawn over a whole camera picture to change it, one step or several, such as a glow or tone mapping. A camera has a list of them, its stack, run in order.
+_Avoid_: effect alone, which is also a burst of particles or a change to a sound, filter, pass, screen shader
+
+**Tone mapping**:
+The post effect that brings light of any strength into what a screen can show, by a curve that keeps what is brighter than white from being cut.
+_Avoid_: HDR, which is light kept beyond white before it, colour grading, which changes the look by taste
+
+**Downsample chain**:
+A camera picture again at half its size, a quarter and so on, which post effects share.
+_Avoid_: mips, pyramid, blur buffer
+
 ## Worlds
 
 **Prefab**:
