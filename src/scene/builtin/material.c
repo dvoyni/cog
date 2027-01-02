@@ -844,7 +844,7 @@ static scene_mesh_pipeline make_pipeline(const material *m, cog_gfx_shader shade
     uint32_t zeros_slot = zero_count ? (attribute_count + 7) / 8 : scene_no_zeros;
     if (zero_count) desc.buffers[zeros_slot] = zeros;
     pipelines_made++;
-    return (scene_mesh_pipeline){gfx_api->pipeline_create(core_api->new_resource_id(), &desc), zeros_slot};
+    return (scene_mesh_pipeline){gfx_api->pipeline_create(core_api->new_resource_id(), &desc), zeros_slot, !fragment};
 }
 
 static bool has_same_flags(scene_flag_names a, scene_flag_names b) {
@@ -1009,11 +1009,14 @@ scene_mesh_pipeline scene_material_pipeline(cog_material material, const cog_sce
         const scene_effect_kind *kind = &scene_effect_kinds[i];
         if (effects & kind->effect && !scene_flag_is_tested(reflection, kind->flag)) effects &= ~kind->effect;
     }
-    // In the order they stand in for one another. In a view with no fog those in fog draw as those without, its numbers
-    // being zeros, by which they hide nothing.
-    const uint8_t unshadowed = effects & ~SCENE_SHADOWED;
+    if (!(effects & SCENE_FOGGED)) effects &= ~SCENE_FOGGED_BY_HEIGHT;
+    // In the order they stand in for one another, those that are there twice passed over the second time. In a view
+    // with no fog those in fog of either kind draw as those without, its numbers being zeros, by which they hide
+    // nothing, and where the fog is the same at every height the one by height draws as the other, its fall being 0.
+    constexpr uint8_t by_height = SCENE_FOGGED | SCENE_FOGGED_BY_HEIGHT;
+    const uint8_t shadows = effects & SCENE_SHADOWED, unshadowed = effects & by_height;
     const uint8_t choices[] = {
-        effects, effects | SCENE_FOGGED, unshadowed, unshadowed | SCENE_FOGGED, effects & ~SCENE_FOGGED, 0,
+        effects, shadows | SCENE_FOGGED, shadows | by_height, unshadowed, SCENE_FOGGED, by_height, shadows, 0,
     };
     scene_mesh_pipeline plain = {};
     bool has_all_failed = true; // of those before, and so the next is asked for

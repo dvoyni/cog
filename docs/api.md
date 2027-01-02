@@ -540,6 +540,7 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:shaders/terrain` | shader | a terrain's, painted by its splat maps with a material's set of grounds, and far away by its colour picture where it has one, through `cog:wgsl/ground` and lit through `cog:wgsl/lighting`, with a pass named `depth` too, which has a fragment stage only where there are holes to cut; there, as terrain's others here are, once `terrain_api->create`, `terrain_api->get`, the loading of a terrain's file or, with terrain registered, `scene_api->update` has first run |
 | `cog:shaders/debug` | shader | debug lines and text, for `scene_api->draw_debug`; not a material shader |
 | `cog:shaders/clear` | shader | a camera's clear over a viewport that leaves part of its target out, for `scene_api->render_forward`; not a material shader |
+| `cog:shaders/fog_background` | shader | what a camera clears to, in its `cog_fog` that thins with height, over its viewport, for `scene_api->render_forward` and for a pass with `fogs_background`; not a material shader |
 | `cog:shaders/morph_dispatch`, `cog:pipelines/morph_dispatch` | shader, pipeline | the compute dispatch that moves vertices by morph targets, there once the first mesh with targets is made; not a material shader |
 | `cog:wgsl/scene` | WGSL source | group 0 of the scene shader contract: `CogScene`, `CogAnimation`, `CogAnimations`, `CogLight`, their bindings and the mirror's helpers |
 | `cog:wgsl/lighting` | WGSL source | the metallic-roughness lighting functions of `cog:shaders/lit` |
@@ -550,7 +551,7 @@ Embedded resources: ids starting with `cog:` are reserved, built into the engine
 | `cog:wgsl/skin` | WGSL source | `cog_skin`, the matrix an instance's joints bend a vertex by; it includes `cog:wgsl/moved` |
 | `cog:wgsl/face_camera` | WGSL source | `cog_face_camera`, an entity's world transform turned so that its card, a flat mesh, faces the camera, and `cog_face_camera_fully`, the same about all axes; it includes `cog:wgsl/scene` |
 | `cog:wgsl/fade` | WGSL source | `cog_fade`, which drops the pixels that one of two levels of detail leaves to the other while an entity fades between them, or those that one too small to be drawn has lost; it includes `cog:wgsl/scene` |
-| `cog:wgsl/fog` | WGSL source | `cog_fog`, a colour in the fog of the pass's camera, and the two it is made of, `cog_fog_get`, how much fog there is at a place, and `cog_fog_mix`, a colour in so much; it includes `cog:wgsl/scene` |
+| `cog:wgsl/fog` | WGSL source | `cog_fog`, a colour in the fog of the pass's camera, and the two it is made of, `cog_fog_get`, how much fog there is at a place, and `cog_fog_mix`, a colour in so much, and `cog_fog_far`, a sky's in that of the far plane; it includes `cog:wgsl/scene` |
 | `cog:wgsl/packed_normal` | WGSL source | `cog_pack_normal` and `cog_unpack_normal`, a normal in 4 bytes, as a `cog_moved_vertex` has it, and `cog_no_normal`; with no binding, for a compute shader that writes moved vertices too |
 | `cog:wgsl/sprite` | WGSL source | `CogSprite`, an entity's `cog_sprite_data`, its binding in group 0, the atlas in group 3, and functions for its place, color, UV, 9-slice, wrapping and flipbook frame |
 | `cog:wgsl/text` | WGSL source | `CogText`, an entity's `cog_text_data`, its binding in group 0, the font's and the icons' atlases in group 3, and functions for SDF, bitmap and pixel glyphs and for icons |
@@ -3914,7 +3915,8 @@ typedef struct cog_material_desc {
 //   fades to nothing in it and by COG_GFX_BLEND_MULTIPLY to white, all else to the fog's colour. It is made of two,
 //   cog_fog_get(world_position), how much fog there is, 0 to 1, in either stage, and cog_fog_mix(color, fog), the
 //   colour in so much, in the fragment stage: the first in the vertex stage costs far less, as sprites and texts do it.
-//   A shader that calls none of them stays clear, and of one that does, a material with the feature NO_FOG.
+//   For a sky cog_fog_far(color, direction) gives the colour in the fog of what stands at the far plane that way from
+//   the camera. A shader that calls none of them stays clear, and of one that does, a material with the feature NO_FOG.
 
 // Cameras: entities carrying cog_camera. The camera entity's world transform places it; it looks down its -Z axis, +Y up.
 // A zero-filled cog_camera is a perspective camera that clears to black. Aspect comes from the viewport's pixel size.

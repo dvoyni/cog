@@ -3,8 +3,9 @@
 // drawn as fog comes and goes, with shadows and a fade beside it, where a variant failed, and in which passes; and by
 // pixels, the three forms at known distances, each of a fog's numbers, an orthographic camera's distance, what glows,
 // each way to blend on meshes, sprites, letters and icons, the fog of a sprite's and a letter's corners, what takes
-// less or none, two cameras over one world, and the background, where land meets it, over a viewport, and in passes of
-// a game's own.
+// less or none, two cameras over one world, fog by height, its sum against an exact one, by which variant, on all that
+// is drawn and behind it, and in which order that is, and the background, where land meets it, over a viewport, and in
+// passes of a game's own.
 
 #include "gfx/builtin/gfx.h"
 #include "scene/builtin/scene.h"
@@ -14,7 +15,9 @@
 #include "run.h"
 #include "test.h"
 
+#include <float.h>
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "effects.h"
@@ -24,7 +27,7 @@
 
 static scene_fog_numbers make_numbers(cog_fog fog) {
     const cog_mat4 view = cog_mat4_identity();
-    return scene_make_fog_numbers(&fog, &(cog_camera){}, &view);
+    return scene_make_fog_numbers(&fog, &(cog_camera){}, &view, (cog_vec3){});
 }
 
 static bool has_same_numbers(cog_fog a, cog_fog b) {
@@ -136,10 +139,11 @@ static void check_text(const char *wgsl, const char *call) {
     CHECK(strstr(compiled[0], call));
     compile(without, false);
     compile(wgsl, false);
-    static const char *const functions[] = {"fn cog_fog_get(", "fn cog_fog_mix(", "fn cog_fog("};
-    for (int i = 0; i < 3; i++) CHECK(cut(compiled[0], functions[i], "\n}\n"));
+    static const char *const functions[] = {"fn cog_fog_get(", "fn cog_fog_mix(", "fn cog_fog(",
+                                            "fn cog_fog_far("};
+    for (int i = 0; i < 4; i++) CHECK(cut(compiled[0], functions[i], "\n}\n"));
     CHECK(strcmp(compiled[0], compiled[1]) == 0);
-    CHECK(cut(compiled[0], "fog_start: f32,", "fog_along: f32,")); // CogScene's
+    CHECK(cut(compiled[0], "fog_start: f32,", "fog_at_camera: f32,")); // CogScene's
     // The var of lit and of unlit, which every variant declares.
     if (strstr(call, "out_of_fog")) CHECK(cut(compiled[0], "out_of_fog: f32", "\n"));
     CHECK(!strstr(compiled[0], "fog") && !strstr(compiled[0], "FOG"));
@@ -194,9 +198,12 @@ static const char both_failing_wgsl[] = WGSL "//#if IS_FOGGED & IS_SHADOWED\nfn\
 static const char either_failing_wgsl[] = WGSL "//#if IS_FOGGED | IS_SHADOWED\nfn\n//#endif\n";
 // Broken where it reads shadows, and where it does with no fog.
 static const char shadowed_failing_wgsl[] = WGSL "//#if IS_SHADOWED\nfn\n//#endif\n";
+// Broken in fog by height.
+static const char height_failing_wgsl[] = WGSL "//#if IS_FOGGED_BY_HEIGHT\nfn\n//#endif\n";
 static const char clear_failing_wgsl[] = WGSL "//#if IS_SHADOWED & !IS_FOGGED\nfn\n//#endif\n";
 
-constexpr uint8_t shadowed = SCENE_SHADOWED, fogged = SCENE_FOGGED, both = SCENE_SHADOWED | SCENE_FOGGED;
+constexpr uint8_t shadowed = SCENE_SHADOWED, fogged = SCENE_FOGGED, both = SCENE_SHADOWED | SCENE_FOGGED,
+                  by_height = SCENE_FOGGED | SCENE_FOGGED_BY_HEIGHT;
 
 // Checks that pass drew entity by shader's variant of effects, and the fading one where is_fading.
 #define CHECK_DRAWN_IN(pass, entity, shader, is_fading_, effects_)                                                     \
@@ -426,6 +433,17 @@ TEST(only_a_pass_of_a_camera_with_fog_is_fogged_not_depth_nor_one_of_its_own_mat
 }
 
 // ---- by pixels
+
+static cog_gfx_texture make_target(uint32_t layers, uint32_t samples) {
+    return gfx_api->texture_create(core_api->new_resource_id(),
+                                   &(cog_gfx_texture_desc){.type = layers > 1 ? COG_GFX_TEXTURE_2D_ARRAY
+                                                                              : COG_GFX_TEXTURE_2D,
+                                                           .format = COG_GFX_FORMAT_BGRA8_SRGB,
+                                                           .size = {target_width, target_height},
+                                                           .layers = layers,
+                                                           .samples = samples,
+                                                           .render_target = true});
+}
 
 static uint8_t picture[target_width * target_height * 4];
 
@@ -832,14 +850,422 @@ TEST(of_two_cameras_over_one_world_the_one_with_fog_alone_shows_it_and_its_debug
     check_child(&child);
 }
 
+// ---- by height
+
+// How thick fog that halves every thinning metres above its level is in the mean, of full, on a way from height start
+// to height end above that, exactly: the integral of it over what the way climbs.
+static double find_mean_thickness(double start, double end, double thinning) {
+    const double fall = log(2) / thinning;
+    if (fabs(end - start) < 1e-6) return exp(-fall * fmax((start + end) / 2, 0));
+    const double below = fmin(end, 0) - fmin(start, 0),
+                 above = expm1(-fall * fmax(start, 0)) - expm1(-fall * fmax(end, 0));
+    return (below + above / fall) / (end - start);
+}
+
+TEST(the_sum_of_fog_by_height_is_exact_for_every_way_and_has_no_step_as_it_turns_level_or_passes_the_level) {
+    static const float heights[] = {-3000, -40, -1, -.001f, 0, .001f, 1, 40, 3000}, thinnings[] = {1, 25, 1000},
+                       slopes[] = {-1.5707963f, -.5f, -.01f, -1e-4f, -1e-6f, 0, 1e-6f, 1e-4f, .01f, .5f, 1.5707963f},
+                       fars[] = {1, 100, 3000}, levels[] = {0, -50, 800};
+    for (int i = 0; i < 9 * 3 * 11 * 3 * 3; i++) {
+        const float above = heights[i % 9], thinning = thinnings[i / 9 % 3], slope = slopes[i / 27 % 11],
+                    far = fars[i / 297 % 3], level = levels[i / 891];
+        const cog_vec3 place = {7, level + above, -3};
+        const cog_mat4 view = cog_mat4_invert(
+            cog_mat4_trs(place, cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, slope), (cog_vec3){1, 1, 1}));
+        // Hides so much of the far plane as the fog is thick on the way there.
+        const cog_fog fog = {COG_FOG_LINEAR, far / 2, 0, 1, {255, 255, 255, 255}, level, thinning};
+        const scene_fog_numbers numbers = scene_make_fog_numbers(&fog, &(cog_camera){.far_plane = far}, &view, place);
+        const double start = (double)place.y - (double)level, end = start + (double)far * sin((double)slope);
+        const float hidden = scene_make_fogged_background(&numbers, &view, place, (cog_vec4){}).x;
+        if (fabs((double)hidden - find_mean_thickness(start, end, (double)thinning)) > .001)
+            CHECK_EQ_FLOAT(find_mean_thickness(start, end, (double)thinning), (double)hidden, .001);
+    }
+}
+
+// As fog comes to thin with height and back a thing is drawn by the other kind until its own is ready, and by neither
+// where there is no fog.
+static void thinning(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    scene_inspect(true);
+    cog_fog fog = scene_api->get_default_fog();
+    set_fog(scene_camera, &fog);
+    const cog_gfx_shader shader = make_shader(own_wgsl);
+    const cog_entity drawn = square((cog_entity){}, 0, 0, make_material(shader));
+    CHECK(step_until_shader_ready(shader) && draw_settled());
+    fog.thinning = 25;
+    set_fog(scene_camera, &fog);
+    CHECK(platform_api->test_step());
+    CHECK_DRAWN(drawn, shader, false, fogged);
+    CHECK(draw_settled());
+    CHECK_DRAWN(drawn, shader, false, by_height);
+    // No change of a number makes another.
+    const uint64_t made = scene_pipelines_made();
+    fog.thinning = 2;
+    fog.level = -30;
+    set_fog(scene_camera, &fog);
+    CHECK(platform_api->test_step());
+    CHECK_DRAWN(drawn, shader, false, by_height);
+    CHECK_EQ_UINT(made, scene_pipelines_made());
+
+    // As a light first asks for shadows it keeps its fog by height.
+    add_asking_light(COG_LIGHT_SPOT, false);
+    CHECK(platform_api->test_step());
+    CHECK_DRAWN(drawn, shader, false, by_height);
+    CHECK(draw_settled());
+    CHECK_DRAWN(drawn, shader, false, by_height | SCENE_SHADOWED);
+
+    // What was only ever drawn in fog by height is drawn by that as its fall goes, and as all the fog does.
+    for (int i = 0; i < 2; i++) {
+        fog.thinning = 25;
+        set_fog(scene_camera, &fog);
+        const cog_gfx_shader late_shader = make_shader(own_wgsl);
+        const cog_entity late = square((cog_entity){}, 100, 0, make_material(late_shader));
+        CHECK(step_until_shader_ready(late_shader) && draw_settled() && draw_settled());
+        CHECK_DRAWN(late, late_shader, false, by_height | SCENE_SHADOWED);
+        fog.thinning = 0;
+        set_fog(scene_camera, i ? nullptr : &fog);
+        CHECK(platform_api->test_step());
+        CHECK_DRAWN(late, late_shader, false, by_height | SCENE_SHADOWED);
+        CHECK(draw_settled());
+        CHECK_DRAWN(late, late_shader, false, i ? shadowed : both);
+    }
+
+    // One that fails by height is drawn in fog without.
+    fog.thinning = 25;
+    set_fog(scene_camera, &fog);
+    const cog_gfx_shader failing_shader = make_shader(height_failing_wgsl);
+    const cog_entity failing_one = square((cog_entity){}, -100, 0, make_material(failing_shader));
+    CHECK(step_until_shader_ready(failing_shader));
+    for (int i = 0; i < 3; i++) CHECK(draw_settled());
+    CHECK_DRAWN(failing_one, failing_shader, false, both);
+}
+
+BODY(thinning)
+
+TEST_CHILD(thins_fog) {
+    test_register_headless();
+    cog_shadows_register();
+    test_get_apis();
+    platform_api->on_render(draw_scene, nullptr);
+    run_offscreen(body_thinning);
+}
+
+TEST(as_fog_comes_to_thin_with_height_and_back_a_thing_keeps_the_fog_it_had_until_its_variant_is_ready) {
+    struct test_child child;
+    SPAWN(thins_fog, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_EQ_UINT(1, count_lines(child.output, "so it is drawn without fog by height\n"));
+}
+
+// The camera that looks at fog by height: how high it is, how far up it looks, and its projection, scale and far plane.
+typedef struct height_view {
+    float height, slope;
+    cog_camera_projection projection;
+    float scale;
+} height_view;
+
+constexpr float height_far = 400;
+// Half is hidden by 95 m of full fog past its start.
+static const cog_fog height_fog = {COG_FOG_LINEAR, 100, 5, 1, {255, 255, 255, 255}, 10, 15};
+
+static cog_quat get_turn(const height_view *view) {
+    return cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, view->slope);
+}
+
+// How much of place view's camera has hidden in height_fog, by the exact sum from it, or, where it is orthographic,
+// from right behind place on the camera's plane.
+static float find_hidden(const height_view *view, cog_vec3 place) {
+    const cog_vec3 ahead = cog_quat_rotate(get_turn(view), (cog_vec3){0, 0, -1}),
+                   way = cog_vec3_sub(place, (cog_vec3){0, view->height, 0});
+    const bool is_flat = view->projection == COG_CAMERA_ORTHOGRAPHIC;
+    const float metres = is_flat ? cog_vec3_dot(way, ahead) : cog_vec3_length(way),
+                climb = is_flat ? ahead.y * metres : way.y;
+    const double mean = find_mean_thickness((double)(place.y - climb - height_fog.level),
+                                            (double)(place.y - height_fog.level), (double)height_fog.thinning);
+    const float all = 2 * (height_fog.half_distance - height_fog.start); // the metres of full fog that hide all
+    return fminf(fmaxf(metres - height_fog.start, 0) * (float)mean / all, 1);
+}
+
+// Where on the far plane pixel x, y of the picture is.
+static cog_vec3 find_far_place(const height_view *view, int32_t x, int32_t y) {
+    const bool is_flat = view->projection == COG_CAMERA_ORTHOGRAPHIC;
+    const float half = is_flat ? target_height / 2.f : height_far * tanf(cog_deg_to_rad(30)),
+                metre = 2 * half / target_height * view->scale;
+    const cog_vec3 place = {((float)x + .5f - target_width / 2.f) * metre,
+                            (target_height / 2.f - (float)y - .5f) * metre, -height_far * view->scale};
+    return cog_vec3_add(cog_quat_rotate(get_turn(view), place), (cog_vec3){0, view->height, 0});
+}
+
+// Checks each of count places, and the background at a few pixels of it, as view's camera sees them.
+static void check_height_view(const height_view *view, const cog_vec3 *places, uint32_t count) {
+    *transform_of(scene_world, scene_camera) =
+        (cog_transform){{0, view->height, 0}, get_turn(view), {view->scale, view->scale, view->scale}};
+    *(cog_camera *)ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component()) =
+        (cog_camera){.projection = view->projection, .far_plane = height_far, .clear_color = {0, 0, 0, 255}};
+    CHECK(draw_picture());
+    for (uint32_t i = 0; i < count; i++) {
+        const float hidden = find_hidden(view, places[i]);
+        check_color(scene_camera, places[i], (cog_vec3){hidden, hidden, hidden});
+    }
+    static const int32_t pixels[][2] = {{3, 3}, {320, 20}, {3, 180}, {636, 196}};
+    for (int i = 0; i < 4; i++) {
+        const uint8_t is = pixel_in(picture, pixels[i][0], pixels[i][1])[0],
+                      expected = srgb_byte(find_hidden(view, find_far_place(view, pixels[i][0], pixels[i][1])));
+        if (abs(is - expected) > 2) CHECK_EQ_INT(expected, is);
+    }
+}
+
+// A game's own shader, of a colour in fog, for passes of one colour target and of two, since a browser refuses a shader
+// that writes fewer than its pass has, as cog's would there. Where it stands at is placed, a line of WGSL.
+#define OWN_WGSL(placed, color)                                                                                        \
+    "#include cog:wgsl/fog\n"                                                                                          \
+    "struct Out { @builtin(position) position: vec4f, @location(0) place: vec3f }\n"                                   \
+    "struct Colors { @location(0) first: vec4f, @location(1) second: vec4f }\n"                                        \
+    "@vertex fn vs_color(@builtin(instance_index) i: u32, @location(0) p: vec3f) -> Out {\n"                           \
+    "    let place = (cog_world(i) * vec4f(p, 1.0)).xyz;\n"                                                            \
+    "    var position = scene.projection * scene.view * vec4f(place, 1.0);\n"                                          \
+    "    " placed "\n"                                                                                                 \
+    "    return Out(position, place);\n"                                                                               \
+    "}\n"                                                                                                              \
+    "@fragment fn fs_color(in: Out) -> Colors {\n"                                                                     \
+    "    let color = " color ";\n"                                                                                     \
+    "    return Colors(color, color);\n"                                                                               \
+    "}\n"
+
+// What stands in the world, and a sky on the far plane, as architecture.md has it.
+#define FLAT_WGSL(color)                                                                                               \
+    OWN_WGSL("", "cog_fog(vec4f(" color "), in.place)")
+#define SKY_WGSL(color)                                                                                                \
+    OWN_WGSL("position.z = position.w;", "cog_fog_far(vec4f(" color "), in.place - scene.camera_position)")
+
+static void climbing(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    const cog_vec3 places[] = {{-80.5f, -10, -100}, {-40.5f, 10, -100}, {.5f, 28, -100}, {40.5f, 2, -100},
+                               {80.5f, 20, -100}};
+    const cog_color black = {0, 0, 0, 255};
+    const cog_transform upright = {{}, cog_quat_identity(), {1, 1, 1}};
+    for (int i = 0; i < 3; i++)
+        add_square_at(places[i], 8, make_colored(i ? "cog:shaders/unlit" : "cog:shaders/lit", nullptr, 0));
+    cog_transform transform = upright;
+    transform.position = places[3];
+    add_white_sprite((cog_vec2){4, 4}, black, transform);
+    transform.position = places[4];
+    transform.scale = (cog_vec3){2, .2f, 1}; // little enough for the fog of its corners to be its middle's
+    add_glyph("I", black, transform);
+    set_fog(scene_camera, &height_fog);
+    CHECK(settle_shader(gfx_api->shader_get("cog:shaders/unlit")) &&
+          settle_shader(gfx_api->shader_get("cog:shaders/lit")) &&
+          settle_shader(gfx_api->shader_get("cog:shaders/fog_background")) && settle_sprites_and_texts());
+    static const height_view views[] = {
+        {60, -.4f, COG_CAMERA_PERSPECTIVE, 1},    // from above
+        {-40, .4f, COG_CAMERA_PERSPECTIVE, 1},    // from below
+        {5, 0, COG_CAMERA_PERSPECTIVE, 1},        // from inside, level
+        {9.99f, -.001f, COG_CAMERA_PERSPECTIVE, 1},   // on either side of its level
+        {10.01f, .001f, COG_CAMERA_PERSPECTIVE, 1},
+        {60, -.4f, COG_CAMERA_ORTHOGRAPHIC, 1},
+        {5, 0, COG_CAMERA_ORTHOGRAPHIC, 2},
+        {60, -.4f, COG_CAMERA_PERSPECTIVE, 2},
+    };
+    for (uint32_t i = 0; i < sizeof views / sizeof *views; i++) check_height_view(&views[i], places, 5);
+
+    // A sky by cog_fog_far over all of the background changes nothing, though its camera is twice as large.
+    static uint8_t without[sizeof picture];
+    memcpy(without, picture, sizeof without);
+    const cog_gfx_shader shader = make_shader(SKY_WGSL("0.0, 0.0, 0.0, 1.0"));
+    add_square_at((cog_vec3){0, -20, -150}, 2000,
+                  scene_api->material_create(core_api->new_resource_id(),
+                                             &(cog_material_desc){.shader = shader,
+                                                                  .depth_compare = COG_GFX_COMPARE_LESS_EQUAL,
+                                                                  .no_depth_write = true}));
+    CHECK(settle_shader(shader) && draw_picture());
+    CHECK(has_same_pixels(picture, without, 1));
+}
+
+BODY(climbing)
+
+TEST_CHILD(draws_by_height) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_climbing);
+}
+
+TEST(fog_by_height_is_the_same_sum_on_all_that_is_drawn_and_behind_it_from_above_below_inside_and_orthographic) {
+    struct test_child child;
+    SPAWN(draws_by_height, &child);
+    check_child(&child);
+}
+
+// Has the device refuse the background's shader.
+static cog_gfx_compiled refuse_background(cog_bytes text, const cog_wgsl_reflection *reflection,
+                                          cog_gfx_shader_gpu **gpu, cog_gfx_refusal *refusal) {
+    if (!strstr(text.ptr, "fn vs_background(")) return compile_shader(text, reflection, gpu, refusal);
+    *refusal = (cog_gfx_refusal){.why = "refused by the test"};
+    *gpu = nullptr;
+    return COG_GFX_COMPILE_FAILED;
+}
+
+static void standing_in(void) {
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    compile_shader = cog_gfx_hooks.shader_compile;
+    cog_gfx_hooks.shader_compile = refuse_background;
+    static const height_view view = {60, -.4f, COG_CAMERA_PERSPECTIVE, 2};
+    set_fog(scene_camera, &height_fog);
+    *transform_of(scene_world, scene_camera) =
+        (cog_transform){{0, view.height, 0}, get_turn(&view), {view.scale, view.scale, view.scale}};
+    *(cog_camera *)ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component()) =
+        (cog_camera){.far_plane = height_far, .clear_color = {0, 0, 0, 255}};
+    while (gfx_api->shader_get_state(gfx_api->shader_get("cog:shaders/fog_background")) == COG_RESOURCE_PENDING)
+        CHECK(platform_api->test_step());
+    CHECK(draw_picture());
+    // As the far plane straight ahead.
+    const cog_vec3 place = cog_vec3_add(
+        cog_quat_rotate(get_turn(&view), (cog_vec3){0, 0, -height_far * view.scale}), (cog_vec3){0, view.height, 0});
+    const uint8_t expected = srgb_byte(find_hidden(&view, place));
+    CHECK(abs(pixel_in(picture, 3, 3)[0] - expected) <= 1 && abs(pixel_in(picture, 636, 196)[0] - expected) <= 1);
+    cog_gfx_hooks.shader_compile = compile_shader;
+}
+
+BODY(standing_in)
+
+TEST_CHILD(stands_in) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(render_scene, nullptr);
+    run_offscreen(body_standing_in);
+}
+
+TEST(where_the_background_by_height_fails_the_plain_clear_shows_in_the_fog_straight_ahead) {
+    struct test_child child;
+    SPAWN(stands_in, &child);
+    CHECK_EQ_INT(0, child.exit_code);
+    CHECK_EQ_UINT(1, count_lines(child.output, "refused by the test"));
+}
+
+// How a pass of the camera's has its background: after what hides it, before all in a depth that it keeps, and in a
+// pass of its own where there are two targets.
+typedef enum background_order { AFTER_SOLID, OVER_KEPT_DEPTH, IN_ITS_OWN_PASS, ORDER_COUNT } background_order;
+
+static background_order order;
+static float kept_depth = 1; // all over the depth that is kept
+
+static void draw_in_order(void *, cog_gfx_texture target) {
+    static cog_gfx_texture second, depth;
+    if (!second.id) {
+        second = make_target(1, 1);
+        depth = gfx_api->texture_create(core_api->new_resource_id(),
+                                        &(cog_gfx_texture_desc){.format = COG_GFX_FORMAT_DEPTH32F,
+                                                                .size = {target_width, target_height},
+                                                                .render_target = true});
+    }
+    scene_api->update(scene);
+    cog_scene_pass pass = {.name = "color", .camera = scene_camera, .fogs_background = true,
+                           .targets.color[0] = {.texture = target, .clear = {0, 0, 0, 1}},
+                           .targets.depth = {.texture = depth, .clear = {1}}};
+    if (order == OVER_KEPT_DEPTH) {
+        pass.targets.depth.clear.x = kept_depth;
+        gfx_api->pass_begin(&(cog_gfx_pass){.depth = pass.targets.depth});
+        gfx_api->pass_end();
+        pass.targets.depth.keep = true;
+    }
+    if (order == IN_ITS_OWN_PASS) pass.targets.color[1] = (cog_gfx_attachment){.texture = second};
+    scene_api->draw(scene, &pass);
+    probe_read(target);
+}
+
+static void ordering(void) {
+    scene_inspect(true);
+    make_scene_clearing_to((cog_color){0, 0, 0, 255});
+    *transform_of(scene_world, scene_camera) = (cog_transform){{0, 12, 0}, cog_quat_identity(), {1, 1, 1}};
+    set_fog(scene_camera, &height_fog);
+    // A hill, over part of all the rest; what writes its depth alone, over nothing but the background; the docs' sky,
+    // and one that writes its depth, which is the far plane's; what writes none and blends none; and what blends.
+    const cog_gfx_shader black = make_shader(FLAT_WGSL("0.0, 0.0, 0.0, 1.0")),
+                         red = make_shader(FLAT_WGSL("1.0, 0.0, 0.0, 1.0")),
+                         green = make_shader(FLAT_WGSL("0.0, 1.0, 0.0, 0.5")),
+                         sky = make_shader(SKY_WGSL("0.0, 0.0, 1.0, 1.0"));
+    add_square_at((cog_vec3){0, 2, -60}, 24, make_material(black));
+    const cog_gfx_shader hole = make_shader("#include cog:wgsl/scene\n"
+                                            "@vertex fn vs_color(@builtin(instance_index) i: u32, "
+                                            "@location(0) p: vec3f) -> @builtin(position) vec4f {\n"
+                                            "    return scene.projection * scene.view * cog_world(i) * vec4f(p, 1.0);\n"
+                                            "}\n");
+    add_square_at((cog_vec3){-18.5f, 42, -65}, 8, make_material(hole));
+    for (int i = 0; i < 2; i++)
+        add_square_at(i ? (cog_vec3){45, 44, -70} : (cog_vec3){-50, 50, -80}, 40,
+                      scene_api->material_create(core_api->new_resource_id(),
+                                                 &(cog_material_desc){.shader = sky,
+                                                                      .depth_compare = COG_GFX_COMPARE_LESS_EQUAL,
+                                                                      .no_depth_write = !i}));
+    add_square_at((cog_vec3){0, 30, -100}, 40,
+                  scene_api->material_create(core_api->new_resource_id(),
+                                             &(cog_material_desc){.shader = red, .no_depth_write = true}));
+    add_square_at((cog_vec3){40, 10, -70}, 30, make_blended(green, COG_GFX_BLEND_ALPHA));
+    CHECK(settle_shader(black) && settle_shader(red) && settle_shader(green) && settle_shader(sky) &&
+          settle_shader(hole) &&
+          settle_shader(gfx_api->shader_get("cog:shaders/fog_background")) &&
+          settle_shader(gfx_api->shader_get("cog:shaders/clear")));
+    static uint8_t after[sizeof picture];
+    for (int half = 0; half < 2; half++) {
+        cog_camera *camera = ecs_api->entity_write(scene_world, scene_camera, scene_api->camera_component());
+        *camera = (cog_camera){.far_plane = height_far, .viewport = {half * .5f, 0, half ? .5f : 1, 1}};
+        for (order = AFTER_SOLID; order < ORDER_COUNT; order++) {
+            CHECK(draw_picture() && draw_picture());
+            // Only the hill is before it, and only where depth can tell.
+            uint32_t pass_count;
+            const scene_inspected_pass *passes = scene_inspection(&pass_count);
+            CHECK(pass_count == 1 && passes->draw_count >= 4);
+            CHECK_EQ_UINT(order == AFTER_SOLID, passes->solid_count);
+            if (order == AFTER_SOLID) memcpy(after, picture, sizeof after);
+            CHECK(has_same_pixels(picture, after, 0));
+        }
+        // All of them are there, the background thick at its foot and thin at its top.
+        CHECK(pixel_in(after, 330, 198)[0] > 250 && pixel_in(after, half ? 480 : 320, 1)[0] < 200);
+        for (int i = half; i < 2; i++) {
+            const uint8_t *sky_pixel = pixel_in(after, half ? 588 : 212 + i * 216, 15);
+            CHECK(sky_pixel[0] > sky_pixel[2] + 20);
+        }
+        CHECK(half == 0 || !pixel_in(after, 318, 198)[0]);
+    }
+    // And where the depth that is kept is before all of it.
+    order = OVER_KEPT_DEPTH;
+    kept_depth = .5f;
+    CHECK(draw_picture());
+    CHECK(pixel_in(picture, 480, 198)[0] > 250 && pixel_in(picture, 480, 1)[0] < 200);
+}
+
+BODY(ordering)
+
+TEST_CHILD(orders_background) {
+    test_register_builtins();
+    test_get_apis();
+    platform_api->on_render(draw_in_order, nullptr);
+    run_offscreen(body_ordering);
+}
+
+TEST(the_background_by_height_is_behind_all_that_is_drawn_after_what_hides_it_over_a_kept_depth_and_for_two_targets) {
+    struct test_child child;
+    SPAWN(orders_background, &child);
+    check_child(&child);
+}
+
 // ---- the background
 
 TEST(a_background_keeps_its_alpha_takes_most_cover_at_most_and_is_finite_for_a_camera_with_a_scale_of_0) {
     const cog_mat4 flat = {};
+    // By height too, where there is none to tell, and with a far plane past all that can be squared.
+    const cog_fog mist = {COG_FOG_SQUARED, 10, 0, 1, {0, 0, 255, 255}, 0, .1f};
+    const cog_camera wide = {.projection = COG_CAMERA_ORTHOGRAPHIC}, deep = {.far_plane = FLT_MAX};
+    CHECK_EQ_FLOAT(0, scene_make_fog_numbers(&mist, &wide, &flat, (cog_vec3){}).fall, 0);
+    const cog_mat4 down = cog_mat4_invert(cog_mat4_trs(
+        (cog_vec3){}, cog_quat_from_axis_angle((cog_vec3){1, 0, 0}, -1.5707963f), (cog_vec3){1, 1, 1}));
+    const scene_fog_numbers numbers = scene_make_fog_numbers(&mist, &deep, &down, (cog_vec3){});
+    CHECK(numbers.far * numbers.far < FLT_MAX);
+    CHECK_EQ_FLOAT(1, scene_make_fogged_background(&numbers, &down, (cog_vec3){}, (cog_vec4){}).z, 1e-6);
     for (int form = COG_FOG_SQUARED; form <= COG_FOG_LINEAR; form++) {
         const scene_fog_numbers fog = make_numbers(
             (cog_fog){.form = (cog_fog_form)form, .half_distance = 10, .most_cover = .5f, .color = {0, 0, 255, 255}});
-        const cog_vec4 color = scene_make_fogged_background(&fog, &flat, (cog_vec4){1, 0, 0, .25f});
+        const cog_vec4 color = scene_make_fogged_background(&fog, &flat, (cog_vec3){}, (cog_vec4){1, 0, 0, .25f});
         CHECK_EQ_FLOAT(.5, color.x, 1e-6);
         CHECK_EQ_FLOAT(0, color.y, 1e-6);
         CHECK_EQ_FLOAT(.5, color.z, 1e-6);
@@ -978,17 +1404,6 @@ TEST(the_background_takes_fog_over_its_cameras_viewport_alone_and_none_with_keep
 // The pass of a game's own that is drawn, its second target where it has one, and which of them is read.
 static cog_scene_pass own_pass;
 static bool has_second, reads_second;
-
-static cog_gfx_texture make_target(uint32_t layers, uint32_t samples) {
-    return gfx_api->texture_create(core_api->new_resource_id(),
-                                   &(cog_gfx_texture_desc){.type = layers > 1 ? COG_GFX_TEXTURE_2D_ARRAY
-                                                                              : COG_GFX_TEXTURE_2D,
-                                                           .format = COG_GFX_FORMAT_BGRA8_SRGB,
-                                                           .size = {target_width, target_height},
-                                                           .layers = layers,
-                                                           .samples = samples,
-                                                           .render_target = true});
-}
 
 // own_pass into two multisampled targets, the first of which resolves into the second layer of what is read.
 static void draw_resolving(void *, cog_gfx_texture) {

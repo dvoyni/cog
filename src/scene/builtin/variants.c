@@ -25,6 +25,7 @@ static const char cutoff_value[] = "ALPHA_CUTOFF_BITS";
 const scene_effect_kind scene_effect_kinds[scene_effect_count] = {
     {SCENE_SHADOWED, scene_shadowed_flag, "shadows"},
     {SCENE_FOGGED, scene_fogged_flag, "fog"},
+    {SCENE_FOGGED_BY_HEIGHT, "IS_FOGGED_BY_HEIGHT", "fog by height"},
 };
 
 // The flag of each way to blend that fades into fog otherwise than by the fog's own colour, by its cog_gfx_blend.

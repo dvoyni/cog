@@ -31,6 +31,7 @@ struct CogScene {
     fog_level: f32,      // the height it is full up to, in the world's Y
     fog_fall: f32,       // ln 2 over the metres in which it halves above that; 0 = the same at every height
     fog_along: f32,      // 0 under a perspective camera; under an orthographic one the metres in one of the view's units
+    fog_at_camera: f32,  // how thick it is at the camera's height, 0 to 1, of full
 }
 
 // An animation an entity plays, all zero for none: where its data starts in animation_data, its start, its speed and
