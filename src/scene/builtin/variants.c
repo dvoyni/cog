@@ -22,6 +22,19 @@ static const char *const attributes[] = {
 // comma where the game's locale says so.
 static const char cutoff_value[] = "ALPHA_CUTOFF_BITS";
 
+const scene_effect_kind scene_effect_kinds[scene_effect_count] = {
+    {SCENE_SHADOWED, scene_shadowed_flag, "shadows"},
+    {SCENE_FOGGED, scene_fogged_flag, "fog"},
+    {SCENE_FOGGED_BY_HEIGHT, "IS_FOGGED_BY_HEIGHT", "fog by height"},
+};
+
+// The flag of each way to blend that fades into fog otherwise than by the fog's own colour, by its cog_gfx_blend.
+static const char *const blend_flags[] = {
+    [COG_GFX_BLEND_PREMULTIPLIED] = "IS_BLENDED_PREMULTIPLIED",
+    [COG_GFX_BLEND_ADD] = "IS_BLENDED_ADD",
+    [COG_GFX_BLEND_MULTIPLY] = "IS_BLENDED_MULTIPLY",
+};
+
 // The last of traits' features that gives flag, NULL for none.
 static const char *find_feature(const scene_variant_traits *traits, const cog_wgsl_flag *flag) {
     for (uint32_t i = traits->feature_count; i-- > 0;)
@@ -34,7 +47,11 @@ static bool has_flag(const scene_variant_traits *traits, const char *flag) {
     if (traits->alpha_cutoff != 0 && scene_is_flag_for(flag, "alpha_cutoff")) return true;
     if (traits->mesh_flag && strcmp(traits->mesh_flag, flag) == 0) return true;
     if (traits->is_fading && strcmp(scene_fading_flag, flag) == 0) return true;
-    if (traits->is_shadowed && strcmp(scene_shadowed_flag, flag) == 0) return true;
+    for (uint32_t i = 0; i < scene_effect_count; i++)
+        if (traits->effects & scene_effect_kinds[i].effect && strcmp(scene_effect_kinds[i].flag, flag) == 0)
+            return true;
+    const char *blend_flag = traits->effects & SCENE_FOGGED ? blend_flags[traits->blend] : nullptr;
+    if (blend_flag && strcmp(blend_flag, flag) == 0) return true;
     for (uint32_t location = 1; location < sizeof attributes / sizeof *attributes; location++)
         if (scene_layout_has_attribute(traits->layout, location) && scene_is_flag_for(flag, attributes[location]))
             return true;

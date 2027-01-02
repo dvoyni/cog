@@ -94,7 +94,8 @@ typedef struct cog_material_sampler { const char *name; cog_gfx_sampler sampler;
 // Joints, 4 a vertex, are UINT8X4 or UINT16X4, and their weights any of those formats of 4 components: unlit and lit
 // bend a mesh that has both, by the matrices a subscriber of COG_SCENE_DRAW_HOOK gives its entity. Under the feature
 // FACE_CAMERA both turn a card, a flat mesh with normals, to the camera, about the world's upright axis alone, and under
-// FACE_CAMERA_FULLY, which goes before it, about all axes, its top to the view's.
+// FACE_CAMERA_FULLY, which goes before it, about all axes, its top to the view's. Under the feature NO_FOG a material of
+// any of them, or of any shader that includes cog:wgsl/fog, takes none of its camera's cog_fog.
 // Any shader, cog's or a game's, is compiled once for each set of the flags it tests that what it draws has: a variant.
 // A flag counts where an #if tests it, or a #const gives it a default, in the shader or in what it includes, so a
 // shader that tests none is compiled once. From the mesh: HAS_NORMAL, HAS_UV, HAS_TANGENT, HAS_COLOR, HAS_JOINTS and
@@ -194,6 +195,14 @@ typedef struct cog_material_desc {
 //   next, as lit and unlit do: it discards a fragment, whose @builtin(position) is position, that is the other level's,
 //   called in the fragment stage after anything taking derivatives, under the flag IS_FADING, which scene sets for what
 //   fades.
+//   #include cog:wgsl/fog gives cog_fog(color, world_position), a linear colour in the fog of the pass's camera at a
+//   place in the world, its alpha as it was, and the colour itself where there is no fog: called last in the fragment
+//   stage, after the light and what glows, as lit and unlit do. What blends by COG_GFX_BLEND_ADD
+//   fades to nothing in it and by COG_GFX_BLEND_MULTIPLY to white, all else to the fog's colour. It is made of two,
+//   cog_fog_get(world_position), how much fog there is, 0 to 1, in either stage, and cog_fog_mix(color, fog), the
+//   colour in so much, in the fragment stage: the first in the vertex stage costs far less, as sprites and texts do it.
+//   For a sky cog_fog_far(color, direction) gives the colour in the fog of what stands at the far plane that way from
+//   the camera. A shader that calls none of them stays clear, and of one that does, a material with the feature NO_FOG.
 
 // Cameras: entities carrying cog_camera. The camera entity's world transform places it; it looks down its -Z axis, +Y up.
 // A zero-filled cog_camera is a perspective camera that clears to black. Aspect comes from the viewport's pixel size.
@@ -212,6 +221,33 @@ typedef struct cog_camera {
     bool            keep_color;     // don't clear color: draw over what is there
     bool            keep_depth;     // don't clear depth: test against the earlier cameras' on the target this frame
 } cog_camera;
+
+// How fog grows with distance.
+typedef enum cog_fog_form {
+    COG_FOG_SQUARED,       // what is near stays clear, and then it comes quickly
+    COG_FOG_EXPONENTIAL,   // thick from the first step, and long in closing
+    COG_FOG_LINEAR,        // as much with every metre, and all at twice half_distance, less start
+} cog_fog_form;
+
+// A component on a camera's entity: what it sees fades into color with distance. A camera without one has no fog. Every
+// number means what it says, 0 among them, so one of all zeros is a camera with none: in code begin from
+// scene_api->get_default_fog(). A number out of its range counts as the nearest in it, and one not finite as its
+// default. A field that a prefab's file leaves out has the default, which is beside each. All may change at every frame:
+// a shader is compiled for it only as a camera first has fog, and as thinning goes from 0 or to it.
+typedef struct cog_fog {
+    cog_fog_form form;         // COG_FOG_SQUARED
+    float     half_distance;   // metres from the camera at which a thing is half hidden, above 0; 250. Of an orthographic
+                               // camera, here and below, metres along its view from its own place
+    float     start;           // metres from the camera before which there is no fog, 0 or more; 0
+    float     most_cover;      // the most of a thing that fog covers, 0 to 1; 1, and 0 = no fog
+    cog_color color;           // its alpha is not looked at; {188, 203, 220, 255}, a pale blue
+    float     level;           // the height, in the world's Y, up to which fog is full; 0
+    float     thinning;        // metres above level over which fog halves, 0 or more; 0 = the same at every height
+    bool      keep_clear_color;   // the background takes no fog; false
+} cog_fog;
+
+COG_STATIC_ASSERT(sizeof(cog_fog) == 32 && offsetof(cog_fog, color) == 16 && offsetof(cog_fog, keep_clear_color) == 28,
+                  "cog_fog's layout");
 
 // Lights: entities carrying cog_light. The world transform scene_api->update derives places it, so its entity needs
 // cog_transform; directional and spot lights shine down its -Z axis.
@@ -482,7 +518,8 @@ typedef enum cog_scene_level_choice {
     COG_SCENE_LEVEL_SIMPLEST     // the last level in the list that has a mesh, at any distance
 } cog_scene_level_choice;
 
-// A pass of a render pipeline, which scene_api->draw draws and scene_api->draw_debug draws the debug shapes of.
+// A pass of a render pipeline, which scene_api->draw draws and scene_api->draw_debug draws the debug shapes of. What it
+// draws is in its camera's cog_fog; one with matrices of its own has none, nor has one named "depth".
 typedef struct cog_scene_pass {
     const char     *name;              // entry points vs_<name> and fs_<name>; a material whose shader lacks the first
                                        // is skipped. "depth" is for what is solid: blended materials, those with
@@ -509,6 +546,9 @@ typedef struct cog_scene_pass {
     float depth_bias;         // cog_gfx_pipeline_desc's two, for everything drawn: 0 = none. Finite, and not
                               // to be changed at every frame, since each material keeps a pipeline for each
     float depth_bias_slope;
+    bool  fogs_background;    // where its camera has cog_fog, what targets.color[0] is cleared to takes the fog of the
+                              // camera's far plane, over the camera's viewport. Nothing where that target is not
+                              // cleared, where the fog has keep_clear_color, and in a pass with no camera
 } cog_scene_pass;
 
 // How a shadow's edge is read: samples by samples of the map round the point, spacing apart, each blending 4 texels.
@@ -901,10 +941,10 @@ typedef struct cog_scene_api {
     // where the field is i32 or u32; an array is filled number by number, whatever its step, from its first, and what
     // is beyond count stays. The rest of the struct stays too. What was never set is the default of cog's shader, or of
     // its struct in a game's own, as CogLitMaterial has them, and else 0. Every entity with the material has it from the
-    // next frame drawn.
-    // Held while the material or its shader loads; then, or at once, a name the shader does not have or two structs
-    // have, a matrix, one in a uniform bound to a buffer, and a count that is more than it holds are each logged, and
-    // change nothing.
+    // next frame drawn. lit, unlit and the shader of terrains have "out_of_fog" too, how much of a camera's fog a thing
+    // is spared, 0 to 1. Held while the material or its shader loads; then, or at once, a name the shader does not have
+    // or two structs have, a matrix, one in a uniform bound to a buffer, and a count that is more than it holds are
+    // each logged, and change nothing.
     COG_THREADSAFE void (*material_set_var)(cog_material material, const char *name, const float *values, uint32_t count);
     // material's binding of group 1 named name, as material_set_binding, material_set_var or its file set it, its data
     // valid until the next change of the material. False, with *bind zeroed, where none is set, or not yet, as the
@@ -989,6 +1029,9 @@ typedef struct cog_scene_api {
     // them out, copied, and zeros past their end. Called once, before a shader with the struct is made. Refused, with the
     // last error, for a NULL type, and for values that are empty.
     COG_THREADSAFE void (*material_set_struct_defaults)(const char *type, cog_bytes values);
+
+    cog_component (*fog_component)(void);              // cog_fog's, on a camera's entity
+    COG_THREADSAFE cog_fog (*get_default_fog)(void);   // the defaults beside cog_fog's fields
 } cog_scene_api;
 
 #define COG_SCENE_API         "cog.scene"

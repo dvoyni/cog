@@ -1,6 +1,8 @@
 // Terrain's proof (spec-v0.3.0.md, The proof): 4 x 4 km of land with a height every metre, drawn offscreen at 1080p on
 // the machine's GPU: a whole frame's time, from the air and from the ground, terrain's own work in it, and what other
-// land, looks, lights and changes take, with the calls a game makes and the loading of the land's grounds.
+// land, looks, lights and changes take, with the calls a game makes and the loading of the land's grounds. That is the
+// part named land; fog's, what a camera's fog adds and how long a frame stops as it comes on, are in fog.c and
+// fog_start.c. Arguments name the parts to run, all with none.
 //
 // A whole frame's time is the clock's, of many frames drawn one after another as fast as they go, up to when the GPU
 // has done the last: that is the GPU's time wherever the processor is not the slower, and every system can tell it.
@@ -9,13 +11,14 @@
 // and after it, and what lies between is its time.
 //
 // Prints a row for each thing timed, the least and the median, in milliseconds. Fails where an image or the land does
-// not load.
+// not load, where fog does not come, and where an argument names no part.
 
 #include "bench.h"
 
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 
 const cog_core_api *core_api;
 const cog_platform_api *platform_api;
@@ -26,6 +29,12 @@ const cog_terrain_api *terrain_api;
 
 enum { MOST_TIMES = 1024, ROUND_COUNT = 10, LEAST_ROUNDS = 3, MOST_ROUND_FRAMES = 40, CALL_COUNT = 50, LOAD_COUNT = 3,
        MOST_LIGHTS = 8, PLACE_COUNT = 1000, CHANGED_SIDE = 256 };
+
+#ifdef __ANDROID__
+enum { IS_PHONE = true };
+#else
+enum { IS_PHONE = false };
+#endif
 
 // Of a whole frame, on the small Radeon, and with 4 grounds on a phone, 60 frames a second.
 #if defined(__wasm__)
@@ -52,14 +61,19 @@ static int compare_times(const void *a, const void *b) {
     return (first > second) - (first < second);
 }
 
+double sort_and_get_median(double *sorted, uint32_t count) {
+    qsort(sorted, count, sizeof *sorted, compare_times);
+    return count ? sorted[count / 2] : 0;
+}
+
 // The least and the median, or dashes for none.
 static void print_times(times *list) {
     if (!list->count) {
         printf("  %8s %8s", "-", "-");
         return;
     }
-    qsort(list->items, list->count, sizeof *list->items, compare_times);
-    printf("  %8.3f %8.3f", list->items[0], list->items[list->count / 2]);
+    const double median = sort_and_get_median(list->items, list->count);
+    printf("  %8.3f %8.3f", list->items[0], median);
 }
 
 static void print_call(const char *name, times *list) {
@@ -91,7 +105,7 @@ static void end_draw(void *, void *) {
     draw_seconds += core_api->get_time() - draw_began;
 }
 
-static cog_scene scene; // 0 = nothing is drawn
+cog_scene scene;
 static bool is_waiting; // for the GPU: nothing is drawn meanwhile either
 static bool is_read_asked;
 static cog_gfx_readback read_back;
@@ -106,15 +120,14 @@ static void render(void *, cog_gfx_texture target) {
     read_back = gfx_api->read_texture(target, &(cog_gfx_texture_region){.size = {1, 1}});
 }
 
-static void run_frame(void) {
+void run_frame(void) {
     update_seconds = draw_seconds = 0;
     platform_api->test_step();
     patches_drawn = core_api->metric_read(patch_count);
     draws_drawn = core_api->metric_read(draw_count);
 }
 
-// Runs a frame and goes on once the GPU has done it and all before it, as a browser tells some frames later.
-static void run_last_frame(void) {
+void run_last_frame(void) {
     is_read_asked = true;
     run_frame();
     is_waiting = true;
@@ -137,13 +150,14 @@ static const view from_air = {"from the air", {500, 457.6f, 500}, -2.3561945f, -
 static const view from_ground = {"from the ground", {700, 213, 900}, -2.3561945f, -.0349066f};
 static const view at_cliff = {"a cliff", {508.7f, 272.7f, 2608}, 1.5725465f, -.4331462f};
 
-static cog_world world;
-static cog_entity camera, lights[MOST_LIGHTS];
+cog_world world;
+cog_entity camera;
+static cog_entity lights[MOST_LIGHTS];
 static cog_entity *land; // the terrains' entities
 static cog_terrain *terrains;
 static uint32_t terrain_count;
 
-static cog_entity put_entity(const cog_component *components, const void *const *values, uint32_t count) {
+cog_entity put_entity(const cog_component *components, const void *const *values, uint32_t count) {
     cog_entity entity;
     const cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     ecs_api->command_buffer_create_entities(buffer, 1, components, values, count, &entity);
@@ -156,17 +170,24 @@ static cog_transform make_view_place(const view *seen) {
     return (cog_transform){seen->eye, cog_quat_from_euler(seen->tilt, seen->turn, 0), {1, 1, 1}};
 }
 
-static void put_camera_and_sun(void) {
-    const cog_transform place = make_view_place(&from_air);
+void open_scene(const cog_transform *place) {
+    world = ecs_api->world_create();
+    scene = scene_api->create(world);
     const cog_camera seeing = {.projection = COG_CAMERA_PERSPECTIVE, .near_plane = .1f, .far_plane = 6000,
                                .clear_color = {128, 166, 217, 255}};
     camera = put_entity((cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
-                        (const void *[]){&place, &seeing}, 2);
+                        (const void *[]){place, &seeing}, 2);
     const cog_transform sun_place = {.rotation = cog_quat_from_euler(-.67f, 2.45f, 0), .scale = {1, 1, 1}};
     const cog_light sun = {.type = COG_LIGHT_DIRECTIONAL, .intensity = 2.6f};
     put_entity((cog_component[]){scene_api->transform_component(), scene_api->light_component()},
                (const void *[]){&sun_place, &sun}, 2);
     scene_api->set_ambient_light(scene, (cog_vec3){.25f, .28f, .33f});
+}
+
+void close_scene(void) {
+    scene_api->destroy(scene);
+    ecs_api->world_destroy(world);
+    scene = (cog_scene){0};
 }
 
 // What land takes to come, in seconds.
@@ -193,19 +214,17 @@ static loading wait_until_drawn(double began) {
 }
 
 static void close_land(void) {
-    scene_api->destroy(scene);
-    ecs_api->world_destroy(world);
-    scene = (cog_scene){0};
+    close_scene();
     for (uint32_t i = 0; i < terrain_count; i++) terrain_api->destroy(terrains[i]);
     core_api->free(terrains);
     core_api->free(land);
     run_last_frame(); // the GPU's copies go with it
 }
 
+// With material {0} the land has the one that terrain gives it, which has no textures.
 static loading open_land(const land_look *look, cog_material material, cog_gfx_texture picture) {
-    world = ecs_api->world_create();
-    scene = scene_api->create(world);
-    put_camera_and_sun();
+    const cog_transform place = make_view_place(&from_air);
+    open_scene(&place);
     terrain_count = look->terrains * look->terrains;
     terrains = core_api->alloc(terrain_count * sizeof *terrains);
     land = core_api->alloc(terrain_count * sizeof *land);
@@ -216,10 +235,10 @@ static loading open_land(const land_look *look, cog_material material, cog_gfx_t
         double cutting = 0;
         terrains[i] = create_terrain(look, x, z, picture, &cutting);
         began += cutting;
-        const cog_transform place = {{(float)x * side, 0, (float)z * side}, {0, 0, 0, 1}, {1, 1, 1}};
+        const cog_transform corner = {{(float)x * side, 0, (float)z * side}, {0, 0, 0, 1}, {1, 1, 1}};
         land[i] = put_entity((cog_component[]){scene_api->transform_component(), terrain_api->component(),
                                                scene_api->material_component()},
-                             (const void *[]){&place, &terrains[i], &material}, 3);
+                             (const void *[]){&corner, &terrains[i], &material}, material.id ? 3 : 2);
     }
     return wait_until_drawn(began);
 }
@@ -241,14 +260,18 @@ static void print_frames_header(void) {
            "terrain's own", "patches");
 }
 
+// Has the land drawn with material, as seen.
+static void look_at_land(const view *seen, cog_material material) {
+    *(cog_transform *)ecs_api->entity_write(world, camera, scene_api->transform_component()) = make_view_place(seen);
+    for (uint32_t i = 0; i < terrain_count; i++)
+        *(cog_material *)ecs_api->entity_write(world, land[i], scene_api->material_component()) = material;
+    wait_until_drawn(0);
+}
+
 static void time_frames(const frames_row *row) {
     static times frames, gpu, own;
     frames.count = gpu.count = own.count = 0;
-    *(cog_transform *)ecs_api->entity_write(world, camera, scene_api->transform_component()) =
-        make_view_place(row->seen);
-    for (uint32_t i = 0; i < terrain_count; i++)
-        *(cog_material *)ecs_api->entity_write(world, land[i], scene_api->material_component()) = row->material;
-    wait_until_drawn(0);
+    look_at_land(row->seen, row->material);
 
     // Rounds of a fifth of a second or so, the first to learn how many frames that is, and fewer where frames are slow.
     uint32_t round_frames = 4;
@@ -407,13 +430,26 @@ static bool load_grounds(const ground_files *files, times *ready) {
         loaded = 0;
         for (ground_map map = 0; map < GROUND_MAP_COUNT; map++) {
             const cog_resource_state state = gfx_api->texture_get_state(ground_maps[map]);
-            if (state == COG_RESOURCE_FAILED) return false;
+            if (state == COG_RESOURCE_FAILED) {
+                printf("the grounds did not load: %s\n", core_api->get_last_error());
+                return false;
+            }
             loaded += state == COG_RESOURCE_READY;
         }
     }
     run_last_frame();
     add_time(ready, core_api->get_time() - began);
     return true;
+}
+
+// Loads the grounds from KTX2, for the land, where time_grounds has not.
+static bool load_ground_maps(void) {
+    static times untold;
+    if (ground_maps[0].id) return true;
+    ground_files files = create_ground_files(false, compressed);
+    const bool is_loaded = load_grounds(&files, &untold);
+    free_ground_files(&files);
+    return is_loaded;
 }
 
 // The grounds stay loaded from KTX2, for the land.
@@ -460,20 +496,9 @@ static void print_loading(const land_look *look, const loading *waited) {
     if (look->terrains > 1) printf("%-46s  %8.3f\n", "  terrain's update as they come", waited->longest_update * 1e3);
 }
 
-static int run_benchmark(void *) {
-    platform_api->on_render(render, NULL);
-    gpu_time = core_api->metric_get("cog.gpu", COG_METRIC_SECONDS, true);
-    patch_count = core_api->metric_get("cog.terrain.patches", COG_METRIC_COUNT, false);
-    draw_count = core_api->metric_get("cog.gfx.draws", COG_METRIC_COUNT, false);
-    printf("%s %s, 1920 x 1080\n", gfx_api->adapter_vendor(), gfx_api->adapter_name());
-    fflush(stdout);
-    compressed = gfx_api->is_format_supported(COG_GFX_FORMAT_BC7) ? COG_GFX_FORMAT_BC7 : COG_GFX_FORMAT_ASTC_4X4;
-
+static bool time_land(void) {
     printf("\nleast and median ms\n");
-    if (!time_grounds(true) || !time_grounds(false)) {
-        printf("the grounds did not load: %s\n", core_api->get_last_error());
-        return 1;
-    }
+    if (!time_grounds(true) || !time_grounds(false)) return false;
     create_land();
     plain = create_material(NULL, 0);
     const cog_material hidden = create_material(&features[0], 1), triplanar = create_material(&features[1], 1);
@@ -512,14 +537,96 @@ static int run_benchmark(void *) {
     print_call("256 x 256 heights written, the call alone", &writes);
     time_questions();
     close_land();
+    return true;
+}
+
+// What fog adds to the land with 4 grounds, and with no textures, the one a phone is held to, where three maps take so
+// long that fog is lost in them.
+static bool time_fog_over_land(void) {
+    create_land();
+    const land_look look = {.name = "4 grounds", .terrains = 1, .ground_count = 4};
+    const view *const views[] = {&from_air, &from_ground};
+    if (!IS_PHONE && !load_ground_maps()) return false;
+    open_land(&look, (cog_material){0}, (cog_gfx_texture){0});
+    const cog_material bare = *(const cog_material *)ecs_api->entity_read(world, land[0],
+                                                                          scene_api->material_component());
+    if (!IS_PHONE) plain = create_material(NULL, 0);
+    bool is_whole = true;
+    for (uint32_t i = 0; i < 4 && is_whole; i++) {
+        const bool is_bare = i >= 2;
+        if (!is_bare && IS_PHONE) continue;
+        char title[64];
+        snprintf(title, sizeof title, "%s, %s", is_bare ? "no textures" : "4 grounds", views[i % 2]->name);
+        look_at_land(views[i % 2], is_bare ? bare : plain);
+        is_whole = time_fog(title, is_bare      ? FOG_OVER_BARE_LAND
+                                   : i % 2 == 0 ? FOG_OVER_LAND_FROM_AIR
+                                                : FOG_OVER_LAND_FROM_GROUND);
+    }
+    close_land();
+    return is_whole;
+}
+
+// The parts, by the names that arguments give. fog-start is before the others of fog, as what it times is made once.
+static const struct part {
+    const char *name;
+    bool (*time)(void); // false where something does not load or is not drawn, which is printed
+} parts[] = {{"land", time_land}, {"fog-start", time_fog_start}, {"fog-land", time_fog_over_land},
+             {"fog-sprites", time_fog_over_sprites}};
+enum { PART_COUNT = sizeof parts / sizeof *parts };
+
+static int argument_count;
+static char **arguments;
+
+static bool is_asked_for(const char *name) {
+    for (int i = 1; i < argument_count; i++)
+        if (strcmp(arguments[i], name) == 0) return true;
+    return argument_count < 2;
+}
+
+static int run_benchmark(void *) {
+    for (int i = 1; i < argument_count; i++) {
+        uint32_t at = 0;
+        while (at < PART_COUNT && strcmp(arguments[i], parts[at].name) != 0) at++;
+        if (at < PART_COUNT) continue;
+        printf("no part is named %s\n", arguments[i]);
+        return 1;
+    }
+    platform_api->on_render(render, NULL);
+    gpu_time = core_api->metric_get("cog.gpu", COG_METRIC_SECONDS, true);
+    patch_count = core_api->metric_get("cog.terrain.patches", COG_METRIC_COUNT, false);
+    draw_count = core_api->metric_get("cog.gfx.draws", COG_METRIC_COUNT, false);
+    printf("%s %s, 1920 x 1080\n", gfx_api->adapter_vendor(), gfx_api->adapter_name());
+    fflush(stdout);
+    compressed = gfx_api->is_format_supported(COG_GFX_FORMAT_BC7) ? COG_GFX_FORMAT_BC7 : COG_GFX_FORMAT_ASTC_4X4;
+    for (uint32_t i = 0; i < PART_COUNT; i++)
+        if (is_asked_for(parts[i].name) && !parts[i].time()) return 1;
     return 0;
 }
 
-int main(void) {
+#ifdef __wasm__
+#include <wasi/api.h>
+
+// The program's arguments from the page, since cog's entry calls main with none.
+static char **read_page_arguments(int *count) {
+    __wasi_size_t found, size;
+    if (__wasi_args_sizes_get(&found, &size)) return NULL;
+    char **read = calloc(found + 1, sizeof *read), *bytes = malloc(size);
+    if (__wasi_args_get((uint8_t **)read, (uint8_t *)bytes)) return NULL;
+    *count = (int)found;
+    return read;
+}
+#endif
+
+int main(int argc, char **argv) {
+#ifdef __wasm__
+    argv = read_page_arguments(&argc);
+#endif
+    argument_count = argc, arguments = argv;
     cog_core_builtin_register();
     cog_core_metrics_register();
     cog_platform_builtin_register();
     cog_gfx_builtin_register();
+    cog_gfx_default_font_register();
     cog_audio_headless_register();
     cog_ecs_builtin_register();
     cog_scene_builtin_register();

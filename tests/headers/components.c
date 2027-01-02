@@ -53,9 +53,10 @@ int main(void) {
     expect(scene_api->smallest_size_component(), "cog_smallest_size", sizeof(cog_smallest_size));
     expect(scene_api->no_shadow_component(), "cog_no_shadow", 0);
     expect(scene_api->camera_shadows_component(), "cog_camera_shadows", sizeof(cog_camera_shadows));
+    expect(scene_api->fog_component(), "cog_fog", sizeof(cog_fog));
     cog_component velocity = ecs_api->component_register("velocity", 8);
-    if (velocity <= scene_api->camera_shadows_component())
-        expect_id(scene_api->camera_shadows_component() + 1, velocity, "velocity");
+    if (velocity <= scene_api->fog_component())
+        expect_id(scene_api->fog_component() + 1, velocity, "velocity");
     cog_world world = ecs_api->world_create();
     cog_scene scene = scene_api->create(world);
     expect_id(velocity + 1, ecs_api->component_register("frozen", 0), "frozen");

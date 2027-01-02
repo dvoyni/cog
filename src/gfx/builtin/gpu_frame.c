@@ -8,9 +8,11 @@
 #include "cog.h"
 
 static struct {
-    WGPUCommandEncoder encoder;   // the frame's, while rendering
-    const cog_gfx_object *screen; // the frame's target
-    WGPURenderPassEncoder pass;   // the pass encoded's, NULL outside one
+    WGPUCommandEncoder encoder;     // the frame's, while rendering
+    const cog_gfx_object *screen;   // the frame's target
+    WGPURenderPassEncoder pass;     // the pass encoded's, NULL outside one
+    cog_gfx_attached unresolved[4]; // what Metal resolves of that pass only once something is drawn in it
+    uint32_t unresolved_count;
 } frame;
 
 WGPUCommandEncoder cog_gfx_frame_encoder(void) {
@@ -103,7 +105,30 @@ static WGPURenderPassDepthStencilAttachment depth_attachment(const cog_gfx_attac
     };
 }
 
+// Lists what Metal leaves unresolved of plan's pass if nothing is drawn in it: the colours kept, where it clears
+// another attachment. With every attachment kept, or that colour cleared, Metal resolves it.
+static void list_unresolved(const cog_gfx_pass_plan *plan) {
+    frame.unresolved_count = 0;
+    bool clears = false;
+    for (int i = 0; i < 5; i++) clears |= plan->attached[i].texture && !plan->attached[i].keep;
+    for (int i = 0; clears && i < cog_gfx_depth_attached; i++) {
+        const cog_gfx_attached *at = &plan->attached[i];
+        if (at->resolve && at->keep) frame.unresolved[frame.unresolved_count++] = *at;
+    }
+}
+
+void cog_gfx_tell_drawn(void) {
+    frame.unresolved_count = 0;
+}
+
+// Lets go of the views a pass begun was made with, which it holds from there.
+static void release_views(void) {
+    for (uint32_t i = 0; i < viewed.count; i++) wgpuTextureViewRelease(viewed.views[i]);
+    viewed.count = 0;
+}
+
 void cog_gfx_encode_pass_begin(const cog_gfx_pass_plan *plan) {
+    list_unresolved(plan);
     WGPURenderPassColorAttachment colors[4];
     size_t count = 0;
     for (size_t i = 0; i < 4; i++) {
@@ -121,13 +146,26 @@ void cog_gfx_encode_pass_begin(const cog_gfx_pass_plan *plan) {
                                              .depthStencilAttachment = depth->texture ? &depth_stencil : nullptr,
                                              .timestampWrites = cog_gfx_measure_pass()});
     cog_gfx_forget_pass_state();
-    // The pass holds its views from here.
-    for (uint32_t i = 0; i < viewed.count; i++) wgpuTextureViewRelease(viewed.views[i]);
-    viewed.count = 0;
+    release_views();
+}
+
+// Resolves what is unresolved in a pass that keeps all it has, which Metal does with no draw too. It is the same on
+// every system, as such a pass is rare.
+static void resolve_undrawn(void) {
+    WGPURenderPassColorAttachment colors[4];
+    for (uint32_t i = 0; i < frame.unresolved_count; i++) colors[i] = color_attachment(&frame.unresolved[i]);
+    WGPURenderPassEncoder pass = wgpuCommandEncoderBeginRenderPass(
+        frame.encoder,
+        &(WGPURenderPassDescriptor){.colorAttachmentCount = frame.unresolved_count, .colorAttachments = colors});
+    release_views();
+    wgpuRenderPassEncoderEnd(pass);
+    wgpuRenderPassEncoderRelease(pass);
+    frame.unresolved_count = 0;
 }
 
 void cog_gfx_encode_pass_end(void) {
     wgpuRenderPassEncoderEnd(frame.pass);
     wgpuRenderPassEncoderRelease(frame.pass);
     frame.pass = nullptr;
+    if (frame.unresolved_count) resolve_undrawn();
 }

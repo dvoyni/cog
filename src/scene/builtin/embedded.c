@@ -1,13 +1,13 @@
 // Scene's embedded resources (api.md, Resources): the WGSL sources "cog:wgsl/scene", "cog:wgsl/lighting",
 // "cog:wgsl/shadows", "cog:wgsl/material", "cog:wgsl/moved", "cog:wgsl/packed_normal", "cog:wgsl/morph",
-// "cog:wgsl/skin", "cog:wgsl/face_camera", "cog:wgsl/fade", "cog:wgsl/sprite" and "cog:wgsl/text", embedded through
-// gfx_api->embed_wgsl by scene's first call, so any shader created after it can include them; and the shaders
-// "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite", "cog:shaders/text", "cog:shaders/clear" and
-// "cog:shaders/debug", the material "cog:materials/default", and the meshes "cog:meshes/quad", "cog:meshes/plane",
-// "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call that may need them, as embedded ids
-// that core keeps loaded for good. The WGSL is the files beside this one, in src/scene/builtin/wgsl/, which build.zig
-// takes the comments out of. Debug text draws through debug's variant made with TEXT, a shader of scene's own, which no
-// id's reload makes again.
+// "cog:wgsl/skin", "cog:wgsl/face_camera", "cog:wgsl/fade", "cog:wgsl/fog", "cog:wgsl/sprite" and "cog:wgsl/text",
+// embedded through gfx_api->embed_wgsl by scene's first call, so any shader created after it can include them; and the
+// shaders "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite", "cog:shaders/text", "cog:shaders/clear",
+// "cog:shaders/fog_background" and "cog:shaders/debug", the material "cog:materials/default", and the meshes
+// "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call
+// that may need them, as embedded ids that core keeps loaded for good. The WGSL is the files beside this one, in
+// src/scene/builtin/wgsl/, which build.zig takes the comments out of. Debug text draws through debug's variant made
+// with TEXT, a shader of scene's own, which no id's reload makes again.
 
 #include "gfx/api.h"
 #include "scene/builtin/scene.h"
@@ -53,6 +53,10 @@ static const char fade_wgsl[] = {
 #embed <scene/builtin/wgsl/fade.wgsl>
     , 0};
 
+static const char fog_wgsl[] = {
+#embed <scene/builtin/wgsl/fog.wgsl>
+    , 0};
+
 static const char unlit_wgsl[] = {
 #embed <scene/builtin/wgsl/unlit.wgsl>
     , 0};
@@ -79,6 +83,10 @@ static const char text_shader_wgsl[] = {
 
 static const char clear_wgsl[] = {
 #embed <scene/builtin/wgsl/clear.wgsl>
+    , 0};
+
+static const char fog_background_wgsl[] = {
+#embed <scene/builtin/wgsl/fog_background.wgsl>
     , 0};
 
 static const char debug_wgsl[] = {
@@ -207,8 +215,8 @@ typedef struct struct_defaults {
     cog_bytes values;
 } struct_defaults;
 
-// Lit's material: base_color white, emissive black, metallic 0, and roughness, normal_scale and occlusion_strength 1,
-// laid out as WGSL lays out its struct. Unlit's is the base_color it begins with.
+// Lit's material: base_color white, emissive black, metallic 0, roughness, normal_scale and occlusion_strength 1, and
+// out_of_fog 0, laid out as WGSL lays out its struct. Unlit's is the base_color it begins with.
 static const float lit_material[12] = {1, 1, 1, 1, 0, 0, 0, 0, 1, 1, 1};
 static const struct_defaults unlit_struct = {nullptr, "CogUnlitMaterial", {lit_material, 4 * sizeof *lit_material}},
                              lit_struct = {&unlit_struct, "CogLitMaterial", {lit_material, sizeof lit_material}};
@@ -255,6 +263,7 @@ static struct built_in {
     {"cog:shaders/sprite", sprite_shader_wgsl, nullptr, 0},
     {"cog:shaders/text", text_shader_wgsl, nullptr, 0},
     {"cog:shaders/clear", clear_wgsl, nullptr, 0},
+    {"cog:shaders/fog_background", fog_background_wgsl, nullptr, 0},
     {"cog:shaders/debug", debug_wgsl, nullptr, 0},
 };
 
@@ -316,6 +325,7 @@ void scene_embed(void) {
         gfx_api->embed_wgsl("cog:wgsl/skin", skin_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/face_camera", face_camera_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/fade", fade_wgsl);
+        gfx_api->embed_wgsl("cog:wgsl/fog", fog_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/sprite", sprite_wgsl);
         gfx_api->embed_wgsl("cog:wgsl/text", text_wgsl);
         for (size_t i = 0; i < built_in_count; i++)

@@ -18,6 +18,9 @@
 // - Detail: drawn to the left the far land grows simple, and its peaks blunt, with no gap.
 // - Picture: drawn to the left, one picture of the whole land takes the grounds' place, from the far end nearer and
 //   nearer. Their patterns are gone there, and with them what was dug or painted, which the picture has not.
+// - Fog, or the key F: from haze, which hides where the sea ends, to mist, which lies on the sea and the beach with the
+//   mountain standing out of it, to none, and to haze again. No choice stops a frame, nor does the land blink.
+// - Fly down into the sea by the beach: all is the water's green at once, and as it was as the camera comes up.
 // - No error in the log.
 //
 // Closing the window, or Cmd-Q, ends it.
@@ -114,6 +117,43 @@ static void show_look(uint32_t season, uint32_t features) {
         for (uint32_t row = 0; row < chunks[i].count; row++) materials[row] = *look;
     }
     ecs_api->query_destroy(query);
+}
+
+// ---- the fog: three looks for the air, and the water's
+
+enum { HAZE, MIST, CLEAR, FOG_LOOK_COUNT };
+
+static const char *const FOG_WORDS[FOG_LOOK_COUNT] = {"Fog: haze", "Fog: mist", "Fog: none"};
+
+static uint32_t fog_look = HAZE;
+
+// The fog of the air in a look. Each thins with height, CLEAR's too, as the water's does: fog by height is another
+// shader than fog that does not thin, so from one look to another only numbers change, and nothing compiles.
+static cog_fog make_air_fog(uint32_t look) {
+    cog_fog fog = scene_api->get_default_fog();   // what is not set here is as cog has it
+    fog.color = SKY;   // so the sea's far end, the haze and the sky behind it are one
+    fog.half_distance = 900;
+    fog.thinning = 1000;
+    if (look == MIST) {
+        fog.form = COG_FOG_EXPONENTIAL;   // squared, so thin a layer would hardly show from above
+        fog.color = (cog_color){200, 212, 224, 255};
+        fog.half_distance = 40;
+        fog.level = 2;
+        fog.thinning = 4;
+    }
+    // It hides nothing, and the GPU works it out all the same. A game that never has fog gives its camera none.
+    if (look == CLEAR) fog.most_cover = 0;
+    return fog;
+}
+
+// The fog in the sea, which ends within a hand above it, so that from below the sky shows overhead.
+static cog_fog make_water_fog(void) {
+    cog_fog fog = scene_api->get_default_fog();
+    fog.form = COG_FOG_EXPONENTIAL;
+    fog.half_distance = 9;
+    fog.color = (cog_color){24, 78, 92, 255};
+    fog.thinning = 0.1f;
+    return fog;
 }
 
 // ---- what stands on the land: pines and stones, put on the ground by get_points
@@ -247,16 +287,18 @@ static void paint(cog_vec3 from, cog_vec3 to) {
 
 // ---- the controls: buttons, two sliders and a pad, in units of which the window is 600 high
 
-enum { WALK_BUTTON, PAINT_BUTTON, WINTER_BUTTON, TRIPLANAR_BUTTON, REPEATS_BUTTON, BUTTON_COUNT };
-enum { SLIDER_WIDTH = 170, THUMB_WIDTH = 16, PAD_SIDE = 130 };
+enum { WALK_BUTTON, PAINT_BUTTON, WINTER_BUTTON, TRIPLANAR_BUTTON, REPEATS_BUTTON, FOG_BUTTON, BUTTON_COUNT };
+enum { SLIDER_WIDTH = 120, THUMB_WIDTH = 16, PAD_SIDE = 130 };
 
-static const char *const BUTTON_WORDS[BUTTON_COUNT] = {"Walk", "Paint", "Winter", "Triplanar", "Hide repeats"};
+static const char *const BUTTON_WORDS[BUTTON_COUNT] = {"Walk", "Paint", "Winter", "Triplanar", "Hide repeats",
+                                                       FOG_WORDS[HAZE]};
 
 enum { DETAIL_SLIDER, PICTURE_SLIDER, SLIDER_COUNT };
 
 static const char *const SLIDER_WORDS[SLIDER_COUNT] = {"Detail", "Picture"};
 
 static cog_entity buttons[BUTTON_COUNT], sliders[SLIDER_COUNT], thumbs[SLIDER_COUNT], pad;
+static cog_gfx_text button_texts[BUTTON_COUNT];
 static float slid[SLIDER_COUNT] = {0.5f, 1};   // where each thumb is, 0 to 1
 static bool is_on[BUTTON_COUNT] = {[REPEATS_BUTTON] = true};
 static cog_vec2 pad_push;   // -1 to 1, to the right and forward; 0 while it is not held
@@ -283,10 +325,11 @@ static cog_entity record_element(cog_command_buffer buffer, cog_entity parent, c
     return entity;
 }
 
-static void record_label(cog_command_buffer buffer, cog_entity parent, const char *string) {
+static cog_gfx_text record_label(cog_command_buffer buffer, cog_entity parent, const char *string) {
     cog_gfx_text text = gfx_api->text_create(core_api->new_resource_id(), gfx_api->font_get("cog:fonts/default"),
                                              string, &(cog_gfx_text_style){.size = 16});
     record_element(buffer, parent, (cog_ui_element){.text = text, .color = WHITE, .flags = COG_UI_AUTO_SIZE});
+    return text;
 }
 
 static void add_controls(cog_command_buffer buffer) {
@@ -312,7 +355,7 @@ static void add_controls(cog_command_buffer buffer) {
         .align_y = COG_UI_CENTER, .align_self_x = COG_UI_CENTER, .padding = {12, 8, 12, 8}, .gap_x = 10});
     for (uint32_t i = 0; i < BUTTON_COUNT; i++) {
         buttons[i] = record_element(buffer, panel, make_button(i));
-        record_label(buffer, buttons[i], BUTTON_WORDS[i]);
+        button_texts[i] = record_label(buffer, buttons[i], BUTTON_WORDS[i]);
     }
     for (uint32_t i = 0; i < SLIDER_COUNT; i++) {
         cog_entity column = record_element(buffer, panel, (cog_ui_element){
@@ -410,11 +453,18 @@ static void walk(cog_vec3 step) {
 }
 
 static void fly(cog_vec3 step) {
-    static constexpr float LEAST_HEIGHT = 2;
+    static constexpr float LEAST_HEIGHT = 2, SURFACE_GAP = 0.35f;
+    static constexpr float SEABED = -14;   // at the land's edge, as art.py has it
     eye = cog_vec3_add(eye, step);
     cog_terrain_point below;
     terrain_api->get_points(world, &eye, &below, 1);   // all zero over the sea past the land, and over the hole
-    eye.y = fmaxf(eye.y, fmaxf(below.position.y, 0) + LEAST_HEIGHT);
+    const bool is_past_land = fmaxf(fabsf(eye.x), fabsf(eye.z)) >= LAND_SIDE / 2;
+    const float lowest = (is_past_land ? SEABED : below.position.y) + LEAST_HEIGHT;
+    eye.y = fmaxf(eye.y, lowest);
+    // Never right at the sea's surface, where the near plane would cut it and show air and water at once, and a camera
+    // has one fog: on down where it is going there and the water is deep enough, and up else.
+    if (fabsf(eye.y) < SURFACE_GAP)
+        eye.y = step.y < 0 && lowest <= -SURFACE_GAP ? -SURFACE_GAP : SURFACE_GAP;
 }
 
 static void move_player(void) {
@@ -433,6 +483,11 @@ static void move_player(void) {
     else fly(step);
     *(cog_transform *)ecs_api->entity_write(world, camera, scene_api->transform_component()) =
         make_transform(eye, cog_quat_from_euler(pitch, yaw, 0));
+    const cog_fog air = make_air_fog(fog_look);
+    *(cog_fog *)ecs_api->entity_write(world, camera, scene_api->fog_component()) =
+        eye.y < 0 ? make_water_fog() : air;   // the cave's floor lies above the sea
+    // The sky has the air's colour, or the mist would end in a line against it, since far away it is no pixel high.
+    ((cog_camera *)ecs_api->entity_write(world, camera, scene_api->camera_component()))->clear_color = air.color;
 }
 
 // ---- the pointer: a click digs, a drag looks around, and the right button, or any with Paint on, paints
@@ -474,8 +529,8 @@ static void follow_pointer(void) {
         is_dragged |= cog_vec2_length(cog_vec2_sub(pointer, pressed)) > 0.015f * (float)window.h;
         if (is_dragged) {
             const cog_vec2 moved = cog_vec2_scale(cog_vec2_sub(pointer, before), 2.0f / (float)window.h);
-            yaw += moved.x;
-            pitch = cog_clamp(pitch + moved.y, -1.5f, 1.5f);
+            yaw -= moved.x;
+            pitch = cog_clamp(pitch - moved.y, -1.5f, 1.5f);
         }
         if (!is_left && !is_dragged && pick_ground(pointer, &place)) dig(place);
     }
@@ -484,6 +539,11 @@ static void follow_pointer(void) {
 }
 
 static void press_button(uint32_t which) {
+    if (which == FOG_BUTTON) {   // no switch: the next look, which its word tells
+        fog_look = (fog_look + 1) % FOG_LOOK_COUNT;
+        gfx_api->text_update(button_texts[which], FOG_WORDS[fog_look], nullptr);
+        return;
+    }
     // Down on what is below, but into no deep water.
     if (which == WALK_BUTTON && !is_on[which]) {
         const float floor = find_floor(eye);
@@ -557,7 +617,8 @@ static void show_island(void) {
 // The sun, and the sea, a wide plane that hides where the land ends.
 static void add_sea(cog_command_buffer buffer) {
     cog_material material = scene_api->material_create(
-        core_api->new_resource_id(), &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/lit")});
+        core_api->new_resource_id(), &(cog_material_desc){.shader = gfx_api->shader_get("cog:shaders/lit"),
+                                                           .cull = COG_GFX_CULL_BACK});   // from below it is clear
     scene_api->material_set_var(material, "base_color", (const float[]){0.03f, 0.13f, 0.20f, 1}, 4);
     scene_api->material_set_var(material, "roughness", (const float[]){0.35f}, 1);
     const cog_mesh plane = scene_api->mesh_get("cog:meshes/plane");
@@ -582,6 +643,7 @@ static void update(void *) {
     if (!is_shown && !is_loading && ecs_api->prefab_get_state(island_prefab, true) == COG_RESOURCE_READY) show_island();
     if (is_shown) {
         answer_controls();
+        if (platform_api->is_key_pressed(COG_KEY_F)) press_button(FOG_BUTTON);
         follow_pointer();
         move_player();
     }
@@ -615,12 +677,16 @@ int main(void) {
 
     cog_command_buffer buffer = ecs_api->world_get_command_buffer(world);
     cog_transform transform = make_transform(eye, cog_quat_from_euler(pitch, yaw, 0));
+    const cog_fog fog = make_air_fog(HAZE);   // from the start, so that all is compiled for it as it is first drawn
     ecs_api->command_buffer_create_entities(
-        buffer, 1, (const cog_component[]){scene_api->transform_component(), scene_api->camera_component()},
+        buffer, 1,
+        (const cog_component[]){scene_api->transform_component(), scene_api->camera_component(),
+                                scene_api->fog_component()},
         (const void *const[]){&transform, &(cog_camera){.fov_y = 0.95f, .near_plane = 0.2f, .far_plane = 3000,
                                                         .layers = LAND_LAYER | SEA_LAYER | CAVE_LAYER,
-                                                        .clear_color = SKY}},
-        2, &camera);
+                                                        .clear_color = SKY},
+                              &fog},
+        3, &camera);
     add_sea(buffer);
     add_controls(buffer);
     ecs_api->world_submit(world, buffer);

@@ -100,7 +100,7 @@ const sources = [_]Sources{
     .{ .dir = "ecs/builtin", .files = &.{ "api.c", "command.c", "component.c", "component_json.c", "component_write_json.c", "entity_read_json.c", "entity_write_json.c", "prefab.c", "prefab_file.c", "prefab_load.c", "prefab_serialize.c", "query.c", "storage.c", "string.c", "world.c", "world_read_json.c", "world_write_json.c" } },
     .{ .dir = "ecs", .files = &.{ "mcp.c", "world_tree.c" } },
     .{ .dir = "scene", .files = &.{ "material_form.c", "material_loader.c", "material_parts.c", "text_form.c" } },
-    .{ .dir = "scene/builtin", .files = &.{ "animation.c", "api.c", "camera.c", "components.c", "debug.c", "detail.c", "detail_settings.c", "drawing.c", "embedded.c", "entity.c", "given.c", "glyphs.c", "levels.c", "light.c", "lods.c", "material.c", "mesh.c", "mirror.c", "moved.c", "pick.c", "render.c", "runs.c", "scene.c", "shadow_calls.c", "shadow_fit.c", "shadow_kept.c", "shadow_maps.c", "shadow_settings.c", "shadow_spots.c", "shadows.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c", "variants.c" } },
+    .{ .dir = "scene/builtin", .files = &.{ "animation.c", "api.c", "camera.c", "components.c", "debug.c", "detail.c", "detail_settings.c", "drawing.c", "embedded.c", "entity.c", "fog.c", "given.c", "glyphs.c", "levels.c", "light.c", "lods.c", "material.c", "mesh.c", "mirror.c", "moved.c", "pick.c", "render.c", "runs.c", "scene.c", "shadow_calls.c", "shadow_fit.c", "shadow_kept.c", "shadow_maps.c", "shadow_settings.c", "shadow_spots.c", "shadows.c", "sound.c", "sprite.c", "text.c", "transform.c", "tree.c", "variants.c" } },
     .{ .dir = "mesh_anim", .files = &.{"morph_extras.c"} },
     .{ .dir = "mesh_anim/builtin", .files = &.{ "api.c", "asked.c", "bind.c", "body_part.c", "box.c", "character.c", "components.c", "crowd.c", "draw.c", "embedded.c", "fade.c", "join.c", "joint.c", "kept_box.c", "kept_pose.c", "match.c", "mix.c", "morph_box.c", "morph_draw.c", "morph_mesh.c", "morph_play.c", "morph_weight.c", "motion.c", "playing.c", "pose.c", "settings.c", "skeleton.c", "skin.c", "skin_box.c", "turn.c", "world_query.c" } },
     .{ .dir = "terrain/builtin", .files = &.{ "api.c", "changes.c", "embedded.c", "given.c", "gpu_copy.c", "grounds.c", "holes.c", "loader.c", "normals.c", "patches.c", "questions.c", "settings.c", "terrain.c" } },
@@ -124,7 +124,7 @@ const sources = [_]Sources{
 /// writes it.
 const wgsl_sources = [_]Sources{
     .{ .dir = "gfx/builtin/wgsl", .files = &.{"mips.wgsl"} },
-    .{ .dir = "scene/builtin/wgsl", .files = &.{ "clear.wgsl", "debug.wgsl", "face_camera.wgsl", "fade.wgsl", "lighting.wgsl", "lit.wgsl", "material.wgsl", "morph.wgsl", "moved.wgsl", "no_shadows.wgsl", "packed_normal.wgsl", "scene.wgsl", "shadows.wgsl", "skin.wgsl", "sprite.wgsl", "sprite_shader.wgsl", "text.wgsl", "text_shader.wgsl", "unlit.wgsl" } },
+    .{ .dir = "scene/builtin/wgsl", .files = &.{ "clear.wgsl", "debug.wgsl", "face_camera.wgsl", "fade.wgsl", "fog.wgsl", "fog_background.wgsl", "lighting.wgsl", "lit.wgsl", "material.wgsl", "morph.wgsl", "moved.wgsl", "no_shadows.wgsl", "packed_normal.wgsl", "scene.wgsl", "shadows.wgsl", "skin.wgsl", "sprite.wgsl", "sprite_shader.wgsl", "text.wgsl", "text_shader.wgsl", "unlit.wgsl" } },
     .{ .dir = "mesh_anim/builtin/wgsl", .files = &.{"morph_dispatch.wgsl"} },
     .{ .dir = "terrain/builtin/wgsl", .files = &.{ "ground.wgsl", "terrain.wgsl", "terrain_shader.wgsl" } },
 };
@@ -337,9 +337,9 @@ const test_programs = [_]Sources{
     .{ .dir = "json", .files = &.{ "json_tests.c", "writer_tests.c" } },
     .{ .dir = "gltf", .files = &.{ "artist_level_tests.c", "clip_tests.c", "fuzz_tests.c", "loader_tests.c", "made_level_tests.c", "mesh_lods_tests.c", "settings_tests.c", "skeleton_tests.c", "target_tests.c" } },
     .{ .dir = "ecs", .files = &.{ "component_write_tests.c", "description_tests.c", "layout_tests.c", "metrics_tests.c", "prefab_file_copy_tests.c", "prefab_file_tests.c", "prefab_load_tests.c", "prefab_part_tests.c", "prefab_resource_tests.c", "prefab_tests.c", "spawn_time_tests.c", "string_tests.c", "world_load_tests.c", "world_save_tests.c", "builtin/addition_tests.c", "builtin/change_tests.c", "builtin/command_tests.c", "builtin/command_thread_tests.c", "builtin/component_tests.c", "builtin/destroy_tests.c", "builtin/query_tests.c", "builtin/removal_tests.c", "builtin/stamp_tests.c", "builtin/storage_tests.c", "builtin/world_tests.c" } },
-    .{ .dir = "scene", .shards = 2, .files = &.{ "component_tests.c", "lods_tests.c", "prefab_file_tests.c", "tree_tests.c", "builtin/animation_tests.c", "builtin/batch_tests.c", "builtin/camera_tests.c", "builtin/card_tests.c", "builtin/clip_tests.c", "builtin/clock_tests.c", "builtin/debug_tests.c", "builtin/debug_text_tests.c", "builtin/depth_tests.c", "builtin/design_size_tests.c", "builtin/detail_settings_tests.c", "builtin/detail_tests.c", "builtin/draw_tests.c", "builtin/drawing_tests.c", "builtin/fade_tests.c", "builtin/flipbook_tests.c", "builtin/forward_tests.c", "builtin/hook_tests.c", "builtin/icon_tests.c", "builtin/level_tests.c", "builtin/light_tests.c", "builtin/lit_tests.c", "builtin/local_bounds_tests.c", "builtin/loss_tests.c", "builtin/material_file_tests.c", "builtin/material_tests.c", "builtin/material_texture_tests.c", "builtin/mesh_extra_tests.c", "builtin/morph_tests.c", "builtin/mesh_tests.c", "builtin/metrics_tests.c", "builtin/mirror_tests.c", "builtin/pass_tests.c", "builtin/pick_tests.c", "builtin/prebaked_tests.c", "builtin/shadow_fit_tests.c", "builtin/shadow_kept_tests.c", "builtin/shadow_maps_tests.c", "builtin/shadow_pipeline_tests.c", "builtin/shadow_settings_tests.c", "builtin/shadow_spot_tests.c", "builtin/shadow_tests.c", "builtin/shadow_variant_tests.c", "builtin/shared_mesh_tests.c", "builtin/skin_tests.c", "builtin/sound_tests.c", "builtin/sprite_slice_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/tint_tests.c", "builtin/unlit_tests.c", "builtin/update_tests.c", "builtin/var_tests.c", "builtin/variant_tests.c", "builtin/world_tests.c" } },
+    .{ .dir = "scene", .shards = 2, .files = &.{ "component_tests.c", "lods_tests.c", "prefab_file_tests.c", "tree_tests.c", "builtin/animation_tests.c", "builtin/batch_tests.c", "builtin/camera_tests.c", "builtin/card_tests.c", "builtin/clip_tests.c", "builtin/clock_tests.c", "builtin/debug_tests.c", "builtin/debug_text_tests.c", "builtin/depth_tests.c", "builtin/design_size_tests.c", "builtin/detail_settings_tests.c", "builtin/detail_tests.c", "builtin/draw_tests.c", "builtin/drawing_tests.c", "builtin/fade_tests.c", "builtin/flipbook_tests.c", "builtin/fog_tests.c", "builtin/forward_tests.c", "builtin/hook_tests.c", "builtin/icon_tests.c", "builtin/level_tests.c", "builtin/light_tests.c", "builtin/lit_tests.c", "builtin/local_bounds_tests.c", "builtin/loss_tests.c", "builtin/material_file_tests.c", "builtin/material_tests.c", "builtin/material_texture_tests.c", "builtin/mesh_extra_tests.c", "builtin/morph_tests.c", "builtin/mesh_tests.c", "builtin/metrics_tests.c", "builtin/mirror_tests.c", "builtin/pass_tests.c", "builtin/pick_tests.c", "builtin/prebaked_tests.c", "builtin/shadow_fit_tests.c", "builtin/shadow_kept_tests.c", "builtin/shadow_maps_tests.c", "builtin/shadow_pipeline_tests.c", "builtin/shadow_settings_tests.c", "builtin/shadow_spot_tests.c", "builtin/shadow_tests.c", "builtin/shadow_variant_tests.c", "builtin/shared_mesh_tests.c", "builtin/skin_tests.c", "builtin/sound_tests.c", "builtin/sprite_slice_tests.c", "builtin/sprite_tests.c", "builtin/text_tests.c", "builtin/tint_tests.c", "builtin/unlit_tests.c", "builtin/update_tests.c", "builtin/var_tests.c", "builtin/variant_tests.c", "builtin/world_tests.c" } },
     .{ .dir = "mesh_anim", .files = &.{ "bind_tests.c", "body_part_tests.c", "box_tests.c", "fade_tests.c", "match_tests.c", "mix_tests.c", "morph_box_tests.c", "morph_mesh_tests.c", "morph_motion_tests.c", "morph_weight_tests.c", "motion_tests.c", "skeleton_tests.c", "skin_tests.c", "turn_tests.c", "builtin/crowd_tests.c", "builtin/draw_tests.c", "builtin/level_tests.c", "builtin/memory_tests.c", "builtin/morph_draw_tests.c", "builtin/morph_level_tests.c", "builtin/morph_pack_tests.c", "builtin/morph_skin_tests.c", "builtin/place_tests.c", "builtin/settings_tests.c", "builtin/shadow_tests.c", "builtin/shown_weight_tests.c" } },
-    .{ .dir = "terrain", .files = &.{ "change_tests.c", "file_tests.c", "ground_tests.c", "point_tests.c", "ray_tests.c", "builtin/draw_tests.c", "builtin/ground_tests.c", "builtin/patch_tests.c", "builtin/settings_tests.c", "builtin/shader_tests.c", "builtin/shadow_tests.c" } },
+    .{ .dir = "terrain", .files = &.{ "change_tests.c", "file_tests.c", "ground_tests.c", "point_tests.c", "ray_tests.c", "builtin/draw_tests.c", "builtin/fog_tests.c", "builtin/ground_tests.c", "builtin/patch_tests.c", "builtin/settings_tests.c", "builtin/shader_tests.c", "builtin/shadow_tests.c" } },
     .{ .dir = "ui", .shards = 3, .files = &.{ "component_tests.c", "example_tests.c", "metrics_tests.c", "prefab_file_tests.c", "builtin/adjust_tests.c", "builtin/caret_tests.c", "builtin/clip_tests.c", "builtin/composition_tests.c", "builtin/drag_scroll_tests.c", "builtin/draw_tests.c", "builtin/field_tests.c", "builtin/focus_tests.c", "builtin/keeper_tests.c", "builtin/layout_tests.c", "builtin/multiline_tests.c", "builtin/pointer_tests.c", "builtin/scroll_tests.c", "builtin/scrollbar_tests.c", "builtin/state_tests.c", "builtin/text_tests.c", "builtin/update_tests.c", "builtin/wheel_tests.c" }, .game = &.{ "example.c", "helpers.c" } },
     .{ .dir = "tween", .files = &.{ "easing_tests.c", "path_tests.c", "timeline_tests.c", "value_tests.c", "builtin/address_tests.c", "builtin/marker_tests.c", "builtin/override_tests.c", "builtin/sequence_tests.c" } },
     .{ .dir = "storefront", .files = &.{"standalone_tests.c"} },
@@ -3792,22 +3792,23 @@ fn addBench(b: *std.Build, o: Options, android_folder: []const u8) void {
     const shadows = b.step("bench-shadows", "Build the shadows benchmark for the host, the web or Android, and run it");
     const lods_parts = partsOption(b, "lods-parts", "The parts bench-lods runs alone, apart by commas: props, crowd, order, copies, search, first-fade, loading, choosing");
     const shadows_parts = partsOption(b, "shadows-parts", "The parts bench-shadows runs alone, apart by commas: props, faces, settings, lamps, lights, first-light, phone, phone-settings");
+    const terrain_parts = partsOption(b, "terrain-parts", "The parts bench-terrain runs alone, apart by commas: land, fog-start, fog-land, fog-sprites");
     const web = OsDir.web.builds(o.target.result);
     if (web) {
         var small = o;
         small.optimize = .small;
         const libcog = staticLibcog(b, small, cogLibrary(b, small, .static));
-        addWebBench(b, small, prefabs, prefabs_bench, libcog);
-        addWebBench(b, small, characters, characters_bench, libcog);
-        addWebBench(b, small, faces, faces_bench, libcog);
-        addWebBench(b, small, terrain, terrain_bench, libcog);
+        addWebBench(b, small, prefabs, prefabs_bench, &.{}, libcog);
+        addWebBench(b, small, characters, characters_bench, &.{}, libcog);
+        addWebBench(b, small, faces, faces_bench, &.{}, libcog);
+        addWebBench(b, small, terrain, terrain_bench, terrain_parts, libcog);
         addChoosingBench(b, small, lods, lods_bench, lods_parts, android_folder);
         addChoosingBench(b, small, shadows, shadows_bench, shadows_parts, android_folder);
     } else if (!o.target.query.isNative()) {
         prefabs.dependOn(&b.addFail("bench-prefabs runs on the host and on wasm32-wasi: leave out another -Dtarget").step);
         characters.dependOn(&b.addFail("bench-characters runs on the host and on wasm32-wasi: leave out another -Dtarget").step);
         if (OsDir.android.builds(o.target.result)) {
-            addAndroidBenches(b, o, &.{ .{ .step = faces, .bench = faces_bench }, .{ .step = terrain, .bench = terrain_bench } }, android_folder);
+            addAndroidBenches(b, o, &.{ .{ .step = faces, .bench = faces_bench }, .{ .step = terrain, .bench = terrain_bench, .parts = terrain_parts } }, android_folder);
             var fast = o;
             fast.optimize = .fast;
             addChoosingBench(b, fast, lods, lods_bench, lods_parts, android_folder);
@@ -3829,14 +3830,14 @@ fn addBench(b: *std.Build, o: Options, android_folder: []const u8) void {
     const libcog = staticLibcog(b, fast, cogLibrary(b, fast, .static));
     addSpritesBench(b, fast, sprites, libcog);
     addUiBench(b, fast, ui, libcog);
-    addWebBench(b, fast, prefabs, prefabs_bench, libcog);
-    addWebBench(b, fast, faces, faces_bench, libcog);
-    addWebBench(b, fast, terrain, terrain_bench, libcog);
+    addWebBench(b, fast, prefabs, prefabs_bench, &.{}, libcog);
+    addWebBench(b, fast, faces, faces_bench, &.{}, libcog);
+    addWebBench(b, fast, terrain, terrain_bench, terrain_parts, libcog);
     addChoosingBench(b, fast, lods, lods_bench, lods_parts, android_folder);
     addChoosingBench(b, fast, shadows, shadows_bench, shadows_parts, android_folder);
     var one_thread = fast;
     one_thread.single_thread = true;
-    addWebBench(b, one_thread, characters, characters_bench, staticLibcog(b, one_thread, cogLibrary(b, one_thread, .static)));
+    addWebBench(b, one_thread, characters, characters_bench, &.{}, staticLibcog(b, one_thread, cogLibrary(b, one_thread, .static)));
 }
 
 /// A benchmark that runs on the web too: `bench/<name>/`, in C alone, with the
@@ -3870,8 +3871,9 @@ const faces_bench: WebBench = .{ .name = "faces", .files = &.{ "bench.c", "model
 /// `zig build bench-terrain`: terrain's proof, on the machine's GPU.
 const terrain_bench: WebBench = .{
     .name = "terrain",
-    .files = &.{ "bench.c", "grounds.c", "land.c" },
+    .files = &.{ "bench.c", "fog.c", "fog_start.c", "grounds.c", "land.c" },
     .runner_args = &(.{"--test-timeout=900"} ++ machine_gpu_args),
+    .is_reading_src = true,
 };
 
 /// `zig build bench-lods`: levels of detail's proof, on the machine's GPU.
@@ -3947,12 +3949,16 @@ fn benchModule(b: *std.Build, o: Options, bench: WebBench, libcog: std.Build.Laz
 }
 
 /// Builds each benchmark for Android in ReleaseFast and has its step run it
-/// there, from a folder of its own under `folder`.
-fn addAndroidBenches(b: *std.Build, o: Options, benches: []const struct { step: *std.Build.Step, bench: WebBench }, folder: []const u8) void {
+/// there with its `parts`, from a folder of its own under `folder`.
+fn addAndroidBenches(b: *std.Build, o: Options, benches: []const struct { step: *std.Build.Step, bench: WebBench, parts: []const []const u8 = &.{} }, folder: []const u8) void {
     var fast = o;
     fast.optimize = .fast;
     const libcog = staticLibcog(b, fast, cogLibrary(b, fast, .static));
-    for (benches) |each| each.step.dependOn(&runAndroidBench(b, each.bench, benchProgram(b, fast, each.bench, libcog), folder).step);
+    for (benches) |each| {
+        const run = runAndroidBench(b, each.bench, benchProgram(b, fast, each.bench, libcog), folder);
+        run.addArgs(each.parts);
+        each.step.dependOn(&run.step);
+    }
 }
 
 /// `bench`'s program over `libcog`.
@@ -3972,11 +3978,17 @@ fn runAndroidBench(b: *std.Build, bench: WebBench, exe: *std.Build.Step.Compile,
     return run;
 }
 
-/// Builds `bench` over `libcog` and runs it.
-fn addWebBench(b: *std.Build, o: Options, step: *std.Build.Step, bench: WebBench, libcog: std.Build.LazyPath) void {
+/// Builds `bench` over `libcog` and runs it with `parts` its arguments.
+fn addWebBench(b: *std.Build, o: Options, step: *std.Build.Step, bench: WebBench, parts: []const []const u8, libcog: std.Build.LazyPath) void {
     const exe = benchProgram(b, o, bench, libcog);
-    if (!OsDir.web.builds(o.target.result)) return runInTurn(b, step, &.{exe.getEmittedBin()}, b.fmt("run the {s} benchmark", .{bench.name}));
-    step.dependOn(&runWebBench(b, o, bench, exe).step);
+    const run = if (OsDir.web.builds(o.target.result)) runWebBench(b, o, bench, exe) else host: {
+        const own_run = std.Build.Step.Run.create(b, b.fmt("run the {s} benchmark", .{bench.name}));
+        own_run.addFileArg(exe.getEmittedBin());
+        own_run.stdio = .inherit;
+        break :host own_run;
+    };
+    run.addArgs(parts);
+    step.dependOn(&run.step);
 }
 
 /// Runs `exe`, `bench`'s, as a test program runs on the web, in

@@ -8,13 +8,16 @@
 // is below the alpha whose bits ALPHA_CUTOFF_BITS holds. Under FACE_CAMERA, a material's feature, a card, a flat mesh
 // with normals, read at 1 under HAS_NORMAL for that alone, turns to the camera by cog:wgsl/face_camera about the
 // upright axis, and under FACE_CAMERA_FULLY, which goes before it, about all axes. Under IS_FADING, the variant for
-// the two levels of what fades from one into the other, it drops the other's pixels by cog:wgsl/fade.
+// the two levels of what fades from one into the other, it drops the other's pixels by cog:wgsl/fade. Under IS_FOGGED,
+// the variant for a pass whose camera has fog, its colour goes into that by cog:wgsl/fog, less what out_of_fog
+// spares it.
 // In the depth pass it places its vertices as in the color one, and has a fragment stage only where a cutoff or a fade
 // drops something.
 // Group 1 is declared the same in every variant, so they share its layout and a material's bindings.
 
 #include cog:wgsl/face_camera
 #include cog:wgsl/fade
+#include cog:wgsl/fog
 #include cog:wgsl/scene
 #include cog:wgsl/morph
 #include cog:wgsl/skin
@@ -30,6 +33,9 @@ struct CogUnlitMaterial {
 @group(1) @binding(0) var<uniform> material: CogUnlitMaterial;
 @group(1) @binding(1) var base_color_texture: texture_2d<f32>;
 @group(1) @binding(2) var material_sampler: sampler;
+// How much of a camera's fog the surface is spared: 0 takes all of it, 1 none. A uniform of its own, since a game may
+// bind material to a buffer that ends with the colour, and one shorter than its struct fails the frame.
+@group(1) @binding(3) var<uniform> out_of_fog: f32;
 
 //#const ALPHA_CUTOFF_BITS=0u
 
@@ -59,6 +65,9 @@ struct Fragment {
 //#if IS_FADING
     @location(2) @interpolate(flat) instance: u32,
 //#endif
+//#if IS_FOGGED
+    @location(3) world_position: vec3f,
+//#endif
 }
 
 // Where in stands in the world, after what its morph targets do, then its joints and its entity's world transform,
@@ -83,7 +92,13 @@ fn place_vertex(in: Vertex, instance: u32, vertex: u32) -> vec4f {
 // the color one does, since what is cut out takes the whole colour. instance and vertex are as place_vertex's.
 fn make_fragment(in: Vertex, instance: u32, vertex: u32) -> Fragment {
     var out: Fragment;
+//#if IS_FOGGED
+    let place = place_vertex(in, instance, vertex);
+    out.position = scene.projection * scene.view * place;
+    out.world_position = place.xyz;
+//#else
     out.position = scene.projection * scene.view * place_vertex(in, instance, vertex);
+//#endif
     out.uv = vec2f(0.0);
     out.color = vec4f(1.0);
 //#if HAS_UV & HAS_BASE_COLOR_TEXTURE
@@ -118,7 +133,11 @@ fn get_color(in: Fragment) -> vec4f {
 }
 
 @fragment fn fs_color(in: Fragment) -> @location(0) vec4f {
+//#if IS_FOGGED
+    return cog_fog_mix(get_color(in), cog_fog_get(in.world_position) * (1.0 - saturate(out_of_fog)));
+//#else
     return get_color(in);
+//#endif
 }
 
 @vertex fn vs_depth(in: Vertex) -> Fragment {

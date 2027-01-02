@@ -60,6 +60,8 @@ static const struct {
      " \"shader\": \"brushed.wgsl\", \"features\": [\"SCRATCHES\", \"GRAIN=12\"],\n"
      " \"blend\": \"alpha\", \"cull\": \"back\", \"depth_compare\": \"greater_equal\", \"depth_write\": false,\n"
      " \"alpha_cutoff\": 0.25, \"instance_component\": \"game.brushed\"}"},
+    {"beacon.material.json",
+     "{\"shader\": \"cog:shaders/unlit\", \"features\": [\"NO_FOG\"], \"vars\": {\"out_of_fog\": 0.7}}"},
     {"unknown.material.json",
      "{\"shader\": \"brushed.wgsl\",\n"
      " \"color\": [1, {}],\n"
@@ -181,6 +183,13 @@ static void loading_a_file(void) {
     CHECK_EQ_UINT(gfx_api->shader_get("cog:shaders/lit").id, desc.shader.id);
     CHECK_EQ_INT(COG_GFX_COMPARE_LESS, desc.depth_compare);
     CHECK(!desc.no_depth_write);
+
+    const cog_material beacon = scene_api->material_get("beacon.material.json");
+    CHECK_EQ_INT(COG_RESOURCE_READY, settle("beacon.material.json"));
+    CHECK(scene_api->material_desc(beacon, &desc, "test"));
+    CHECK_EQ_UINT(1, desc.feature_count);
+    CHECK_EQ_STR("NO_FOG", desc.features[0]);
+    CHECK(has_floats(beacon, "out_of_fog", (const float[]){0.7f}, 1));
 }
 
 BODY(loading_a_file)

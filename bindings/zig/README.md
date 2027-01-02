@@ -360,6 +360,22 @@ scene.set_shadow_settings(&shadows);
 
 What casts, each setting and a shader of the game's own that asks for a shadow are in [Shadows](https://github.com/dvoyni/cog/blob/main/docs/architecture.md#shadows), and the [`shadows` example](../../examples/shadows/main.c), in C, has the settings to try.
 
+## Fog
+
+Fog needs nothing of its own in Zig either. It is a component of the camera's entity, beginning from cog's defaults, since one filled from nothing has no fog:
+
+```zig
+var fog = scene.get_default_fog();
+fog.half_distance = 400; // metres at which a thing is half hidden; 250 by default
+_ = cog.createEntity(ecs, buffer, .{
+    .{ scene.transform_component(), transform },
+    .{ scene.camera_component(), c.cog_camera{ .clear_color = fog.color } },
+    .{ scene.fog_component(), fog },
+});
+```
+
+Fog by height, things that take less of it, a sky and a shader of the game's own are in [Fog](https://github.com/dvoyni/cog/blob/main/docs/architecture.md#fog), and the [`terrain` example](../../examples/terrain/main.c), in C, has haze, mist and the water's.
+
 ## Saving
 
 A world is saved by two of cog's own calls, which need no helper in Zig. `cog_world_write_json` writes its entities, with every component described, into JSON beside data of your own, and you write the file:
