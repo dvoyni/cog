@@ -51,11 +51,29 @@ typedef struct cog_mesh_lod {
     cog_mesh mesh;     // 0 = nothing is drawn at this level; not for the first
     float    pixels;   // it is drawn under this size, in pixels (cog_scene_detail): the diagonal of the first mesh's own
                        // box, times the entity's largest scale in the world, at the nearest point of the entity's box. 0 =
-                       // where the triangles of the level before would cover less than about 8 pixels each. Not read of
-                       // the first
+                       // where the triangles of the level before would cover less than about triangle_pixels each, by the
+                       // cog_detail_settings there were as the list was made. Not read of the first
 } cog_mesh_lod;
 
 #define COG_MESH_MAX_LODS 8   // in a list, the full mesh among them
+
+// How cog makes the simpler levels of a mesh, each from the one before: for cog_mesh_lods_make, cog_morph_mesh_lods_make
+// and the loader of models. The defaults are beside each field, and NULL to those two; a struct filled from nothing is
+// not the defaults, so fill all, or begin from cog_gltf_loader_get_settings().mesh_lods.
+typedef struct cog_mesh_lods_settings {
+    float    errors[7];            // how far each level is off, as a part of the diagonal of the mesh's box, each above 0 and
+                                   // below 1 and above the one before: it takes over where that is a pixel, at 1 over it.
+                                   // Those past error_count are not looked at; 0.005, 0.01, 0.02, 0.05, 0.1
+    uint32_t error_count;          // 0 to 7, 0 = no simpler level; 5
+    uint32_t least_triangles;      // a mesh with fewer gets none; 100
+    float    most_triangles_kept;  // a level with more than this part of the last kept one's triangles is skipped, 0 to 1;
+                                   // 0.6
+    float    least_area_kept;      // a level with less than this part of the mesh's area is refused, and no more are made,
+                                   // 0 to 1; 0.8
+} cog_mesh_lods_settings;
+
+COG_STATIC_ASSERT(sizeof(cog_mesh_lods_settings) == 44 && offsetof(cog_mesh_lods_settings, error_count) == 28,
+                  "cog_mesh_lods_settings' layout");
 
 // A value of a shader's, by its name there, as scene_api->material_set_var takes it.
 typedef struct cog_material_var {
@@ -75,7 +93,8 @@ typedef struct cog_material_sampler { const char *name; cog_gfx_sampler sampler;
 //   0 position, 1 normal, 2 UV, 3 tangent, 4 color, 5 joints, 6 weights.
 // Joints, 4 a vertex, are UINT8X4 or UINT16X4, and their weights any of those formats of 4 components: unlit and lit
 // bend a mesh that has both, by the matrices a subscriber of COG_SCENE_DRAW_HOOK gives its entity. Under the feature
-// FACE_CAMERA both turn a card, a flat mesh with normals, to the camera, about the world's upright axis alone.
+// FACE_CAMERA both turn a card, a flat mesh with normals, to the camera, about the world's upright axis alone, and under
+// FACE_CAMERA_FULLY, which goes before it, about all axes, its top to the view's.
 // Any shader, cog's or a game's, is compiled once for each set of the flags it tests that what it draws has: a variant.
 // A flag counts where an #if tests it, or a #const gives it a default, in the shader or in what it includes, so a
 // shader that tests none is compiled once. From the mesh: HAS_NORMAL, HAS_UV, HAS_TANGENT, HAS_COLOR, HAS_JOINTS and
@@ -113,7 +132,8 @@ typedef struct cog_material_desc {
 
 // Scene shader contract (WGSL):
 //   @group(0) @binding(0) var<uniform> scene: CogScene;           // view, projection, camera position, scene time,
-//                                                                 // ambient light, light count, measure of detail
+//                                                                 // ambient light, light count, measure of detail,
+//                                                                 // the way its top points
 //   @group(0) @binding(1) var<storage> indices: array<u32>;       // each instance's slot in the mirror, a draw's
 //                                                                 // from its first instance_index, not from 0;
 //                                                                 // cog's own numbers may follow them
@@ -168,7 +188,8 @@ typedef struct cog_material_desc {
 //   whose position in the entity's local space lies outside its cog_clip, called in the fragment stage after anything
 //   taking derivatives. The built-in sprite and text shaders clip, and cog:wgsl/sprite's cog_sprite_sample does.
 //   #include cog:wgsl/face_camera gives cog_face_camera(world, normal), which turns an entity's world transform so that
-//   its card faces the camera, as lit and unlit do under FACE_CAMERA.
+//   its card faces the camera, as lit and unlit do under FACE_CAMERA, and cog_face_camera_fully(world, normal), as they
+//   do under FACE_CAMERA_FULLY.
 //   #include cog:wgsl/fade gives cog_fade(instance, position), by which a shader fades from a level of detail into the
 //   next, as lit and unlit do: it discards a fragment, whose @builtin(position) is position, that is the other level's,
 //   called in the fragment stage after anything taking derivatives, under the flag IS_FADING, which scene sets for what
@@ -262,11 +283,30 @@ typedef struct cog_local_bounds {
     cog_box box;
 } cog_local_bounds;
 
-// The size under which this entity is not drawn in a view, in place of what scene_api->set_smallest_size gave. It counts
-// for its entity alone, and not for those below it.
+// The size under which this entity is not drawn in a view, in place of the game's, by scene_api->set_detail_settings. It
+// counts for its entity alone, and not for those below it.
 typedef struct cog_smallest_size {
     float pixels;   // 0 = drawn however small it stands
 } cog_smallest_size;
+
+// How levels of detail are picked and change, for the whole game. What a new game has is beside each field. Every number
+// means what it says, 0 among them, and each is finite.
+typedef struct cog_detail_settings {
+    float detail;            // scales every size on the screen, terrain's too, above 0: at 0.5 everything counts as half as
+                             // large, and so is drawn simpler sooner; 1
+    float smallest_size;     // an entity with a mesh that stands under so many pixels in a view is not drawn there, 0 or
+                             // more, unless it has a cog_smallest_size. Its size is as a cog_mesh_lod's, but of the box it
+                             // is culled by, its cog_local_bounds where it has one. Sprites, texts, and a mesh whose box
+                             // has no size, are always drawn; 1
+    float fade;              // the part of its size over which a level fades into the next, and a thing too small
+                             // vanishes, 0 or more and below 1: what begins at 200 pixels has ended at 160, and at the next
+                             // level's size at the latest. 0 = at once, as where a shader does not call cog:wgsl/fade's
+                             // cog_fade; 0.2
+    float switch_margin;     // where levels switch at once, the part of its size that a thing has to fall below it by to go
+                             // simpler, while it goes fuller at the size itself, 0 or more and below 1; 0.1
+    float triangle_pixels;   // pixels that a triangle of the level before covers where a level given no size takes over,
+                             // above 0, for lists made and models loaded after it is set; 8
+} cog_detail_settings;
 
 // Each update moves its voice to its entity's world position, visible or not, playing or not; on an entity without
 // cog_transform the voice stays where it is. Nothing removes it, and removing it or destroying its entity leaves its
@@ -388,6 +428,7 @@ COG_STATIC_ASSERT(sizeof(cog_clip) == 16, "cog_clip's layout");
 COG_STATIC_ASSERT(sizeof(cog_tint) == 4, "cog_tint's layout");
 COG_STATIC_ASSERT(sizeof(cog_local_bounds) == 24, "cog_local_bounds' layout");
 COG_STATIC_ASSERT(sizeof(cog_smallest_size) == 4, "cog_smallest_size's layout");
+COG_STATIC_ASSERT(sizeof(cog_detail_settings) == 20, "cog_detail_settings' layout");
 COG_STATIC_ASSERT(sizeof(cog_mesh) == 8 && sizeof(cog_material) == 8, "cog_mesh's and cog_material's handles");
 COG_STATIC_ASSERT(sizeof(cog_mesh_lods) == 8 && sizeof(cog_material_lods) == 8, "cog_mesh_lods' and cog_material_lods' handles");
 COG_STATIC_ASSERT(sizeof(cog_mesh_lod) == 16 && offsetof(cog_mesh_lod, pixels) == 8, "cog_mesh_lod's layout");
@@ -417,10 +458,12 @@ COG_STATIC_ASSERT(sizeof(cog_text_data) == 64 && offsetof(cog_text_data, outline
 typedef struct cog_scene_detail {
     cog_vec3   position;          // the view's place in the world
     float      pixels;            // that a metre covers, one metre from there, or anywhere where is_orthographic, times
-                                  // what scene_api->set_detail gave
+                                  // the detail of scene_api->set_detail_settings
     bool       is_orthographic;   // it is the same at any distance
     cog_vec3   direction;         // the way the view looks, of length 1: what a card turns against where
                                   // is_orthographic
+    cog_vec3   up;                // the way the view's top points, of length 1: where a card's top goes under
+                                  // FACE_CAMERA_FULLY; {0} = the world's
     cog_entity camera;            // whose it is: the levels this camera chose are the view's too; {0} = no camera's
 } cog_scene_detail;
 
@@ -834,10 +877,11 @@ typedef struct cog_scene_api {
     // of 0, it gives NULL, with 0 in *first, and sets the last error.
     cog_joint_matrix *(*joint_matrices_add)(cog_scene scene, uint32_t count, uint32_t *first);
 
-    // Scales the measure of detail in every view, from the next frame drawn: 1 by default, and at 0.5 everything counts
-    // as half as large, and so is drawn simpler sooner. One not above 0, or not finite, is refused, setting the last
-    // error.
-    COG_THREADSAFE void (*set_detail)(float detail);
+    // Every field counts from the next frame drawn, but triangle_pixels. Refused whole, with the last error and nothing
+    // changed, for a field outside its range and for NULL. A struct filled from nothing is not the defaults: begin from
+    // get_detail_settings.
+    COG_THREADSAFE void (*set_detail_settings)(const cog_detail_settings *settings);
+    COG_THREADSAFE cog_detail_settings (*get_detail_settings)(void);   // what was last set, or the defaults
     // The measure of detail of camera's view, as it stands now, in a target of size pixels: its viewport's height
     // counts. For the detail of a cog_scene_pass with matrices of its own. All zero for an entity without a camera,
     // which sets the last error, and, silently, where its viewport there has no size.
@@ -910,17 +954,6 @@ typedef struct cog_scene_api {
     COG_THREADSAFE void (*material_lods_destroy)(cog_material_lods lods);
 
     cog_component (*smallest_size_component)(void);   // holds a cog_smallest_size
-    // An entity with a mesh that stands smaller than pixels in a view is not drawn there, from the next frame drawn: 1 by
-    // default, 0 = none is left out. Its size is as a cog_mesh_lod's, but of the box it is culled by, its cog_local_bounds
-    // where it has one. Sprites, texts, and a mesh whose box has no size, are always drawn. One below 0, or not finite,
-    // is refused, setting the last error.
-    COG_THREADSAFE void (*set_smallest_size)(float pixels);
-
-    // How long one level takes to fade into the next, and a thing too small to vanish, as a part of the size where it
-    // begins, from the next frame drawn: 0.2 by default, so what begins at 200 pixels has ended at 160. It ends at the
-    // next level's size at the latest. 0 = levels switch at once, as they do where a shader does not call
-    // cog:wgsl/fade's cog_fade. One below 0, 1 or more, or not finite, is refused, setting the last error.
-    COG_THREADSAFE void (*set_detail_fade)(float part);
 
     // Shadows. They need cog_shadows_register, which cog_plugin_register_builtins_3d calls.
     // A cog_light with cast_shadows, a directional or a spot light, casts the shadow of what it lights: each entity with a
@@ -978,17 +1011,16 @@ COG_API void cog_material_loader_register(void);
 // its lights cast none, and the first that asks is logged, once, with what to call.
 COG_API void cog_shadows_register(void);
 
-// A list whose first level is the mesh scene_api->mesh_create would make of the same arguments, and the rest made from
-// it: up to 5 simpler ones, off by 0.5, 1, 2, 5 and 10 % of its box's diagonal, each taking over where that is a pixel.
-// They share its buffers and go with the list. A mesh of under 100 triangles, or one that loses over a fifth of its area
-// as it is simplified, as leaves and hair do, has fewer, or none, and the list is then of the mesh alone. It is worked
-// out in the call, about 1 ms for 1000 triangles natively. Each level's triangles are in an order of cog's, so a mesh
-// whose own order shows, a blended one, is better given levels of the game's. What joints bend is made so that it still
-// bends, but its sizes go by its box as it is stored: one that its skin draws much larger or smaller is better stored as
-// large as it is drawn. Refused as mesh_create is; scene_api->mesh_update refuses its meshes. Needs scene and gfx
-// registered. A static or web game that does not call it, and registers no loader of models, carries nothing of what
-// makes them.
-COG_API COG_THREADSAFE cog_mesh_lods cog_mesh_lods_make(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices);
+// A list whose first level is the mesh scene_api->mesh_create would make of the same arguments, and the rest made from it
+// by settings, NULL = the defaults of a cog_mesh_lods_settings. They share its buffers and go with the list. A mesh of too
+// few triangles, or one that loses too much of its area as it is simplified, as leaves and hair do, has fewer, or none, and
+// the list is then of the mesh alone. It is worked out in the call, about 1 ms for 1000 triangles natively. Each level's
+// triangles are in an order of cog's, so a mesh whose own order shows, a blended one, is better given levels of the game's.
+// What joints bend is made so that it still bends, but its sizes go by its box as it is stored: one that its skin draws
+// much larger or smaller is better stored as large as it is drawn. Refused as mesh_create is, and, with 0 and the last
+// error, for settings out of their range; scene_api->mesh_update refuses its meshes. Needs scene and gfx registered. A
+// static or web game that does not call it, and registers no loader of models, carries nothing of what makes them.
+COG_API COG_THREADSAFE cog_mesh_lods cog_mesh_lods_make(cog_resource res, cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices, const cog_mesh_lods_settings *settings);
 
 static inline const cog_scene_api *cog_scene_api_get(void) {
     return (const cog_scene_api *)cog_api_get(COG_SCENE_API, COG_SCENE_API_VERSION);

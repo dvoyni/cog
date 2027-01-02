@@ -176,7 +176,9 @@ typedef struct loading {
 
 static bool load_model(bool has_levels, loading *took) {
     static const char *const ids[] = {model_id};
-    cog_gltf_loader_set_make_mesh_lods(has_levels);
+    cog_gltf_settings settings = cog_gltf_loader_get_settings();
+    settings.make_mesh_lods = has_levels;
+    cog_gltf_loader_set_settings(&settings);
     *took = (loading){0};
     const double began = core_api->get_time();
     core_api->resources_load(ids, 1);

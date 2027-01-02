@@ -908,7 +908,7 @@ Where new code goes, where two tickets built at once would choose apart. AGENTS.
 |---|---|---|
 | `cog_detail_settings`: defaults, ranges, set, get and the frame's own | `src/scene/builtin/detail_settings.c`, which takes the setters out of `detail.c` and `levels.c`; both read it, and `render.c` for the frame | [scene: levels of detail set by one struct, which can be read back](https://github.com/dvoyni/cog/issues/2527) |
 | the size of a level given none | `src/scene/level_pixels.h`, which is given `triangle_pixels` | [scene: levels of detail set by one struct, which can be read back](https://github.com/dvoyni/cog/issues/2527) |
-| `cog_mesh_lods_settings`: defaults and ranges | `src/gltf/mesh_levels.c`, behind `mesh_levels.h`, which both plain functions and the loader's settings call | [scene, mesh_anim: how the levels cog makes of a mesh are made, chosen by the game](https://github.com/dvoyni/cog/issues/2528) |
+| `cog_mesh_lods_settings`: defaults and ranges | `src/gltf/mesh_levels.h` and `mesh_levels.c`, which both plain functions and the loader's settings call | [scene, mesh_anim: how the levels cog makes of a mesh are made, chosen by the game](https://github.com/dvoyni/cog/issues/2528) |
 | `cog_gltf_settings`: defaults, ranges, set, get, and the reading of `mesh_lods` and of the keys that are numbers from traits | `src/gltf/settings.c`, behind `settings.h`; `loader.c` keeps what each model was made by | [gltf: one struct for how models load, and how their levels are made, for one model too](https://github.com/dvoyni/cog/issues/2529), [gltf: lamps with no range, clear glass, light's scale and curves, set for the game or one model](https://github.com/dvoyni/cog/issues/2530) |
 | `cog_terrain_settings`: the same, and the frame's own | `src/terrain/builtin/settings.c`; `patches.c` reads it, and `gpu_copy.c` writes it into each uniform | [terrain: how fine land is drawn and where its colour picture begins, set by the game](https://github.com/dvoyni/cog/issues/2531) |
 | the defaults of a struct given by a plugin | `src/scene/builtin/embedded.c`, beside those of scene's own | [terrain: how sharply grounds meet, and from which sides they are laid, as vars of the material](https://github.com/dvoyni/cog/issues/2532) |
@@ -3208,7 +3208,7 @@ A map that has nothing to show is in neither. `cog.scene.drawn` counts what maps
 
 **For Zig** nothing is new, and an agent gets no new tool.
 
-For settings. No version moves for them: scene's 2.0.0, terrain's and mesh_anim's 1.0.0 are v0.3.0's own. What they take the place of, `set_detail`, `set_smallest_size`, `set_detail_fade`, `cog_gltf_loader_set_make_mesh_lods` and the feature `HEIGHT_BLEND`, goes without a trace.
+For settings. No version moves for them: scene's 2.0.0, terrain's and mesh_anim's 1.0.0 are v0.3.0's own. What they take the place of, `cog_gltf_loader_set_make_mesh_lods` and the feature `HEIGHT_BLEND`, goes without a trace.
 
 **`cog/plugins/scene.h`, levels of detail,** the struct after `cog_smallest_size`, with [scene: levels of detail set by one struct, which can be read back](https://github.com/dvoyni/cog/issues/2527):
 
@@ -3235,7 +3235,7 @@ typedef struct cog_detail_settings {
 COG_STATIC_ASSERT(sizeof(cog_detail_settings) == 20, "cog_detail_settings' layout");
 ```
 
-and in `cog_scene_api`, in the place of `set_detail`, before `camera_get_detail`:
+and in `cog_scene_api`, before `camera_get_detail`:
 
 ```c
     // Every field counts from the next frame drawn, but triangle_pixels. Refused whole, with the last error and nothing

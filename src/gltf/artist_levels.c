@@ -16,6 +16,7 @@
 
 #include "gltf/artist_levels.h"
 #include "core/api.h"
+#include "scene/api.h"
 #include "scene/level_pixels.h"
 
 #include <inttypes.h>
@@ -76,6 +77,7 @@ typedef struct level_search {
     bool *is_left_out;
     named_object *objects;
     uint32_t object_count;
+    float triangle_pixels;     // the game's, for a level that says no size
 } level_search;
 
 static void *allocate(const level_search *search, size_t count, size_t size) {
@@ -695,8 +697,8 @@ static void make_levels(const level_search *search, const found_level *found, ui
                           level->full_node);
             continue;
         }
-        const float given = read_given_pixels(search, level->node);
-        pixels = given > 0 ? given : scene_work_out_level_pixels(pixels, triangle_count);
+        pixels = scene_find_level_pixels(read_given_pixels(search, level->node), pixels, triangle_count,
+                                         search->triangle_pixels);
         const uint32_t own_count = count_mesh_triangles(file, level->mesh);
         if (own_count > triangle_count)
             warn_of_level(search, level->node, "has %" PRIu32 " triangles, more than the %" PRIu32 " of the level of "
@@ -728,7 +730,8 @@ bool gltf_find_artist_levels(gltf_file *file, cog_resource res, const char *id, 
                              gltf_artist_levels *levels) {
     *levels = (gltf_artist_levels){};
     if (!has_numbered_object(file)) return true;
-    level_search search = {.file = file, .id = id, .has_motions_alone = has_motions_alone, .res = res};
+    level_search search = {.file = file, .id = id, .has_motions_alone = has_motions_alone, .res = res,
+                           .triangle_pixels = scene_api->get_detail_settings().triangle_pixels};
     const uint32_t count = file->node_count;
     search.skins = allocate(&search, file->skin_count, sizeof *search.skins);
     search.joint_users = allocate(&search, count, sizeof *search.joint_users);

@@ -1,5 +1,5 @@
-// Which simpler levels of a mesh cog makes, their limits, and the one sorted copy of the vertices they use
-// (mesh_levels.h). meshopt.c simplifies and sorts.
+// Which simpler levels of a mesh cog makes, by what settings, whose ranges are here, and the one sorted copy of the
+// vertices they use (mesh_levels.h). meshopt.c simplifies and sorts.
 
 #include "gltf/mesh_levels.h"
 
@@ -7,17 +7,53 @@
 #include "gltf/gltf.h"
 #include "scene/vertex_format.h"
 
+#include <float.h>
+#include <inttypes.h>
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
-enum { LEAST_TRIANGLES = 100 };
+enum { MAX_ERRORS = sizeof((cog_mesh_lods_settings){}).errors / sizeof(float) };
+static_assert(MAX_ERRORS == GLTF_MESH_MAX_LEVELS - 1);
 
-// How far each level is off, as a share of the diagonal of the mesh's box: it takes over where that is a pixel.
-static const float errors[] = {0.005f, 0.01f, 0.02f, 0.05f, 0.1f};
-static_assert(sizeof errors / sizeof *errors == GLTF_MESH_MAX_LEVELS - 1);
+// Whether value, a part of a whole, is from 0 to 1: otherwise false, with that in problem.
+static bool check_part(const char *name, float value, char *problem) {
+    if (value >= 0 && value <= 1) return true;
+    snprintf(problem, GLTF_PROBLEM_SIZE, "%s is %g, not from 0 to 1", name, (double)value);
+    return false;
+}
 
-constexpr double most_triangles_kept = 0.6; // of the last level kept; one with more saves too little
-constexpr double least_area = 0.8;          // of the mesh's; one with less has lost leaves, hair or ropes
+bool gltf_check_mesh_lods_settings(const cog_mesh_lods_settings *settings, char *problem) {
+    if (settings->error_count > MAX_ERRORS) {
+        snprintf(problem, GLTF_PROBLEM_SIZE, "error_count is %" PRIu32 ", not from 0 to %d", settings->error_count,
+                 MAX_ERRORS);
+        return false;
+    }
+    for (uint32_t i = 0; i < settings->error_count; i++) {
+        const float error = settings->errors[i];
+        if (!(error >= FLT_MIN && error < 1)) { // 1 over a smaller one is no size
+            snprintf(problem, GLTF_PROBLEM_SIZE, "errors[%" PRIu32 "] is %g, not above 0 and below 1", i,
+                     (double)error);
+            return false;
+        }
+        if (i && error <= settings->errors[i - 1]) {
+            snprintf(problem, GLTF_PROBLEM_SIZE, "errors[%" PRIu32 "] is %g, not above %g, the one before it", i,
+                     (double)error, (double)settings->errors[i - 1]);
+            return false;
+        }
+    }
+    return check_part("most_triangles_kept", settings->most_triangles_kept, problem) &&
+           check_part("least_area_kept", settings->least_area_kept, problem);
+}
+
+bool gltf_read_mesh_lods_settings(const char *call, const cog_mesh_lods_settings *given,
+                                  cog_mesh_lods_settings *settings) {
+    *settings = given ? *given : gltf_default_mesh_lods_settings;
+    char problem[GLTF_PROBLEM_SIZE];
+    if (gltf_check_mesh_lods_settings(settings, problem)) return true;
+    core_api->fail_at_call(call, "settings->%s", problem);
+    return false;
+}
 
 // Where the attributes that a level is judged by lie.
 enum {
@@ -53,16 +89,18 @@ static void copy_indices(uint32_t *to, cog_bytes indices, uint32_t index_count) 
         for (uint32_t i = 0; i < index_count; i++) to[i] = i;
 }
 
-// Reads the layout and the indices of a mesh that mesh_create takes, of LEAST_TRIANGLES or more: false for any other.
-static bool read_indices(source_mesh *mesh, const cog_mesh_layout *layout, cog_bytes vertices, cog_bytes indices) {
+// Reads the layout and the indices of a mesh that mesh_create takes, of least_triangles or more: false for any other.
+static bool read_indices(source_mesh *mesh, const cog_mesh_layout *layout, cog_bytes vertices, cog_bytes indices,
+                         uint32_t least_triangles) {
     mesh->laid = scene_lay_out_vertex(layout);
     if (layout->formats[POSITION_LOCATION] == COG_GFX_VERTEX_NONE || mesh->laid.wrong_location < 16) return false;
     if (!vertices.ptr || vertices.size % mesh->laid.stride || indices.size % 12 || (indices.size && !indices.ptr))
         return false;
+    if (vertices.size > GLTF_LARGEST_BUFFER || indices.size > GLTF_LARGEST_BUFFER) return false;
     mesh->vertices = vertices.ptr;
     mesh->vertex_count = (uint32_t)(vertices.size / mesh->laid.stride);
     mesh->index_count = indices.size ? (uint32_t)(indices.size / 4) : mesh->vertex_count / 3 * 3;
-    if (mesh->index_count < LEAST_TRIANGLES * 3) return false;
+    if (!mesh->index_count || mesh->index_count / 3 < least_triangles) return false;
 
     mesh->indices = core_api->alloc(mesh->index_count * sizeof *mesh->indices);
     copy_indices(mesh->indices, indices, mesh->index_count);
@@ -299,12 +337,22 @@ typedef struct kept_indices {
     uint32_t start, end; // where the last level's begin, and the array's end
 } kept_indices;
 
+// How many indices the simpler levels of a mesh of index_count have together at most: each level kept has at most
+// most_triangles_kept of the one before.
+static uint32_t sum_most_indices(const cog_mesh_lods_settings *settings, uint32_t index_count) {
+    uint32_t sum = 0, most = index_count;
+    for (uint32_t i = 0; i < settings->error_count; i++) {
+        most = (uint32_t)((double)settings->most_triangles_kept * most);
+        sum += most;
+    }
+    return sum;
+}
+
 // Simplifies mesh step by step and adds the levels worth it to levels, which has the mesh itself, their first_index
 // within the array given. It leaves the last step's in mesh's indices.
 static kept_indices simplify(const source_mesh *mesh, float diagonal, bool has_visible_order,
-                             gltf_mesh_levels *levels) {
-    // Each level kept has at most most_triangles_kept of the one before, so all together are under 1.5 of the mesh.
-    kept_indices kept = {.end = mesh->index_count + mesh->index_count / 2};
+                             const cog_mesh_lods_settings *settings, gltf_mesh_levels *levels) {
+    kept_indices kept = {.end = sum_most_indices(settings, mesh->index_count)};
     kept.start = kept.end;
     kept.ptr = core_api->alloc(kept.end * sizeof *kept.ptr);
     const double area = sum_area(mesh->positions, mesh->indices, mesh->index_count);
@@ -316,17 +364,18 @@ static kept_indices simplify(const source_mesh *mesh, float diagonal, bool has_v
                                         .keeps_even = mesh->is_bent,
                                         .vertex_count = mesh->vertex_count};
     uint32_t count = mesh->index_count;
-    for (size_t i = 0; i < sizeof errors / sizeof *errors; i++) {
+    for (uint32_t i = 0; i < settings->error_count; i++) {
         // From the one before, kept or not. Each is as close as it is asked to be: the errors do not add up.
-        count = (uint32_t)gltf_simplify(mesh->indices, count, &simplified, errors[i] * diagonal);
-        levels->has_lost_area = !count || sum_area(mesh->positions, mesh->indices, count) < least_area * area;
+        count = (uint32_t)gltf_simplify(mesh->indices, count, &simplified, settings->errors[i] * diagonal);
+        levels->has_lost_area =
+            !count || sum_area(mesh->positions, mesh->indices, count) < (double)settings->least_area_kept * area;
         if (levels->has_lost_area) break;
-        if (count > most_triangles_kept * levels->parts[levels->count - 1].index_count) continue;
+        if (count > (double)settings->most_triangles_kept * levels->parts[levels->count - 1].index_count) continue;
         kept.start -= count;
         memcpy(kept.ptr + kept.start, mesh->indices, count * sizeof *kept.ptr);
         if (!has_visible_order) gltf_order_triangles(kept.ptr + kept.start, count, mesh->vertex_count);
         levels->parts[levels->count] = (scene_shared_mesh){.first_index = kept.start, .index_count = count};
-        levels->pixels[levels->count++] = 1 / errors[i];
+        levels->pixels[levels->count++] = 1 / settings->errors[i];
     }
     return kept;
 }
@@ -376,11 +425,12 @@ static bool pack(gltf_mesh_levels *levels, const source_mesh *mesh, cog_bytes fu
 
 bool gltf_mesh_levels_make(cog_mesh_layout layout, cog_bytes vertices, cog_bytes indices,
                            const cog_morph_target *targets, uint32_t target_count, bool has_visible_order,
-                           gltf_mesh_levels *levels) {
+                           const cog_mesh_lods_settings *settings, gltf_mesh_levels *levels) {
     *levels = (gltf_mesh_levels){};
+    if (!settings->error_count) return false;
     source_mesh mesh = {.targets = targets, .target_count = target_count};
     kept_indices kept = {};
-    if (read_indices(&mesh, &layout, vertices, indices) && are_targets_whole(&mesh)) {
+    if (read_indices(&mesh, &layout, vertices, indices, settings->least_triangles) && are_targets_whole(&mesh)) {
         const float diagonal = read_positions(&mesh, &layout);
         if (diagonal > 0 && isfinite(diagonal) &&
             gltf_is_quick_to_simplify(mesh.indices, mesh.index_count, mesh.positions, mesh.vertex_count)) {
@@ -391,7 +441,7 @@ bool gltf_mesh_levels_make(cog_mesh_layout layout, cog_bytes vertices, cog_bytes
             join_equal_vertices(&mesh);
             levels->parts[0] = (scene_shared_mesh){.vertex_count = mesh.vertex_count, .index_count = mesh.index_count};
             levels->count = 1;
-            kept = simplify(&mesh, diagonal, has_visible_order, levels);
+            kept = simplify(&mesh, diagonal, has_visible_order, settings, levels);
         }
     }
     core_api->free(mesh.locks);

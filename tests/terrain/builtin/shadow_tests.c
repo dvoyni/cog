@@ -299,7 +299,7 @@ static void check_roof(void) {
     // Under the roof, all of the picture the floor. Its squares double in size 9 m from the camera, so that of its
     // parts of 32 m the one over it alone is of the finest level, and three others, across the edges of terrains and
     // within one, meet it over the picture.
-    scene_api->set_detail(.2f);
+    CHANGE_DETAIL(detail, .2f);
     set_camera((cog_transform){{-14, -3, 10}, cog_quat_from_euler(-.7f, 0, 0), {1, 1, 1}}, wide);
     CHECK(read_without_shadows() && read_shown());
     CHECK(has_same_pixels(shown, hidden, 2));

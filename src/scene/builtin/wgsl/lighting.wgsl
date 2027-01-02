@@ -27,11 +27,6 @@ struct CogLightSample {
     radiance: vec3f,
 }
 
-// -1 where world mirrors, its upper 3x3's determinant negative, else 1.
-fn cog_handedness(world: mat4x4f) -> f32 {
-    return select(1.0, -1.0, dot(world[0].xyz, cross(world[1].xyz, world[2].xyz)) < 0.0);
-}
-
 // turned at unit length, or given's where turned has none to keep, as under a world transform scaled to 0: a normal of
 // one corner divided by 0 would spoil every pixel of its triangles.
 fn cog_make_unit(turned: vec3f, given: vec3f) -> vec3f {

@@ -307,8 +307,10 @@ This hill is all grass, the first ground. `splat_maps` tell where each is, and `
 A glTF model is drawn simpler the smaller it stands on the screen, with nothing to call: by the levels its artist made, or else by those cog makes as it loads. A game sets how finely all is drawn, a phone's less so:
 
 ```zig
-scene.set_detail(0.5); // everything counts as half as large; 1 by default
-scene.set_detail_fade(0.1); // one level fades into the next over a tenth of its size; 0.2 by default
+var detail = scene.get_detail_settings();
+detail.detail = 0.5; // everything counts as half as large; 1 by default
+detail.fade = 0.1; // one level fades into the next over a tenth of its size; 0.2 by default
+scene.set_detail_settings(&detail);
 ```
 
 A thing that stands under 1 pixel large is not drawn. One that must stay in sight says so on its entity:

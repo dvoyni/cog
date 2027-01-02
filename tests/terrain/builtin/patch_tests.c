@@ -265,7 +265,7 @@ static void check_culled(void) {
         camera.fov_y = looks[i].fov_y;
         camera.height = 60;
         put(scene_world, scene_camera, scene_api->camera_component(), &camera);
-        scene_api->set_detail(looks[i].detail);
+        CHANGE_DETAIL(detail, looks[i].detail);
         uint32_t count, all_count;
         is_all_shown = false;
         CHECK(draw_patches(target, &count));

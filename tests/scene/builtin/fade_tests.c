@@ -149,7 +149,7 @@ static void fading(void) {
         depth = make_target(COG_GFX_FORMAT_DEPTH32F, samples);
         static uint8_t pictures[2][target_width * target_height * 4];
         for (int is_fading = 0; is_fading < 2; is_fading++) {
-            scene_api->set_detail_fade(is_fading ? .2f : 0);
+            CHANGE_DETAIL(fade, is_fading ? .2f : 0);
             CHECK(settle_shader(own) && settle_shader(gfx_api->shader_get("cog:shaders/lit")) &&
                   settle_shader(gfx_api->shader_get("cog:shaders/unlit")));
             CHECK(read_whole_target(pictures[is_fading]));
@@ -208,14 +208,14 @@ static void fading_first(void) {
     const cog_material red = make_material(shaders[0], COG_GFX_BLEND_ADD, "", false, color);
     static uint8_t whole[target_width * target_height * 4], picture[target_width * target_height * 4];
     uint32_t counts[4];
-    scene_api->set_detail_fade(0);
+    CHANGE_DETAIL(fade, 0);
     cog_entity entity = make_white_fading(1, red, greens[0], color);
     CHECK(settle_shader(shaders[0]) && settle_shader(shaders[1]) && settle_shader(shaders[2]));
     CHECK(read_whole_target(whole));
     destroy_entity(scene_world, entity);
 
     // Red's is ready by another's fade, and green's not.
-    scene_api->set_detail_fade(.2f);
+    CHANGE_DETAIL(fade, .2f);
     make_white_fading(0, red, red, color);
     CHECK(platform_api->test_step() && settle_variants());
     entity = make_white_fading(1, red, greens[0], color);
@@ -237,11 +237,11 @@ static void fading_first(void) {
 
     // The other way round: green's is ready, and that of a red drawn before only whole is not.
     const cog_material late = make_material(shaders[0], COG_GFX_BLEND_ADD, "", false, color);
-    scene_api->set_detail_fade(0);
+    CHANGE_DETAIL(fade, 0);
     entity = make_white_fading(1, late, late, color);
     CHECK(read_whole_target(picture));
     destroy_entity(scene_world, entity);
-    scene_api->set_detail_fade(.2f);
+    CHANGE_DETAIL(fade, .2f);
     entity = make_white_fading(1, late, greens[0], color);
     CHECK(read_whole_target(picture));
     count_drawn(picture, whole, counts);
@@ -323,9 +323,9 @@ static void fading_alone(void) {
     }
     static uint8_t whole[target_width * target_height * 4], picture[target_width * target_height * 4];
     // While they count as four times as large, and then until the variant that fades is ready.
-    scene_api->set_detail(4);
+    CHANGE_DETAIL(detail, 4);
     CHECK(settle_shader(unlit) && read_whole_target(whole));
-    scene_api->set_detail(1);
+    CHANGE_DETAIL(detail, 1);
     CHECK(read_whole_target(picture));
     check_parts(picture, whole, (float[3]){1, 1, 1});
     CHECK(settle_variants());
@@ -336,7 +336,7 @@ static void fading_alone(void) {
         check_parts(picture, whole, parts);
         CHECK_EQ_FLOAT(3, find_metric("cog.scene.drawn").value, 0);
     }
-    scene_api->set_detail_fade(0);
+    CHANGE_DETAIL(fade, 0);
     CHECK(read_whole_target(picture));
     check_parts(picture, whole, (float[3]){0, 0, 1});
 }
@@ -427,10 +427,10 @@ static void fading_by_number(void) {
         const cog_entity entity = make_fading(1, shader, blends[i], "", color);
         put(scene_world, entity, color, (float[4]){1, 1, 1, 1});
         drawn_counts[0] = 2, drawn_counts[1] = 3;
-        scene_api->set_detail_fade(0);
+        CHANGE_DETAIL(fade, 0);
         CHECK(settle_shader(shader));
         CHECK(read_whole_target(whole));
-        scene_api->set_detail_fade(.2f);
+        CHANGE_DETAIL(fade, .2f);
         CHECK(platform_api->test_step() && settle_variants());
         CHECK(read_whole_target(picture));
         check_numbered(picture, whole, true);

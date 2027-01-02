@@ -78,9 +78,11 @@ void start_rendering(void (*draw)(const stage *shown, cog_gfx_texture target)) {
 void show(const stage *shown, const level_settings *set) {
     drawn = shown;
     if (!set) return;
-    scene_api->set_detail_fade(set->fade);
-    scene_api->set_detail(set->detail);
-    scene_api->set_smallest_size(set->smallest_size);
+    cog_detail_settings settings = scene_api->get_detail_settings();
+    settings.fade = set->fade;
+    settings.detail = set->detail;
+    settings.smallest_size = set->smallest_size;
+    scene_api->set_detail_settings(&settings);
     shadow_choice = set->shadow_choice;
     scene_is_sorted_by_mesh = set->is_sorted_by_mesh;
 }

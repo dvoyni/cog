@@ -330,7 +330,9 @@ static void write_element(cog_entity entity, cog_ui_element element) {
 
 // The slider's middle is a detail of 1, as the author made the land, and its ends a twentieth of it and twice as much.
 static void set_detail(float at) {
-    scene_api->set_detail(fmaxf(0.05f, 2 * at));
+    cog_detail_settings settings = scene_api->get_detail_settings();
+    settings.detail = fmaxf(0.05f, 2 * at);
+    scene_api->set_detail_settings(&settings);
 }
 
 // Has the land's picture begin at up to a kilometre and take all over within 100 metres more, or, at the slider's right
