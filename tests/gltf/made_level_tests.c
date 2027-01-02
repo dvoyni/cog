@@ -211,6 +211,12 @@ static void run(void (*checks)(void)) {
 
 // ---- which meshes get levels, and who says so
 
+static void set_making_levels(bool is_on) {
+    cog_gltf_settings settings = cog_gltf_loader_get_settings();
+    settings.make_mesh_lods = is_on;
+    cog_gltf_loader_set_settings(&settings);
+}
+
 static void check_choice(void) {
     const cog_prefab hero = load("hero.gltf", hero_text, nullptr);
     CHECK(hero.id);
@@ -254,15 +260,18 @@ static void check_choice(void) {
     ecs_api->world_destroy(world);
 
     // The game's word is for what it loads from then on, and a model's traits stand in its place.
-    cog_gltf_loader_set_make_mesh_lods(false);
+    set_making_levels(false);
     CHECK_EQ_STR("mesh/1/0", get_shown(load("off.gltf", hero_text, nullptr), "Ball"));
     CHECK_EQ_STR("mesh_lods/1/0", get_shown(load("kept.gltf", hero_text, "{\"make_mesh_lods\": true}"), "Ball"));
-    cog_gltf_loader_set_make_mesh_lods(true);
+    set_making_levels(true);
     CHECK_EQ_STR("mesh/1/0", get_shown(load("plain.gltf", hero_text, "{\"make_mesh_lods\": false}"), "Ball"));
 
     // What is loaded stays as it is through a device loss, whatever was said since.
     traits_text = nullptr;
-    cog_gltf_loader_set_make_mesh_lods(false);
+    cog_gltf_settings settings = cog_gltf_loader_get_settings();
+    settings.make_mesh_lods = false;
+    settings.mesh_lods.error_count = 0;
+    cog_gltf_loader_set_settings(&settings);
     gfx_api->lose_device();
     do CHECK(platform_api->test_step());
     while (core_api->get_resource_state("hero.gltf") == COG_RESOURCE_PENDING ||
@@ -411,8 +420,8 @@ static void check_leaves(void) {
                                        NODE("Bush", 0) ", " NODE("Ball", 1) ", " NODE("Bush.001", 0));
     const cog_prefab garden = load("garden.gltf", text, nullptr);
     CHECK_EQ_STR("mesh/0/0", get_shown(garden, "Bush"));
-    CHECK_EQ_STR("\"garden.gltf\": simpler levels of detail would lose over a fifth of these objects' surfaces, so far "
-                 "away they still have many triangles, unless an artist makes levels of them: nodes[1] \"Bush\"",
+    CHECK_EQ_STR("\"garden.gltf\": simpler levels of detail would lose too much of these objects' surfaces, so "
+                 "far away they still have many triangles, unless an artist makes levels of them: nodes[1] \"Bush\"",
                  logged);
 }
 

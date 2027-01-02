@@ -12,7 +12,13 @@
 #define GLTF_MESH_MAX_LEVELS COG_MESH_MAX_LODS // the mesh itself among them
 
 // What levels are made by where a game says nothing.
-extern const cog_mesh_lods_settings gltf_default_mesh_lods_settings;
+constexpr cog_mesh_lods_settings gltf_default_mesh_lods_settings = {
+    .errors = {0.005f, 0.01f, 0.02f, 0.05f, 0.1f},
+    .error_count = 5,
+    .least_triangles = 100,
+    .most_triangles_kept = 0.6f, // one with more saves too little
+    .least_area_kept = 0.8f,     // one with less has lost leaves, hair or ropes
+};
 
 // Whether each field of settings is in its range. Otherwise false, with the first that is not in problem, which has room
 // for GLTF_PROBLEM_SIZE bytes and begins with the field's name, "errors[1] is 0.01, not above 0.02, the one before it",
