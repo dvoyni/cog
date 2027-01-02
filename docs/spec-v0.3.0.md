@@ -3605,7 +3605,7 @@ For terrain:
   - it is walked or flown over, by touch too;
   - a click digs a crater and another button paints a path, both across the edges;
   - a hole leads into a cave made of a mesh, and trees and stones stand on the ground by `get_points`;
-  - summer turns to winter by another material, `TRIPLANAR` and `HIDE_REPEATS` are switched, and a slider sets the detail.
+  - summer turns to winter by another material, `TRIPLANAR` and `HIDE_REPEATS` are switched, and two sliders set the detail and where the colour picture begins.
 - **The benchmark,** `bench/terrain/`, `zig build bench-terrain`, run by hand outside the suite, natively, on the web with `-Dtarget=wasm32-wasi` and on an Android device: 4 × 4 km with a height every metre, made in code, from the air and from the ground. At 1080p under one sun with three maps a ground:
 
   | | At most |

@@ -12,6 +12,7 @@
 #include "cog.h"
 #include "core/api.h"
 
+#include <stddef.h>
 #include <string.h>
 
 struct terrain_gpu_copy {
@@ -22,6 +23,7 @@ struct terrain_gpu_copy {
     cog_gfx_texture white;    // cog's own, bound in the place of what a terrain has not
     cog_gfx_buffer uniform;   // its CogTerrain, made last
     cog_gfx_bind bindings[7]; // those and the colour picture, as cog:wgsl/terrain declares group 3
+    cog_terrain_settings settings; // that uniform has; zeros, which none are, until it is first drawn with
     uint64_t losses;          // the device losses taken as it was begun
     uint32_t edge_versions[TERRAIN_SIDE_COUNT]; // of the edges whose normals it has, or is given by the bands
     uint32_t unmade_count;    // the bands not yet handed to gfx, and the uniform; atomically
@@ -35,6 +37,7 @@ typedef struct terrain_uniform {
     uint32_t grounds[TERRAIN_MAX_GROUNDS];
     float splat_step;
     float squares;
+    cog_terrain_settings settings; // written as it is drawn with
     float padding[2];
 } terrain_uniform;
 
@@ -373,6 +376,11 @@ cog_resource_state terrain_get_picture_state(const terrain_resource *terrain) {
 
 const cog_gfx_bind *terrain_get_gpu_bindings(const terrain_resource *terrain, bool has_picture, uint32_t *count) {
     terrain_gpu_copy *copy = terrain->gpu_copy;
+    const cog_terrain_settings settings = terrain_get_drawn_settings();
+    if (memcmp(&copy->settings, &settings, sizeof settings)) {
+        copy->settings = settings;
+        gfx_api->buffer_update(copy->uniform, offsetof(terrain_uniform, settings), COG_BYTES(settings));
+    }
     copy->bindings[5].texture = has_picture ? terrain->color_picture : copy->white;
     *count = sizeof copy->bindings / sizeof *copy->bindings;
     return copy->bindings;

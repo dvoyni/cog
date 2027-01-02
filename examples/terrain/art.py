@@ -1,7 +1,8 @@
 # The terrain example's files, all worked out here from nothing but the numbers below, and under cog's licence:
 #
 # - landscape/: the island whole, as an author's tool would export it: its heights, a 16-bit PNG, how much there is of
-#   each ground, two PNGs of a channel for each, and island.landscape.json, by which cogtool cuts it into four terrains.
+#   each ground, two PNGs of a channel for each, its colours from above in summer, for far away, and
+#   island.landscape.json, by which cogtool cuts it into four terrains.
 # - data/looks/: the grounds, a colour, a normal map and a map of heights for each, and a material for each season.
 # - data/pine.glb, data/stone.glb and data/cave.glb.
 #
@@ -162,7 +163,7 @@ def get_weights(x, z, height, slope):
     return weights
 
 
-def write_landscape():
+def write_landscape(shades):
     folder = HERE / "landscape"
     places = [at * STEP - SIZE / 2 for at in range(SIDE)]
     heights = [[get_height(x, z) for x in places] for z in places]
@@ -170,10 +171,11 @@ def write_landscape():
              for x, height in zip(places, row)] for z, row in zip(places, heights)]
     write_png(folder / "heights.png", SIDE, 1, rows, depth=16)
 
-    first, second = [], []
+    first, second, colors, get_color = [], [], [], make_blender(shades)
     for j, z in enumerate(places):
         first.append([])
         second.append([])
+        colors.append([])
         for i, x in enumerate(places):
             east, west = heights[j][min(i + 1, SIDE - 1)], heights[j][max(i - 1, 0)]
             south, north = heights[min(j + 1, SIDE - 1)][i], heights[max(j - 1, 0)][i]
@@ -182,14 +184,16 @@ def write_landscape():
             weights = [17 * round(15 * weight) for weight in get_weights(x, z, heights[j][i], slope)]
             first[-1] += weights[:4]
             second[-1] += weights[4:] + [0]
+            colors[-1] += get_color(tuple(weights))
     write_png(folder / "grounds_0.png", SIDE, 4, first)
     write_png(folder / "grounds_1.png", SIDE, 3, second)
+    write_png(folder / "colors.png", SIDE, 3, colors)
 
     (folder / "island.landscape.json").write_text(json.dumps({
         "squares": 128, "folder": "island", "grid_step": STEP, "lowest": LOWEST, "highest": HIGHEST,
         "heights": "heights.png", "holes": True, "splat_maps": ["grounds_0.png", "grounds_1.png"],
         "grounds": [GRASS, ROCK, SAND, GRAVEL, PATH, BURNT, None, None],
-        "material": "looks/summer.material.json"}, indent=2) + "\n")
+        "material": "looks/summer.material.json", "color_picture": "colors.png"}, indent=2) + "\n")
 
 
 # ---- the grounds: each a pattern that repeats, of heights from 0 to 1, and a colour for the lowest and the highest
@@ -258,14 +262,54 @@ SEASONS = {"summer": ["grass", "rock", "sand", "gravel", "path", "burnt"],
 REPEAT_EVERY = [5, 11, 4, 4, 5, 4]   # metres
 
 
+def get_palette(name):
+    """Its colour at each of the 16 heights that its maps tell apart, which a PNG packs well."""
+    _, _, low, high = GROUNDS[name]
+    return [[round(a + (b - a) * shade / 15) for a, b in zip(low, high)] for shade in range(16)]
+
+
+def make_blender(shades):
+    """What gives the colour that summer's grounds have together at a place, from how much there is of each: the mean
+    over many of their points, where the higher ground takes nearly all of it, as cog's shader draws them near by."""
+    def decode(byte):
+        return ((byte / 255 + 0.055) / 1.055) ** 2.4 if byte > 10 else byte / 255 / 12.92
+
+    def encode(part):
+        return round(255 * (1.055 * part ** (1 / 2.4) - 0.055 if part > 0.0031308 else 12.92 * part))
+
+    points = []   # of each ground: a height and a colour, each a mean of two, since HIDE_REPEATS reads it twice
+    for ground, name in enumerate(SEASONS["summer"]):
+        flat = [shade for row in shades[name] for shade in row]
+        colors = [[decode(part) for part in color] for color in get_palette(name)]
+        points.append([])
+        for at in range(64):
+            one, other = (flat[int(get_random(at, ground, seed) * (len(flat) - 1))] for seed in (161, 162))
+            points[-1].append(((one + other) / 30, [(a + b) / 2 for a, b in zip(colors[one], colors[other])]))
+    known = {}
+
+    def get_color(weights):
+        if weights not in known:
+            total = [0, 0, 0]
+            for at in range(64):
+                there = [(weight * 2 ** (12 * points[ground][at][0]), points[ground][at][1])
+                         for ground, weight in enumerate(weights) if weight]
+                whole = 64 * sum(weight for weight, _ in there)
+                for weight, color in there:
+                    total = [part + weight / whole * own for part, own in zip(total, color)]
+            known[weights] = [encode(part) for part in total]
+        return known[weights]
+    return get_color
+
+
 def write_grounds():
-    folder, side = HERE / "data" / "looks", GROUND_SIDE
-    for name, (get_pattern, depth, low, high) in GROUNDS.items():
+    """Returns each ground's heights, 0 to 15."""
+    folder, side, all_shades = HERE / "data" / "looks", GROUND_SIDE, {}
+    for name, (get_pattern, depth, _, _) in GROUNDS.items():
         heights = [[get_pattern(x / side, y / side) for x in range(side)] for y in range(side)]
         least, most = min(map(min, heights)), max(map(max, heights))
         heights = [[(height - least) / (most - least) for height in row] for row in heights]
-        shades = [[round(15 * height) for height in row] for row in heights]   # 16, which a PNG packs well
-        palette = [[round(a + (b - a) * shade / 15) for a, b in zip(low, high)] for shade in range(16)]
+        shades = all_shades[name] = [[round(15 * height) for height in row] for row in heights]
+        palette = get_palette(name)
         write_png(folder / f"{name}.png", side, 1, shades, palette=palette)
         write_png(folder / f"{name}_height.png", side, 1, [[17 * shade for shade in row] for row in shades])
         normals = []
@@ -286,6 +330,7 @@ def write_grounds():
                 "normal_texture": [f"looks/{name}_normal.png" for name in names],
                 "height_texture": {"images": [f"looks/{name}_height.png" for name in names], "linear": True}},
             "vars": {"repeat_every": REPEAT_EVERY}}, indent=2) + "\n")
+    return all_shades
 
 
 # ---- models: triangles of one colour each, in a .glb, its JSON and after it the one buffer its accessors lie in
@@ -492,8 +537,7 @@ def write_cave():
     model.write()
 
 
-write_landscape()
-write_grounds()
+write_landscape(write_grounds())
 write_pine()
 write_stone()
 write_cave()
