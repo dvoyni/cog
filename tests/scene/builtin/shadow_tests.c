@@ -98,7 +98,7 @@ static void drawing_maps(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
     scene_inspect(true);
     set_cascades(1, 0);
-    scene_api->set_detail_fade(0);
+    CHANGE_DETAIL(fade, 0);
     const cog_quat down = cog_quat_from_euler(-1.57079633f, 0, 0), across = cog_quat_from_euler(0, -1.57079633f, 0);
     const cog_entity dim = add_sun(down, (cog_light){.intensity = 2, .cast_shadows = true}),
                      bright = add_sun(across, (cog_light){.intensity = 1, .color = {.5f, 3, 1}, .layers = 6,

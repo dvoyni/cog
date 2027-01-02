@@ -158,7 +158,7 @@ static void render_two_views(void *, cog_gfx_texture target) {
 
 static void check_given(void) {
     make_scene_clearing_to((cog_color){0, 0, 0, 255});
-    scene_api->set_smallest_size(0); // the wide view shows a mesh that is off its character under a pixel large
+    CHANGE_DETAIL(smallest_size, 0); // the wide view shows a mesh that is off its character under a pixel large
     const cog_transform still = {{}, unturned, unscaled};
     const cog_skeleton skeleton = create_skeleton(bones, 2);
     const cog_skeleton other = create_skeleton(&(cog_joint){"root", nullptr, still}, 1);

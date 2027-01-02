@@ -509,7 +509,7 @@ static void check_pixel_measure(void) {
     const cog_entity entity = shown[2].entity;
     measured_views[0] = (cog_scene_pass){.name = "color", .camera = scene_camera};
     for (int scale = 1; scale <= 2; scale++) {
-        scene_api->set_detail((float)scale);
+        CHANGE_DETAIL(detail, (float)scale);
         measured_views[1] = make_view(
             10, scene_api->camera_get_detail(scene, scene_camera, (cog_size){target_width, target_height}));
         CHECK(platform_api->test_step());

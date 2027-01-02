@@ -256,29 +256,26 @@ static void write_element(cog_entity entity, cog_ui_element element) {
 // How far each slider goes; they start at cog's own defaults: a detail of 1, a fade of 0.2 and a size of 1 pixel.
 static constexpr float MOST_DETAIL = 2, LONGEST_FADE = 0.5f, MOST_PIXELS = 40;
 
-// Moves a slider to at, 0 to 1, and sets what it stands for, each for the whole game.
+// Moves a slider to at, 0 to 1, and sets what it stands for, each for the whole game, the others left as they are.
 static void set_slider(uint32_t which, float at) {
     char words[48];
+    cog_detail_settings settings = scene_api->get_detail_settings();
     switch (which) {
-        case DETAIL_SLIDER: {   // 1 is as the artist made things
-            const float detail = fmaxf(0.05f, MOST_DETAIL * at);
-            scene_api->set_detail(detail);
-            snprintf(words, sizeof words, "Detail %.2f", (double)detail);
+        case DETAIL_SLIDER:   // 1 is as the artist made things
+            settings.detail = fmaxf(0.05f, MOST_DETAIL * at);
+            snprintf(words, sizeof words, "Detail %.2f", (double)settings.detail);
             break;
-        }
-        case FADE_SLIDER: {   // a part of a level's size
-            const float part = LONGEST_FADE * at;
-            scene_api->set_detail_fade(part);
-            snprintf(words, sizeof words, "Fade %.0f %%", 100 * (double)part);
+        case FADE_SLIDER:   // a part of a level's size
+            settings.fade = LONGEST_FADE * at;
+            snprintf(words, sizeof words, "Fade %.0f %%", 100 * (double)settings.fade);
             break;
-        }
-        default: {   // the small ones with the more room
-            const float pixels = MOST_PIXELS * at * at;
-            scene_api->set_smallest_size(pixels);
-            snprintf(words, sizeof words, "Smallest size %.*f", pixels < 10, (double)pixels);
+        default:   // the small ones with the more room
+            settings.smallest_size = MOST_PIXELS * at * at;
+            snprintf(words, sizeof words, "Smallest size %.*f", settings.smallest_size < 10,
+                     (double)settings.smallest_size);
             break;
-        }
     }
+    scene_api->set_detail_settings(&settings);
     gfx_api->text_update(slider_words[which], words, nullptr);
     write_element(thumbs[which], make_thumb(at));
 }

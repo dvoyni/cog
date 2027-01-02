@@ -266,30 +266,30 @@ static const struct {
     // As Blender writes copies, of one mesh: each of the full one's has the levels, and a level goes by the one it
     // stands beside. A mesh that is a level's and an object's is made as both.
     {copies_text, "-(mesh_lods/0/0 mesh_lods/0/0 mesh_lods/0/0 mesh/1/0)",
-     "mesh_lods/0/0: mesh/0/0(400) mesh_lods/0/0/1(100)<70 mesh_lods/0/0/2(16)<35", ""},
+     "mesh_lods/0/0: mesh/0/0(400) mesh_lods/0/0/1(100)<69.282 mesh_lods/0/0/2(16)<34.641", ""},
     // The first with no number, or a lone one with Blender's own, and the one that is left is the root.
     {NODES(NODE("Tree", WITH(0)) ", " NODE("Tree_LOD2", WITH(2))), "mesh_lods/0/0",
-     "mesh_lods/0/0: mesh/0/0(400) mesh_lods/0/0/1(16)<70", ""},
+     "mesh_lods/0/0: mesh/0/0(400) mesh_lods/0/0/1(16)<69.282", ""},
     {NODES(NODE("Tree.001", WITH(1)) ", " NODE("Tree", WITH(0)) ", " NODE("Tree.001_LOD1", WITH(3)) ", "
            NODE("Tree_LOD1", WITH(2))),
      "-(mesh_lods/1/0 mesh_lods/0/0)",
-     "mesh_lods/0/0: mesh/0/0(400) mesh_lods/0/0/1(16)<70; mesh_lods/1/0: mesh/1/0(100) mesh_lods/1/0/1(4)<35", ""},
+     "mesh_lods/0/0: mesh/0/0(400) mesh_lods/0/0/1(16)<69.282; mesh_lods/1/0: mesh/1/0(100) mesh_lods/1/0/1(4)<34.641", ""},
     // The lowest number is the full one.
     {NODES(NODE("Tree_LOD2", WITH(1)) ", " NODE("Tree_LOD5", WITH(3))), "mesh_lods/1/0",
-     "mesh_lods/1/0: mesh/1/0(100) mesh_lods/1/0/1(4)<35", ""},
+     "mesh_lods/1/0: mesh/1/0(100) mesh_lods/1/0/1(4)<34.641", ""},
     // Below an empty for each level, which is none of the model's then, and of neighbours first.
     {NODES(NODE("House_LOD0", ABOVE("1")) ", " NODE("Wall_LOD0", WITH(0)) ", " NODE("House_LOD1", ABOVE("3, 4")) ", "
            NODE("Wall_LOD1", WITH(1)) ", " NODE("Wall_LOD2", WITH(2))),
-     "-(mesh_lods/0/0)", "mesh_lods/0/0: mesh/0/0(400) mesh_lods/0/0/1(100)<70 mesh_lods/0/0/2(16)<35", ""},
+     "-(mesh_lods/0/0)", "mesh_lods/0/0: mesh/0/0(400) mesh_lods/0/0/1(100)<69.282 mesh_lods/0/0/2(16)<34.641", ""},
     {NODES(NODE("Near", AT(5) ABOVE("1, 2")) ", " NODE("Tree_LOD1", WITH(2)) ", " NODE("Tree_LOD0", WITH(0)) ", "
            NODE("Far", AT(90) ABOVE("4, 5")) ", " NODE("Tree_LOD1", WITH(3)) ", " NODE("Tree_LOD0", WITH(1))),
      "-(-(mesh_lods/0/0) -(mesh_lods/1/0))",
-     "mesh_lods/0/0: mesh/0/0(400) mesh_lods/0/0/1(16)<70; mesh_lods/1/0: mesh/1/0(100) mesh_lods/1/0/1(4)<35", ""},
+     "mesh_lods/0/0: mesh/0/0(400) mesh_lods/0/0/1(16)<69.282; mesh_lods/1/0: mesh/1/0(100) mesh_lods/1/0/1(4)<34.641", ""},
     // One below the other, whichever.
     {NODES(NODE("Rock_LOD0", WITH(0) ABOVE("1")) ", " NODE("Rock_LOD1", WITH(1))), "mesh_lods/0/0",
-     "mesh_lods/0/0: mesh/0/0(400) mesh_lods/0/0/1(100)<70", ""},
+     "mesh_lods/0/0: mesh/0/0(400) mesh_lods/0/0/1(100)<69.282", ""},
     {NODES(NODE("Rock_LOD1", WITH(1) ABOVE("1")) ", " NODE("Rock_LOD0", WITH(0))), "-(mesh_lods/0/0)",
-     "mesh_lods/0/0: mesh/0/0(400) mesh_lods/0/0/1(100)<70", ""},
+     "mesh_lods/0/0: mesh/0/0(400) mesh_lods/0/0/1(100)<69.282", ""},
     // No levels: a lone one, one of an empty, and names that are not quite a level's.
     {NODES(NODE("Rock_LOD1", WITH(1)) ", " NODE("Tree", "") ", " NODE("Tree_LOD1", WITH(2)) ", "
            NODE("_LOD2", WITH(3)) ", " NODE("Bush", WITH(0)) ", " NODE("Bush_LOD", WITH(4)) ", "
@@ -299,27 +299,27 @@ static const struct {
     {NODES(NODE("Oak", WITH(5)) ", " NODE("Oak_LOD1", WITH(6)) ", " NODE("Oak_LOD2", WITH(7)) ", "
            NODE("Oak_LOD3", WITH(8))),
      "-(mesh_lods/5/0 mesh_lods/5/1)",
-     "mesh_lods/5/0: mesh/5/0(200) mesh_lods/5/0/1(100)<70 0<35 mesh_lods/5/0/3(4)<7; "
-     "mesh_lods/5/1: mesh/5/1(200) mesh_lods/5/1/1(16)<70 mesh_lods/5/1/2(4)<35 0<7; "
+     "mesh_lods/5/0: mesh/5/0(200) mesh_lods/5/0/1(100)<69.282 0<34.641 mesh_lods/5/0/3(4)<6.9282; "
+     "mesh_lods/5/1: mesh/5/1(200) mesh_lods/5/1/1(16)<69.282 mesh_lods/5/1/2(4)<34.641 0<6.9282; "
      "material_lods/5/0: material/0 material/0 material/1 material/2; "
      "material_lods/5/1: material/1 material/1 material/1 material/2", ""},
     // At the sizes that an artist gives, and by the rule after one that is given.
     {NODES(NODE("Oak", WITH(5) PIXELS("1")) ", " NODE("Oak_LOD1", WITH(6) PIXELS("200")) ", "
            NODE("Oak_LOD2", WITH(7)) ", " NODE("Oak_LOD3", WITH(8) PIXELS("12.5"))),
      "-(mesh_lods/5/0 mesh_lods/5/1)",
-     "mesh_lods/5/0: mesh/5/0(200) mesh_lods/5/0/1(100)<200 0<37.6962 mesh_lods/5/0/3(4)<12.5; "
-     "mesh_lods/5/1: mesh/5/1(200) mesh_lods/5/1/1(16)<200 mesh_lods/5/1/2(4)<37.6962 0<12.5; "
+     "mesh_lods/5/0: mesh/5/0(200) mesh_lods/5/0/1(100)<200 0<37.3095 mesh_lods/5/0/3(4)<12.5; "
+     "mesh_lods/5/1: mesh/5/1(200) mesh_lods/5/1/1(16)<200 mesh_lods/5/1/2(4)<37.3095 0<12.5; "
      "material_lods/5/0: material/0 material/0 material/1 material/2; "
      "material_lods/5/1: material/1 material/1 material/1 material/2", ""},
     {NODES(NODE("Tree", WITH(0)) ", " NODE("Tree_LOD1", WITH(1) PIXELS("\"60\"")) ", "
            NODE("Tree_LOD2", WITH(2) PIXELS("0"))),
-     "mesh_lods/0/0", "mesh_lods/0/0: mesh/0/0(400) mesh_lods/0/0/1(100)<70 mesh_lods/0/0/2(16)<35",
+     "mesh_lods/0/0", "mesh_lods/0/0: mesh/0/0(400) mesh_lods/0/0/1(100)<69.282 mesh_lods/0/0/2(16)<34.641",
      "\"levels/11.gltf\": nodes[1] \"Tree_LOD1\" has a lod_pixels that is no number above 0, which is left out\n"
      "\"levels/11.gltf\": nodes[2] \"Tree_LOD2\" has a lod_pixels that is no number above 0, which is left out"},
     // What is warned of.
     {NODES(NODE("Tree_LOD0", WITH(1)) ", " NODE("Tree_LOD1", WITH(0)) ", " NODE("Tree_LOD2", WITH(3) AT(1.5)) ", "
            NODE("Tree_LOD2.001", WITH(3)) ", " NODE("Tree_LOD2.002", WITH(2))),
-     "mesh_lods/1/0", "mesh_lods/1/0: mesh/1/0(100) mesh_lods/1/0/1(400)<35 mesh_lods/1/0/2(4)<17.5",
+     "mesh_lods/1/0", "mesh_lods/1/0: mesh/1/0(100) mesh_lods/1/0/1(400)<34.641 mesh_lods/1/0/2(4)<17.3205",
      "\"levels/12.gltf\": nodes[1] \"Tree_LOD1\" has 400 triangles, more than the 100 of the level of detail before "
      "it\n"
      "\"levels/12.gltf\": nodes[4] \"Tree_LOD2.002\" has the number of nodes[2], another level of detail of nodes[0], "
@@ -335,7 +335,7 @@ static const struct {
     {NODES(NODE("House_LOD0", ABOVE("1")) ", " NODE("Wall", WITH(0)) ", " NODE("House_LOD1", ABOVE("3, 5")) ", "
            NODE("Group", ABOVE("4")) ", " NODE("Wall.001", WITH(1)) ", " NODE("Wall_LOD1", WITH(2) ABOVE("6")) ", "
            NODE("Lamp", ", \"extras\": {\"lit\": 1}")),
-     "-(mesh_lods/0/0)", "mesh_lods/0/0: mesh/0/0(400) mesh_lods/0/0/1(16)<70",
+     "-(mesh_lods/0/0)", "mesh_lods/0/0: mesh/0/0(400) mesh_lods/0/0/1(16)<69.282",
      "\"levels/14.gltf\": nodes[2] \"House_LOD1\" is a level of detail by its name, so what is below it is left out, "
      "but for levels: nodes[4] \"Wall.001\", the first of 1\n"
      "\"levels/14.gltf\": nodes[5] \"Wall_LOD1\" is a level of detail by its name, so what is below it is left out, "
@@ -397,6 +397,12 @@ static void check_named(void) {
         CHECK(find_made("mesh/1/0"));
         CHECK(!find_made("mesh/2/0"));
     }
+    // By the game's own pixels a triangle, for what loads from then on.
+    cog_detail_settings settings = scene_api->get_detail_settings();
+    settings.triangle_pixels *= 2;
+    scene_api->set_detail_settings(&settings);
+    CHECK(load("levels/sooner.gltf", copies_text).id);
+    CHECK_EQ_STR("mesh_lods/0/0: mesh/0/0(400) mesh_lods/0/0/1(100)<97.9796 mesh_lods/0/0/2(16)<48.9898", lists);
 }
 
 TEST_CHILD(loads_named_levels) {
@@ -510,8 +516,8 @@ static void check_characters(void) {
     CHECK(load("hero.gltf", hero_text).id);
     CHECK_EQ_STR("", logged);
     check_joint_names("hip hand tip");
-    CHECK_EQ_STR("mesh_lods/0/0: mesh/0/0(0) mesh_lods/0/0/1(0)<0.35 mesh_lods/0/0/2(0)<0.175 "
-                 "mesh_lods/0/0/3(0)<0.0875",
+    CHECK_EQ_STR("mesh_lods/0/0: mesh/0/0(0) mesh_lods/0/0/1(0)<0.34641 mesh_lods/0/0/2(0)<0.173205 "
+                 "mesh_lods/0/0/3(0)<0.0866025",
                  lists);
     const cog_mat4 full[] = {cog_mat4_mul(get_pose("hip"), get_bind(0)), cog_mat4_mul(get_pose("hand"), get_bind(1))};
     const cog_mat4 level[] = {cog_mat4_mul(get_pose("tip"), get_bind(2)), full[1], full[0]};
@@ -610,8 +616,8 @@ static void check_parts(void) {
     const cog_prefab prefab = load("tree.gltf", tree_text);
     CHECK(prefab.id);
     // The trunk's box is by the root of 2/3 as large as the tree's, and so are its sizes.
-    CHECK_EQ_STR("mesh_lods/0/0: mesh/0/0(200) mesh_lods/0/0/1(16)<57.1548 mesh_lods/0/0/2(4)<11.431; "
-                 "mesh_lods/0/1: mesh/0/1(200) 0<70 mesh_lods/0/1/2(4)<14; "
+    CHECK_EQ_STR("mesh_lods/0/0: mesh/0/0(200) mesh_lods/0/0/1(16)<56.5685 mesh_lods/0/0/2(4)<11.3137; "
+                 "mesh_lods/0/1: mesh/0/1(200) 0<69.282 mesh_lods/0/1/2(4)<13.8564; "
                  "material_lods/0/0: material/0 material/2 material/2; "
                  "material_lods/0/1: material/1 material/2 material/default", lists);
     CHECK_EQ_STR("material/2 FACE_CAMERA;", featured_materials);
