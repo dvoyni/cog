@@ -120,6 +120,7 @@ struct wp_cursor_shape_manager_v1 *cog_wayland_cursor_shape_manager;
 struct zwp_relative_pointer_manager_v1 *cog_wayland_relative_pointer_manager;
 struct zwp_pointer_constraints_v1 *cog_wayland_pointer_constraints;
 struct zwp_text_input_manager_v3 *cog_wayland_text_input_manager;
+struct xdg_toplevel_icon_manager_v1 *cog_wayland_icon_manager;
 
 static void answer_ping(void *, struct xdg_wm_base *wm_base, uint32_t serial) {
     xdg_wm_base_pong(wm_base, serial);
@@ -264,6 +265,9 @@ static void note_global(void *, struct wl_registry *, uint32_t name, const char 
     } else if (strcmp(interface, zwp_pointer_constraints_v1_interface.name) == 0 &&
                !cog_wayland_pointer_constraints) {
         cog_wayland_pointer_constraints = wl_registry_bind(registry, name, &zwp_pointer_constraints_v1_interface, 1);
+    } else if (strcmp(interface, xdg_toplevel_icon_manager_v1_interface.name) == 0 && !cog_wayland_icon_manager) {
+        // The sizes it prefers go unheard, since every size there is goes to it.
+        cog_wayland_icon_manager = wl_registry_bind(registry, name, &xdg_toplevel_icon_manager_v1_interface, 1);
     } else if (strcmp(interface, wl_output_interface.name) == 0 && version >= 2) {
         bind_output(name, version);
     }
@@ -320,6 +324,7 @@ void cog_wayland_disconnect(void) {
     cog_wayland_relative_pointer_manager = nullptr;
     cog_wayland_pointer_constraints = nullptr;
     cog_wayland_text_input_manager = nullptr;
+    cog_wayland_icon_manager = nullptr;
     seat_capabilities = 0;
     output_count = 0;
 }

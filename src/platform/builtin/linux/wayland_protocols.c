@@ -16,3 +16,4 @@
 #include "wayland-protocol.c"
 #include "xdg-decoration-unstable-v1-protocol.c"
 #include "xdg-shell-protocol.c"
+#include "xdg-toplevel-icon-v1-protocol.c"

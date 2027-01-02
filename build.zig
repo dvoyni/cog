@@ -50,7 +50,7 @@ const sources = [_]Sources{
     // The keys of evdev codes, which Linux's keys and Android's scan codes are.
     .{ .dir = "platform/builtin/posix", .files = &.{"evdev_keys.c"}, .only = &.{ .linux, .android } },
     .{ .dir = "platform/builtin/apple", .files = &.{ "gamepads.m", "keys.c" } },
-    .{ .dir = "platform/builtin/linux", .files = &.{ "dbus.c", "device.c", "gamepads.c", "ibus.c", "keyboard.c", "run.c", "wayland.c", "wayland_cursor.c", "wayland_keys.c", "wayland_mouse.c", "wayland_window.c", "x11.c", "x11_cursor.c", "x11_display.c", "x11_keys.c", "x11_mouse.c", "x11_window.c" } },
+    .{ .dir = "platform/builtin/linux", .files = &.{ "bundle.c", "dbus.c", "device.c", "gamepads.c", "ibus.c", "keyboard.c", "run.c", "wayland.c", "wayland_cursor.c", "wayland_icon.c", "wayland_keys.c", "wayland_mouse.c", "wayland_window.c", "x11.c", "x11_cursor.c", "x11_display.c", "x11_keys.c", "x11_mouse.c", "x11_window.c" } },
     .{ .dir = "platform/builtin/macos", .files = &.{ "cursor.m", "device.c", "keys.m", "mouse.m", "nswindow.m", "run.m", "text.m", "url.m" } },
     .{ .dir = "platform/builtin/ios", .files = &.{ "device.m", "keyboard.m", "keys.c", "log.c", "run.m", "touches.c", "window.m" } },
     // SDL_GameControllerDB's mappings, embedded where gamepads are mapped through it, and Steam's file on the
@@ -306,6 +306,7 @@ const wayland_protocols = [_][]const u8{
     "fractional-scale-v1-protocol.c",
     "viewporter-protocol.c",
     "idle-inhibit-unstable-v1-protocol.c",
+    "xdg-toplevel-icon-v1-protocol.c",
 };
 
 /// cog's decoders, each the name of its file and of its register call
@@ -2176,7 +2177,7 @@ fn addVendorChecks(b: *std.Build, o: Options, static: std.Build.LazyPath, dynami
 /// one, nor that of materials' files, nor skeletal animation's builtin, nor
 /// shadows, nor terrain. Another, `tests/build/mesh_anim.c`, registers skeletal animation and
 /// holds neither the loader of models, what makes levels of detail nor shadows. None
-/// reads a PNG exactly, so none holds that code. None of those with scene holds the text of shadows' shader.
+/// reads a PNG exactly, so none holds that code, but on Linux those with builtin platform, whose window's icon it reads. None of those with scene holds the text of shadows' shader.
 /// The web's libcog.a holds no libwebp, libopus, stb_vorbis or miniaudio, so none of them may. On Windows neither imports winhttp.dll,
 /// network's client; ws2_32.dll, MCP's sockets, they may, since Rust's runtime
 /// does.
@@ -2252,15 +2253,19 @@ fn addPluginsCheck(b: *std.Build, o: Options, static: std.Build.LazyPath) void {
         for ([_]PluginsProgram{ no_audio, headless }) |program| program.checkPart(part, owner, marker);
         for (decoder_programs, 0..) |program, j| if (i != j) program.checkPart(part, owner, marker);
     }
-    // None reads a PNG exactly, which no register call brings: the first two hold none of its file's folder, below.
-    for ([_]PluginsProgram{ game, models } ++ decoder_programs) |program|
-        program.checkPart(.{ .file = "exact_png.c" }, "the exact reading of a PNG's", "cog_decoder_read_exact_png");
-    // And what several decoders share.
+    // None reads a PNG exactly, which no register call brings but builtin platform's on Linux, for its window's icon:
+    // there the two with it, the first and the game, hold that code. The first two hold none of its file's folder.
+    const has_window_icon = OsDir.linux.builds(o.target.result);
+    const exact_png: SourcesPart = .{ .file = "exact_png.c" };
+    for ([_]PluginsProgram{models} ++ decoder_programs) |program|
+        program.checkPart(exact_png, "the exact reading of a PNG's", "cog_decoder_read_exact_png");
+    if (!has_window_icon) game.checkPart(exact_png, "the exact reading of a PNG's", "cog_decoder_read_exact_png");
+    // And what several decoders share, each of which is checked alone above.
     const decoders_dir = if (OsDir.web.builds(o.target.result)) "decoder/web" else "decoder/native";
-    for ([_]PluginsProgram{ no_audio, headless }) |program| {
-        program.checkPart(.{ .dir = decoders_dir }, "the decoders'", "cog_decoder_register_png");
+    headless.checkPart(.{ .dir = decoders_dir }, "the decoders'", "cog_decoder_register_png");
+    if (!has_window_icon) no_audio.checkPart(.{ .dir = decoders_dir }, "the decoders'", "cog_decoder_register_png");
+    for ([_]PluginsProgram{ no_audio, headless }) |program|
         program.checkPart(.{ .file = "ogg.c" }, "the Ogg reader's", "cog_decoder_read_ogg_packet");
-    }
     // Neither registers gfx's default font, whose file lies beside its register call.
     for ([_]PluginsProgram{ no_audio, headless }) |program|
         program.checkPart(.{ .file = "default_font.c" }, "gfx's default font's", "cog_gfx_default_font_register");

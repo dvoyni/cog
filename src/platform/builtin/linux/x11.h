@@ -24,6 +24,7 @@
     X(XCloseDisplay)                                                                                                   \
     X(XCreateWindow)                                                                                                   \
     X(XDeleteProperty)                                                                                                 \
+    X(XExtendedMaxRequestSize)                                                                                         \
     X(XFlush)                                                                                                          \
     X(XFree)                                                                                                           \
     X(XGetWindowAttributes)                                                                                            \
@@ -32,6 +33,7 @@
     X(XInitThreads)                                                                                                    \
     X(XInternAtom)                                                                                                     \
     X(XMapWindow)                                                                                                      \
+    X(XMaxRequestSize)                                                                                                 \
     X(XNextEvent)                                                                                                      \
     X(XOpenDisplay)                                                                                                    \
     X(XPending)                                                                                                        \

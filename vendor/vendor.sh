@@ -366,6 +366,7 @@ wayland() {
 		stable/xdg-shell/xdg-shell.xml \
 		unstable/xdg-decoration/xdg-decoration-unstable-v1.xml \
 		staging/fifo/fifo-v1.xml \
+		staging/xdg-toplevel-icon/xdg-toplevel-icon-v1.xml \
 		unstable/text-input/text-input-unstable-v3.xml \
 		staging/cursor-shape/cursor-shape-v1.xml \
 		stable/tablet/tablet-v2.xml \
@@ -389,7 +390,7 @@ wayland() {
 		https://gitlab.freedesktop.org/wayland/wayland-protocols 1.50, commit $WAYLAND_PROTOCOLS_REV: the other protocols
 		Protocols: wayland, xdg-shell, xdg-decoration-unstable-v1, fifo-v1, text-input-unstable-v3, cursor-shape-v1,
 		tablet-v2 (which cursor-shape-v1 refers to), relative-pointer-unstable-v1, pointer-constraints-unstable-v1,
-		fractional-scale-v1, viewporter, idle-inhibit-unstable-v1
+		fractional-scale-v1, viewporter, idle-inhibit-unstable-v1, xdg-toplevel-icon-v1
 	EOF
 }
 

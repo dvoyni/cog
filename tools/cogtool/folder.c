@@ -352,6 +352,7 @@ static elf_file read_elf_executable(const char *path, const char **part) {
 }
 
 // The sizes of the hicolor icons.
+// The sizes cog's window reads its icon at too, src/platform/builtin/linux/bundle.c's.
 static const int hicolor_sizes[] = {16, 24, 32, 48, 64, 128, 256, 512};
 constexpr size_t hicolor_size_count = sizeof hicolor_sizes / sizeof *hicolor_sizes;
 
