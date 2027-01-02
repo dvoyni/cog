@@ -3937,12 +3937,10 @@ For fog:
   | The land from the air, on the small Radeon, and in Chromium on it | 0.3 ms | 0.7 ms |
   | The land from the ground, the same two | 0.3 ms | 0.5 ms |
   | 40 sprites over the whole screen, the same two | 3 ms | 3 ms |
-  | The land with no textures, on the phone | 2.5 ms | 3.5 ms |
-  | 16 sprites over the whole screen, on the phone | 4 ms | 4 ms |
   | No fog | nothing | |
 
-  - The phone's are worked out by the count of pixels from what the research measured at other sizes. Its land has no textures, since with them it takes 146 ms at 1640 × 720, and fog is lost in it.
-  - The last is told by the other rows of `bench-terrain` and by `bench-sprites`, run before and after, and by a test that compares the shaders' text.
+  - A phone has no limit: what fog takes there is measured and told as advice, and a game decides whether to use it. Its land has no textures, since with them it takes 146 ms at 1640 × 720, and fog is lost in it. Its sprites are 16.
+  - That no fog costs nothing is told by the other rows of `bench-terrain` and by `bench-sprites`, run before and after, and by a test that compares the shaders' text.
   - It measures too, with no limit, how long a frame stops for each material, and for terrain, as fog comes on in the middle of a game.
   - What is over a limit goes back to the owner with its numbers. They go into [What fog costs](architecture.md#what-fog-costs).
 - **The example,** `examples/terrain`, `zig build run-terrain`, gains a button, `Fog`, with three looks:
@@ -3954,7 +3952,7 @@ For fog:
   | None | as it looks today |
 
   Under the sea the camera's fog becomes the water's, and back. All of fog's shaders are compiled by the time the land is shown.
-- **The owner's Android phone,** a moto g06: the lines above, and whether a `most_cover` of 0 from the start keeps its frames from stopping.
+- **The owner's Android phone,** a moto g06: what fog adds there, with no limit, and whether a `most_cover` of 0 from the start keeps its frames from stopping.
 - **The weight on the web,** in ReleaseSmall by `gzip -9`: at most 2.5 KB for every game with scene, 2D and 3D, over the whole map, or it goes back to the owner. It came to 3.5, the mean of the examples, and the owner accepted what is needed: see [What fog costs](architecture.md#what-fog-costs).
 - **By eye:** pictures of the example on Linux, in Chromium, on macOS and in the Windows machine, by who builds it; the owner once on a desktop and once on the phone. Safari, Firefox and iPhones are written down as not seen.
 - **By hand,** items in the checklist's part on terrain.

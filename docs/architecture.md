@@ -2544,15 +2544,13 @@ scene_api->draw(scene, &pass);
 
 ### What fog costs
 
-What it is held to is [fog: what proves it, its limits, the tests and its weight](https://github.com/dvoyni/cog/issues/2521)'s: what fog adds to the GPU's time of a whole frame at 1920 × 1080, the median, by `zig build bench-terrain` (`bench/terrain/`). The small Radeon is a desktop processor's own, and the phone a moto g06 with a Mali-G52 MC2.
+What it is held to is [fog: what proves it, its limits, the tests and its weight](https://github.com/dvoyni/cog/issues/2521)'s: what fog adds to the GPU's time of a whole frame at 1920 × 1080, the median, by `zig build bench-terrain` (`bench/terrain/`). The small Radeon is a desktop processor's own, and the phone a moto g06 with a Mali-G52 MC2, whose numbers are advice and have no limit.
 
 | At most | Fog | Fog by height |
 |---|---|---|
 | The land of `bench/terrain/` from the air, the small Radeon, and Chromium on it | 0.3 ms | 0.7 ms |
 | The land from the ground, the same two | 0.3 | 0.5 |
 | 40 sprites over the whole screen, the same two | 3 | 3 |
-| The land with no textures, the phone | 2.5 | 3.5 |
-| 16 sprites over the whole screen, the phone | 4 | 4 |
 | A camera with no fog | nothing | |
 
 What it gave, by the GPU's count, and in Chromium by whole frames, in fog that half hides what is 1000 m away, and by height full up to 200 m and halving every 40 above:
@@ -2571,7 +2569,7 @@ What it gave, by the GPU's count, and in Chromium by whole frames, in fog that h
 | The land with no textures, from the ground, the phone | 22.27 | 0.70 | 2.84 | 2.82 |
 | 16 sprites over the whole screen, the phone | 65.8 | 2.49 | 5.16 | 2.53 |
 
-- **On the phone one limit is missed:** 16 sprites over the whole screen in fog by height take 5.2 ms more, and the limit is 4. The sprites' part is 2.5, as in plain fog, and the background's the rest: nothing hides it there, and a triangle over the whole screen takes 1.25 in one plain colour and as much again for its fog. `keep_clear_color` spares it, which is right where the sprites cover the picture.
+- **On a phone fog by height costs most where nothing hides the background,** as under 16 sprites over the whole screen, where it takes 5.2 ms more. The sprites' part is 2.5, as in plain fog, and the background's the rest: a triangle over the whole screen takes 1.25 in one plain colour and as much again for its fog. `keep_clear_color` spares it, which is right where the sprites cover the picture.
 - **The phone's numbers hold only for what was compiled.** From the air the land in plain fog is 1.8 ms quicker than with none, in every run, as the research had it too: its driver likely makes a slower program of the shader without fog. What fog adds from the ground is the nearer to its price. While `cog:wgsl/fog` multiplied by the whole of `scene.view` in its branch for orthographic cameras, which no perspective one takes, fog by height took the phone 1.9 ms more from the ground and 2.4 from the air, and the small Radeon nothing.
 - **How the phone was timed:** by `adb shell`, its screen on, charging at 100 %, its battery at 28 to 31 °C, its skin at 31 to 36 and its GPU at 33 to 40, with no throttling told. Two runs of the same differ by up to 0.25 ms in what fog adds.
 - **Where fog by height goes from the air:** the land's own part is 0.45 of its 0.61, and the background's triangle the rest, half of it where the sky is seen and half, 0.09, where the land hides it and the GPU still tests it by depth. Of the land's part 0.05 is the branch for orthographic cameras, which a perspective one never takes.

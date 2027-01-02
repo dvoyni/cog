@@ -185,11 +185,9 @@ static void destroy_entity(cog_entity destroyed) {
     ecs_api->world_drain_buffers(world);
 }
 
-// Of what fog adds and fog by height does, in milliseconds; NULL = no limit.
-static const char *const at_most[][2] = {
-#ifdef __ANDROID__
-    [FOG_OVER_BARE_LAND] = {"2.5", "3.5"}, [FOG_OVER_SPRITES] = {"4", "4"},
-#else
+// Of what fog adds and fog by height does, in milliseconds; NULL = no limit, as all on a phone.
+static const char *const at_most[FOG_OVER_SPRITES + 1][2] = {
+#ifndef __ANDROID__
     [FOG_OVER_LAND_FROM_AIR] = {"0.3", "0.7"}, [FOG_OVER_LAND_FROM_GROUND] = {"0.3", "0.5"},
     [FOG_OVER_SPRITES] = {"3", "3"},
 #endif

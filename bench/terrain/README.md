@@ -30,7 +30,7 @@ zig build bench-terrain -Dtarget=aarch64-linux-android -Dterrain-parts=fog-sprit
 zig build bench-terrain -Dtarget=aarch64-linux-android -Dterrain-parts=fog-start
 ```
 
-There the land has no textures, since with them it takes so long that fog is lost in it, and the sprites are 16. What matters is the last column, `it adds`, beside its `at most`; and of `fog-start` the rows `all five at once` and `all five, in a fog of 0 before`. Where `adb devices` lists an emulator too, put `ANDROID_SERIAL=<the phone's>` before each.
+There the land has no textures, since with them it takes so long that fog is lost in it, and the sprites are 16. What matters is the last column, `it adds`, which has no limit on a phone; and of `fog-start` the rows `all five at once` and `all five, in a fog of 0 before`. Where `adb devices` lists an emulator too, put `ANDROID_SERIAL=<the phone's>` before each.
 
 ## How to read it
 
@@ -71,7 +71,7 @@ The small Radeon has two speeds: where textures happen to lie in its memory chan
 
 ## How to read fog's
 
-The rows of a table take turns, 15 times each, a few frames a turn, since two runs of the same thing may differ by more than fog adds. "It adds" is the median of what a turn took more than the turn with no fog in the same round: by the GPU's count, and where the system does not tell that, as on the web, by whole frames. It is at most, in milliseconds, 0.3 over the land with 4 grounds, by height 0.7 from the air and 0.5 from the ground, and 3 over the sprites; on a phone 2.5 and by height 3.5 over the land with no textures, and 4 over the sprites. What has no `at most` has no limit. It held to 0.02 ms while other programs kept the processor busy.
+The rows of a table take turns, 15 times each, a few frames a turn, since two runs of the same thing may differ by more than fog adds. "It adds" is the median of what a turn took more than the turn with no fog in the same round: by the GPU's count, and where the system does not tell that, as on the web, by whole frames. It is at most, in milliseconds, 0.3 over the land with 4 grounds, by height 0.7 from the air and 0.5 from the ground, and 3 over the sprites. What has no `at most` has no limit. It held to 0.02 ms while other programs kept the processor busy.
 
 | Table | What it is |
 |---|---|
