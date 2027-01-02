@@ -1,5 +1,5 @@
-// Which simpler levels of a mesh cog makes, by what settings, whose defaults and ranges are here, and the one sorted
-// copy of the vertices they use (mesh_levels.h). meshopt.c simplifies and sorts.
+// Which simpler levels of a mesh cog makes, by what settings, whose ranges are here, and the one sorted copy of the
+// vertices they use (mesh_levels.h). meshopt.c simplifies and sorts.
 
 #include "gltf/mesh_levels.h"
 
@@ -15,14 +15,6 @@
 
 enum { MAX_ERRORS = sizeof((cog_mesh_lods_settings){}).errors / sizeof(float) };
 static_assert(MAX_ERRORS == GLTF_MESH_MAX_LEVELS - 1);
-
-const cog_mesh_lods_settings gltf_default_mesh_lods_settings = {
-    .errors = {0.005f, 0.01f, 0.02f, 0.05f, 0.1f},
-    .error_count = 5,
-    .least_triangles = 100,
-    .most_triangles_kept = 0.6f, // one with more saves too little
-    .least_area_kept = 0.8f,     // one with less has lost leaves, hair or ropes
-};
 
 // Whether value, a part of a whole, is from 0 to 1: otherwise false, with that in problem.
 static bool check_part(const char *name, float value, char *problem) {

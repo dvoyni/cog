@@ -36,6 +36,7 @@
 #include "gltf/clips.h"
 #include "gltf/gltf.h"
 #include "gltf/mesh_levels.h"
+#include "gltf/settings.h"
 #include "gltf/targets.h"
 #include "mesh_anim/api.h"
 #include "mesh_anim/morph_extras.h"
@@ -130,13 +131,14 @@ typedef struct model {
     cog_resource res;
     const char *id;
     const char *traits_path, *traits_place; // "hero.glb.traits", and what a failure in it begins with
+    cog_gltf_settings settings; // the game's as its file was read, and over them its traits'; once its device was lost,
+                                // mesh_lods is what its levels were made by
     float light_scale; // what the intensities of the file's lights are multiplied by, by its traits
     bool has_motions_alone; // by its traits: beside its skeletons, nothing else of the file is made
     gltf_file file;
     gltf_artist_levels levels;
     cog_local_bounds *full_boxes; // by a mesh with levels, that of all its parts; NULL where no mesh has any
-    bool is_making_levels; // for its meshes that have none of the artist's, by its traits, else by the game's call
-    bool is_reloaded;      // its device was lost, so it is to be made again just as it was
+    bool is_reloaded; // its device was lost, so it is to be made again just as it was
     made_levels *made_levels; // by a primitive
     uint32_t found_buffer_count; // the first of the file's buffers, whose bytes are found
     const char *path;            // of the one after them, while it is read from a file beside the model
@@ -198,7 +200,12 @@ static void read_motions_only(cog_json *in, void *payload) {
 }
 
 static void read_make_mesh_lods(cog_json *in, void *payload) {
-    ((model *)payload)->is_making_levels = cog_json_read_bool(in);
+    ((model *)payload)->settings.make_mesh_lods = cog_json_read_bool(in);
+}
+
+static void read_mesh_lods(cog_json *in, void *payload) {
+    model *model = payload;
+    gltf_read_mesh_lods_trait(in, model->traits_place, &model->settings);
 }
 
 // Text written in the model's memory.
@@ -247,6 +254,7 @@ static void read_material_traits(cog_json *in, void *payload) {
 static bool read_traits(model *model, cog_bytes traits) {
     static const cog_trait known[] = {{"light_scale", read_light_scale},
                                       {"make_mesh_lods", read_make_mesh_lods},
+                                      {"mesh_lods", read_mesh_lods},
                                       {"materials", read_material_traits},
                                       {"motions_only", read_motions_only}};
     model->light_scale = 1 / lumens_per_watt;
@@ -921,7 +929,7 @@ static bool has_levels_to_make(const model *model, uint32_t mesh, uint32_t index
     if (has_targets(model, primitive) && !mesh_anim_is_moving_vertices()) return false;
     // The game may have turned them on or off since, and its entities hold what was made then.
     if (model->is_reloaded) return scene_api->mesh_lods_get_count(get_primitive_lods(model, mesh, index)) > 0;
-    return model->is_making_levels;
+    return model->settings.make_mesh_lods;
 }
 
 // Makes the mesh of a primitive, with target_count targets, into handle, with its simpler levels. False where it gets
@@ -935,7 +943,7 @@ static bool create_mesh_with_levels(model *model, cog_mesh handle, uint32_t mesh
     gltf_mesh_levels levels;
     const bool has_levels = gltf_mesh_levels_make(layout, vertices, indices, targets, target_count,
                                                   has_visible_order(model, primitive->material),
-                                                  &gltf_default_mesh_lods_settings, &levels);
+                                                  &model->settings.mesh_lods, &levels);
     made->has_lost_area = levels.has_lost_area && levels.parts[levels.count - 1].index_count / 3 >= least_large;
     if (!has_levels) return false;
     cog_mesh_extra extras[GLTF_MESH_MAX_LEVELS];
@@ -1478,9 +1486,9 @@ static void log_lost_area(const model *model) {
                                    index, get_shown_size(name), name.ptr ? name.ptr : "");
     }
     if (names[0])
-        core_api->log(COG_LOG_INFO, "\"%s\": simpler levels of detail would lose over a fifth of these objects' "
-                                    "surfaces, so far away they still have many triangles, unless an artist makes "
-                                    "levels of them: %s", model->id, names);
+        core_api->log(COG_LOG_INFO, "\"%s\": simpler levels of detail would lose too much of these "
+                                    "objects' surfaces, so far away they still have many triangles, unless an artist "
+                                    "makes levels of them: %s", model->id, names);
 }
 
 // Has each level stand as in the file beside what its full mesh is drawn from: that mesh's object, or the character
@@ -2833,7 +2841,40 @@ static void take_buffer_file(void *payload, cog_resource res, cog_file_state sta
     if (set_next_buffer(model, bytes)) find_buffers(model);
 }
 
-static bool is_making_mesh_lods = true; // atomically, since models load on any thread
+// ---- what the levels of a loaded model were made by
+
+// Held while a kept one is read, and while one is freed, which a game's unload may do on another thread meanwhile.
+static cog_mutex kept_lock;
+
+static void free_kept_settings(void *object) {
+    core_api->mutex_lock(&kept_lock);
+    core_api->free(object);
+    core_api->mutex_unlock(&kept_lock);
+}
+
+static const cog_resource_type kept_settings_type = {.name = "mesh_lods_settings", .destroy = free_kept_settings};
+
+// Has a model whose device was lost make its levels again by the settings that made them, whatever the game has set
+// since, for there have to be as many. They are kept with the model, under a sub-id, from when it first loads.
+static void keep_level_settings(model *model) {
+    const cog_resource res = core_api->resource_id(write_text(model, "%s#mesh_lods_settings", model->id));
+    cog_mesh_lods_settings *settings = &model->settings.mesh_lods;
+    if (model->is_reloaded) {
+        bool is_lost;
+        core_api->mutex_lock(&kept_lock);
+        const cog_mesh_lods_settings *kept = core_api->resource_awaited(res.id, &kept_settings_type, &is_lost);
+        if (kept) *settings = *kept;
+        core_api->mutex_unlock(&kept_lock);
+        if (kept) core_api->resource_keep(res.id, kept);
+        return; // one that has none has no levels of cog's
+    }
+    if (!model->settings.make_mesh_lods || model->has_motions_alone) return;
+    cog_mesh_lods_settings *kept = core_api->alloc(sizeof *kept);
+    *kept = *settings;
+    core_api->resource_put(res, &kept_settings_type, kept, COG_RESOURCE_READY, "cog_gltf_loader_register");
+}
+
+// ---- the loader
 
 static void load_model(void *, cog_resource res, const char *, cog_bytes bytes, cog_bytes traits,
                        bool is_reloaded) {
@@ -2846,17 +2887,14 @@ static void load_model(void *, cog_resource res, const char *, cog_bytes bytes, 
     model->res = res;
     model->id = core_api->resource_id_of(res.id); // the one given may not outlast this call
     model->is_reloaded = is_reloaded;
-    model->is_making_levels = __atomic_load_n(&is_making_mesh_lods, __ATOMIC_RELAXED);
+    model->settings = cog_gltf_loader_get_settings();
     if (!gltf_open(&model->file, bytes, (gltf_memory){.alloc = allocate, .payload = model}))
         core_api->resource_fail(res, "%s", model->file.problem);
     else if (read_traits(model, traits)) {
         if (model->has_motions_alone) gltf_note_clip_views_alone(&model->file);
+        keep_level_settings(model);
         find_buffers(model);
     }
-}
-
-void cog_gltf_loader_set_make_mesh_lods(bool is_on) {
-    __atomic_store_n(&is_making_mesh_lods, is_on, __ATOMIC_RELAXED);
 }
 
 void cog_gltf_loader_register(void) {

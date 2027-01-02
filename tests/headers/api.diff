@@ -268,11 +268,12 @@
 +#endif // COG_PUBLIC_JSON_H
 === cog/gltf.h
 @@
-+// cog/gltf.h: the loader of glTF models. A plain export, no api. Transcribed from docs/api.md, gltf; a change here
++// cog/gltf.h: the loader of glTF models. Plain exports, no api. Transcribed from docs/api.md, gltf; a change here
 +// changes api.md in the same commit.
 +#ifndef COG_PUBLIC_GLTF_H
 +#define COG_PUBLIC_GLTF_H
 +#include "core.h"
++#include "plugins/scene.h"
 +#ifdef __cplusplus
 +extern "C" {
 +#endif

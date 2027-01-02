@@ -2769,7 +2769,7 @@ void describe_good_components(void) {
 }
 
 uint32_t get_good_files(const good_file **files) {
-    static good_file good[27];
+    static good_file good[28];
     const cog_bytes packed = make_packed_file(2, true);
     const good_file made[] = {
         {packed},
@@ -2799,6 +2799,9 @@ uint32_t get_good_files(const good_file **files) {
         {get_text_bytes(get_hero_levels_text()), get_levels_data()},
         {get_text_bytes(get_twins_text()), get_levels_data()},
         {get_text_bytes(get_made_levels_text()), get_made_levels_data()},
+        {get_text_bytes(get_made_levels_text()), get_made_levels_data(),
+         get_text_bytes("{\"mesh_lods\": {\"errors\": [0.01, 0.05], \"least_triangles\": 500, "
+                        "\"most_triangles_kept\": 0.5, \"least_area_kept\": 0.9}}")},
     };
     static_assert(sizeof made <= sizeof good);
     memcpy(good, made, sizeof made);
