@@ -70,9 +70,10 @@
 // keeps them, but for the first camera drawing into a target in a frame, which always clears all of its depth, since
 // what it holds is the last frame's. A pass's load clears the whole target, so a camera whose viewport leaves part of
 // it out clears its viewport by drawing "cog:shaders/clear" over it instead, keeping the rest. In fog what it clears to
-// takes the fog of its far plane (fog.c), as in a game's own pass that asks for it by fogs_background. Each of its
-// passes draws the scene's debug shapes last (debug.c); scene_draw_debug draws them for a game's own pass in a gfx pass
-// of its own, over what the pass's targets hold.
+// takes the fog of its far plane (fog.c), as in a game's own pass that asks for it by fogs_background, and where that
+// thins with height "cog:shaders/fog_background" is drawn over the viewport, before all that does not hide it. Each of
+// the pipeline's passes draws the scene's debug shapes last (debug.c); scene_draw_debug draws them for a game's own
+// pass in a gfx pass of its own, over what the pass's targets hold.
 //
 // A device loss takes scene's own GPU objects with it, which no id's reload makes again. The first prepare after it
 // lets go of the shaders' variants, made again as they are first drawn with once their shaders are back, and of the
@@ -102,7 +103,6 @@ typedef struct gpu_scene {
     cog_vec4 detail;
     cog_vec3 up;
     scene_fog_numbers fog;
-    float padding;
 } gpu_scene;
 
 static_assert(sizeof(gpu_scene) == 240 && offsetof(gpu_scene, fog) == 188);
@@ -1435,7 +1435,8 @@ static cog_gfx_buffer upload(scene_render *r, layout *l, cog_arena *arena) {
     scene_light *visible = (scene_light *)(data + lights_at);
     for (uint32_t i = 0; i < l->lights; i++) visible[i] = r->lights.lights[lights[i]];
     uint32_t *order = (uint32_t *)(data + order_at(l));
-    memcpy(order, l->order, l->order_count * sizeof *order);
+    // With none its list may be NULL, which memcpy does not take.
+    if (l->order_count) memcpy(order, l->order, l->order_count * sizeof *order);
     if (has_instance_numbers(l)) write_instance_numbers(r, l, order + l->order_count);
     group_0_uploads++;
     return gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_UNIFORM | COG_GFX_BUFFER_STORAGE,
@@ -1694,7 +1695,8 @@ static layout *add_layout(scene_render *r, const view *v, const scene_frustum *f
 // Lays out and uploads l, the last that r, scene's, culled, for which COG_SCENE_DRAW_HOOK's subscribers were called.
 static void finish_layout(cog_scene scene, scene_render *r, layout *l, cog_arena *arena) {
     lay_out(r, l);
-    if (l->batch_count) l->buffer = upload(r, l, arena);
+    // With nothing to draw the background in fog by height is still drawn from it.
+    if (l->batch_count || l->v.effects & SCENE_FOGGED_BY_HEIGHT) l->buffer = upload(r, l, arena);
     scene_moved_upload(scene, &r->moved);
 }
 
@@ -1759,8 +1761,8 @@ static bool view_of(cog_scene scene, const cog_scene_pass *pass, const char *cal
     v->level_choice = pass->level_choice;
     v->detail = choose_detail(pass, v, viewport->h);
     const cog_fog *fog = ecs_api->entity_read(world, pass->camera, scene_components.fog);
-    v->effects = fog ? SCENE_FOGGED : 0;
-    v->fog = fog ? scene_make_fog_numbers(fog, camera, &v->view) : (scene_fog_numbers){};
+    v->fog = fog ? scene_make_fog_numbers(fog, camera, &v->view, v->position) : (scene_fog_numbers){};
+    v->effects = !fog ? 0 : v->fog.fall > 0 ? SCENE_FOGGED | SCENE_FOGGED_BY_HEIGHT : SCENE_FOGGED;
     scene_camera_set_rendered(cameras, pass->camera, size);
     if (viewport->w == size.w && viewport->h == size.h) *viewport = (cog_rect){};
     return true;
@@ -1778,11 +1780,13 @@ static cog_gfx_bind make_moved_or_sprites_binding(const scene_render *r, const l
 
 static_assert(sizeof(cog_sprite_data) == 4 * sizeof(cog_moved_vertex), "what cog:wgsl/moved takes for none");
 
-// Draws l's draws into the pass begun, each with its pipeline, those without one left out, and pass's group 2. A
+// Draws l's batches from first to before end into the pass begun, each with its pipeline, those without one left out,
+// and pass's group 2. A
 // pipeline, a material's group 1, the instances its component has, an atlas's group 3 or a mesh is set only where it
 // changes.
 static void draw_all(const scene_render *r, const layout *l, const cog_scene_pass *pass,
-                     const scene_mesh_pipeline *pipelines, const char *call) {
+                     const scene_mesh_pipeline *pipelines, uint32_t first, uint32_t end, const char *call) {
+    if (first == end) return;
     if (pass->binding_count) gfx_api->set_group(2, pass->bindings, pass->binding_count);
     gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = l->buffer, .size = sizeof(gpu_scene)});
     // Once for every draw, each reading its own from its first instance.
@@ -1796,7 +1800,7 @@ static void draw_all(const scene_render *r, const layout *l, const cog_scene_pas
     gfx_api->set_binding((cog_gfx_slot){0, 6}, scene_mirror_binding(r->mirror, SCENE_COLUMN_ENTITY));
     scene_mesh_pipeline pipeline_set = {};
     const look *previous = nullptr;
-    for (uint32_t i = 0; i < l->batch_count; i++) {
+    for (uint32_t i = first; i < end; i++) {
         const scene_mesh_pipeline *drawn_with = &pipelines[i];
         if (!drawn_with->pipeline.id) continue;
         const batch *b = &l->batches[i];
@@ -1860,7 +1864,7 @@ const scene_inspected_pass *scene_inspection(uint32_t *count) {
 
 // Keeps what a draw of pass gave gfx from l, drawn with pipelines, a frame's first draw letting the last frame's go.
 static void inspect(cog_scene scene, const cog_scene_pass *pass, const scene_render *r, const layout *l,
-                    const scene_mesh_pipeline *pipelines) {
+                    const scene_mesh_pipeline *pipelines, uint32_t solid_count) {
     uint64_t frame = platform_api->loop_frames();
     if (!inspection.arena) inspection.arena = core_api->arena_create(64 * 1024);
     if (inspection.frame != frame) {
@@ -1883,6 +1887,7 @@ static void inspect(cog_scene scene, const cog_scene_pass *pass, const scene_ren
         .projection = l->v.projection,
         .layers = l->v.layers,
         .binding_count = pass->binding_count,
+        .solid_count = solid_count,
     };
     memcpy(in->bindings, pass->bindings, sizeof in->bindings);
     scene_inspected_draw *draws = COG_ARENA_ALLOC_ARRAY(arena, scene_inspected_draw, l->batch_count);
@@ -1938,11 +1943,13 @@ static bool pass_valid(const cog_scene_pass *pass, const char *call) {
     return false;
 }
 
-// The pipelines drawing "cog:shaders/clear" over a viewport, one for each set of targets and what it clears: made the
-// first time they are asked for and kept for good, as they are few. The main thread's.
+// The pipelines drawing "cog:shaders/clear" over a viewport, one for each set of targets and what it clears, and
+// "cog:shaders/fog_background": made the first time they are asked for and kept for good, as they are few. The main
+// thread's.
 typedef struct clear_pipeline {
     cog_gfx_targets targets;
     bool color, depth;
+    bool in_fog, is_hidden; // of the second, and of that one only where nothing has written depth over it
     cog_gfx_pipeline pipeline;
 } clear_pipeline;
 
@@ -1962,40 +1969,78 @@ typedef struct gpu_clear {
 // The attachments of a pass whose clear covers only its camera's viewport.
 enum { clears_color = 1, clears_depth = 2 };
 
-// Clears the viewport set in the pass begun into targets to clear: colour attachment 0 where color is set, and the
-// depth attachment where depth is. Draws nothing until "cog:shaders/clear" is ready.
-static void clear_viewport(const cog_gfx_targets *targets, bool color, bool depth, gpu_clear clear) {
+// The pipeline drawing over a viewport of targets by wanted, whose targets and pipeline are left out.
+static cog_gfx_pipeline get_clear_pipeline(const cog_gfx_targets *targets, clear_pipeline wanted) {
     // Those made before a device loss went with it.
     if (gfx_api->lost_since(&clears.losses)) {
         for (uint32_t i = 0; i < clears.count; i++) gfx_api->pipeline_destroy(clears.pipelines[i].pipeline);
         clears.count = 0;
     }
-    uint32_t i = 0;
-    while (i < clears.count && (memcmp(&clears.pipelines[i].targets, targets, sizeof *targets) ||
-                                clears.pipelines[i].color != color || clears.pipelines[i].depth != depth))
-        i++;
-    if (i == clears.count) {
-        if (clears.count == clears.capacity) {
-            clears.capacity = clears.capacity ? clears.capacity * 2 : 4;
-            clears.pipelines = core_api->realloc(clears.pipelines, clears.capacity * sizeof *clears.pipelines);
-        }
-        // Every attachment's format, as a pipeline must match them; without a fragment stage, depth only, the colour
-        // targets left as they are. The depth test passes everywhere, writing depth only where it clears.
-        cog_gfx_pipeline_desc desc = {
-            .shader = gfx_api->shader_get("cog:shaders/clear"),
-            .vertex = "vs_clear",
-            .fragment = color ? "fs_clear" : nullptr,
-            .depth = targets->depth,
-            .depth_compare = targets->depth != COG_GFX_FORMAT_NONE ? COG_GFX_COMPARE_ALWAYS : COG_GFX_COMPARE_DEFAULT,
-            .depth_write = depth,
-            .samples = targets->samples,
-        };
-        memcpy(desc.color, targets->color, sizeof desc.color);
-        clears.pipelines[clears.count++] = (clear_pipeline){
-            *targets, color, depth, gfx_api->pipeline_create(core_api->new_resource_id(), &desc)};
+    for (uint32_t i = 0; i < clears.count; i++) {
+        const clear_pipeline *made = &clears.pipelines[i];
+        if (!memcmp(&made->targets, targets, sizeof *targets) && made->color == wanted.color &&
+            made->depth == wanted.depth && made->in_fog == wanted.in_fog && made->is_hidden == wanted.is_hidden)
+            return made->pipeline;
     }
-    gfx_api->set_pipeline(clears.pipelines[i].pipeline);
+    if (clears.count == clears.capacity) {
+        clears.capacity = clears.capacity ? clears.capacity * 2 : 4;
+        clears.pipelines = core_api->realloc(clears.pipelines, clears.capacity * sizeof *clears.pipelines);
+    }
+    // Every attachment's format, as a pipeline must match them; without a fragment stage, depth only, the colour
+    // targets left as they are. The depth test passes everywhere, but for what is hidden, and writes depth only where
+    // it clears.
+    cog_gfx_pipeline_desc desc = {
+        .shader = gfx_api->shader_get(wanted.in_fog ? "cog:shaders/fog_background" : "cog:shaders/clear"),
+        .vertex = wanted.in_fog ? "vs_background" : "vs_clear",
+        .fragment = wanted.in_fog ? "fs_background" : wanted.color ? "fs_clear" : nullptr,
+        .depth = targets->depth,
+        .depth_compare = targets->depth == COG_GFX_FORMAT_NONE ? COG_GFX_COMPARE_DEFAULT
+                         : wanted.is_hidden                    ? COG_GFX_COMPARE_LESS_EQUAL
+                                                               : COG_GFX_COMPARE_ALWAYS,
+        .depth_write = wanted.depth,
+        .samples = targets->samples,
+    };
+    memcpy(desc.color, targets->color, sizeof desc.color);
+    wanted.targets = *targets;
+    wanted.pipeline = gfx_api->pipeline_create(core_api->new_resource_id(), &desc);
+    clears.pipelines[clears.count++] = wanted;
+    return wanted.pipeline;
+}
+
+// Clears the viewport set in the pass begun into targets to clear: colour attachment 0 where color is set, and the
+// depth attachment where depth is. Draws nothing until "cog:shaders/clear" is ready.
+static void clear_viewport(const cog_gfx_targets *targets, bool color, bool depth, gpu_clear clear) {
+    gfx_api->set_pipeline(get_clear_pipeline(targets, (clear_pipeline){.color = color, .depth = depth}));
     gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.data = COG_BYTES(clear)});
+    gfx_api->draw(0, 3, 0, 1);
+}
+
+// Draws color, linear, in the fog by height of l's view over the viewport set in the pass begun into targets, or over
+// the whole of them with none, its depth left as it is, and where is_hidden only where that is still 1, as it was
+// cleared. Draws nothing until "cog:shaders/fog_background" is ready, so that what was cleared before it shows.
+static void draw_fog_background(cog_scene scene, const cog_gfx_targets *targets, const layout *l, cog_vec4 color,
+                                bool is_hidden, const char *call) {
+    if (!l->buffer.id) return;
+    const view *v = &l->v;
+    struct {
+        cog_vec4 color, places[3];
+    } background = {.color = color};
+    const cog_mat4 world = scene_entity_world_transform(scene_get_world(scene, call), v->camera);
+    // A perspective view widens by as much as it reaches.
+    const float reach = v->fog.along > 0 ? 1 : v->fog.far;
+    for (int i = 0; i < 3; i++) {
+        const cog_vec3 place = cog_mat4_transform_point(
+            world, (cog_vec3){(i == 1 ? 3 : -1) * reach / v->projection.m[0],
+                              (i == 2 ? 3 : -1) * reach / v->projection.m[5], -v->fog.far});
+        background.places[i] = (cog_vec4){place.x, place.y, place.z};
+    }
+    gfx_api->set_pipeline(get_clear_pipeline(targets, (clear_pipeline){.in_fog = true, .is_hidden = is_hidden}));
+    gfx_api->set_binding((cog_gfx_slot){0, 0}, (cog_gfx_bind){.buffer = l->buffer, .size = sizeof(gpu_scene)});
+    // The rest of what cog:wgsl/scene declares, none of it read.
+    static const uint8_t unread[] = {1, 3, 4, 5, 6};
+    for (uint32_t i = 0; i < sizeof unread; i++)
+        gfx_api->set_binding((cog_gfx_slot){0, unread[i]}, (cog_gfx_bind){.buffer = l->buffer});
+    gfx_api->set_binding((cog_gfx_slot){1, 0}, (cog_gfx_bind){.data = COG_BYTES(background)});
     gfx_api->draw(0, 3, 0, 1);
 }
 
@@ -2007,9 +2052,12 @@ static bool has_fogged_background(cog_scene scene, const cog_scene_pass *pass, c
     return fog && !fog->keep_clear_color;
 }
 
-// Clears viewport of colour target 0 of targets to color in a pass of its own before theirs, which then keeps it:
-// what paints a viewport writes every colour target of its pass, and the others are to stay as they are.
-static void clear_viewport_apart(cog_gfx_pass *targets, cog_rect viewport, cog_vec4 color) {
+// Draws the background over viewport of colour target 0 of targets, all zero for the whole of it, in a pass of its own
+// before theirs, which then keeps it: what paints a viewport writes every colour target of its pass, and the others are
+// to stay as they are. A part is cleared to cleared first, and the whole by targets' own clear. Then color is drawn in
+// the fog by height of l's view, unless l is NULL.
+static void draw_background_apart(cog_scene scene, cog_gfx_pass *targets, cog_rect viewport, cog_vec4 cleared,
+                                  const layout *l, cog_vec4 color, const char *call) {
     cog_gfx_pass apart = {.color[0] = targets->color[0]};
     if (apart.color[0].resolve.id) {
         // mip and layer are where it resolves to, which the pass itself does.
@@ -2019,11 +2067,29 @@ static void clear_viewport_apart(cog_gfx_pass *targets, cog_rect viewport, cog_v
     gfx_api->pass_begin(&apart);
     const cog_gfx_targets formats = gfx_api->pass_targets();
     if (scene_targets_have_color(&formats)) {
-        gfx_api->set_viewport(viewport);
-        clear_viewport(&formats, true, false, (gpu_clear){.color = color});
+        if (viewport.w > 0) {
+            gfx_api->set_viewport(viewport);
+            clear_viewport(&formats, true, false, (gpu_clear){.color = cleared});
+        }
+        if (l) draw_fog_background(scene, &formats, l, color, false, call);
     }
     gfx_api->pass_end();
     targets->color[0].keep = true;
+}
+
+// How many of l's batches, from its first, the background in fog by height can be drawn after, by depth, so that it is
+// worked out only where they leave it to be seen: those whose materials write depth and are drawn only where that is
+// less than what is there, so never at the far plane, as a sky may be. What draws its depth alone, by pipelines, each
+// batch's, hides nothing.
+static uint32_t count_solid(const scene_render *r, const layout *l, const scene_mesh_pipeline *pipelines,
+                            const char *call) {
+    uint32_t count = 0;
+    cog_material_desc desc;
+    while (count < l->batch_count && !pipelines[count].is_depth_only &&
+           scene_material_desc(r->looks[l->batches[count].look].material, &desc, call) &&
+           scene_is_drawn_in_depth(&desc) && desc.depth_compare == COG_GFX_COMPARE_LESS)
+        count++;
+    return count;
 }
 
 // Counts the entities l draws: once a frame for camera, whatever passes it draws, and for each pass of a view of its
@@ -2036,7 +2102,9 @@ static void count_drawn(scene_render *r, const layout *l, cog_entity camera) {
 
 // Draws pass, as scene_draw does, and with debug, the scene's debug shapes last. Where its camera's viewport leaves
 // part of its targets out, the attachments of viewport_clears, cleared, clear only the viewport. A background in fog is
-// painted over the viewport there too, and is the load's own clear where the viewport is the whole.
+// painted over the viewport there too, and is the load's own clear where the viewport is the whole. Where that fog
+// thins with height it is then drawn over what was cleared so, which shows alone until the shader for it is ready:
+// after what hides it, where the pass clears its depth to 1, and else before all.
 static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_clears, bool debug) {
     static const char call[] = "scene_api->draw";
     if (!rendering(call) || !pass_valid(pass, call)) return;
@@ -2058,16 +2126,18 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
     begun.color[0].keep |= clear_color;
     begun.depth.keep |= clear_depth;
     cog_vec4 background = color->clear;
+    bool by_height = false;
     if (has_fogged_background(scene, pass, call)) {
-        background = scene_make_fogged_background(&v.fog, &v.view, background);
+        by_height = v.fog.fall > 0;
+        background = scene_make_fogged_background(&v.fog, &v.view, v.position, background);
         if (partial)
             clear_color = true;
         else
             begun.color[0].clear = background;
     }
-    if (clear_color && (color[1].texture.id || color[2].texture.id || color[3].texture.id)) {
-        clear_viewport_apart(&begun, viewport, background);
-        clear_color = false;
+    if ((clear_color || by_height) && (color[1].texture.id || color[2].texture.id || color[3].texture.id)) {
+        draw_background_apart(scene, &begun, viewport, background, by_height ? l : nullptr, color->clear, call);
+        clear_color = by_height = false;
     }
     gfx_api->pass_begin(&begun);
     // Each draw's pipeline for the formats the pass draws into: none while it draws nothing, refused or waiting for a
@@ -2090,14 +2160,19 @@ static void draw(cog_scene scene, const cog_scene_pass *pass, unsigned viewport_
             r->zeros = gfx_api->buffer_create(core_api->new_resource_id(), COG_GFX_BUFFER_VERTEX,
                                               (cog_bytes){nullptr, scene_zeros_size});
     }
+    uint32_t solid = 0;
     if (l->buffer.id && drawn) {
-        draw_all(r, l, pass, pipelines, call);
+        const bool is_depth_cleared = depth->texture.id && !depth->keep && depth->clear.x == 1;
+        if (by_height && is_depth_cleared) solid = count_solid(r, l, pipelines, call);
+        draw_all(r, l, pass, pipelines, 0, solid, call);
+        if (by_height) draw_fog_background(scene, &targets, l, color->clear, solid > 0, call);
+        draw_all(r, l, pass, pipelines, solid, l->batch_count, call);
         count_drawn(r, l, pass->camera);
     }
     const scene_debug *shapes = debug && drawn ? scene_debug_shown(scene, v.layers, call) : nullptr;
     if (shapes) scene_debug_draw(shapes, cog_mat4_mul(v.projection, v.view), drawn_area(pass, viewport, call));
     gfx_api->pass_end();
-    if (inspection.on) inspect(scene, pass, r, l, pipelines);
+    if (inspection.on) inspect(scene, pass, r, l, pipelines, solid);
     core_api->arena_reset_to(arena, start);
 }
 

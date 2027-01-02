@@ -521,6 +521,7 @@ typedef struct scene_inspected_pass {
     uint32_t binding_count;
     const scene_inspected_draw *draws; // in the order drawn; a material skipped in the pass has none
     uint32_t draw_count;
+    uint32_t solid_count;     // of its batches, those before the background in fog by height; 0 with none in the pass
     const cog_entity *culled; // in its layers, but with world bounds outside its frustum, or under its smallest size
     uint32_t culled_count;
 } scene_inspected_pass;
@@ -627,14 +628,18 @@ typedef struct scene_fog_numbers {
     cog_vec3 color;
     float most;
     cog_vec3 rates;
-    float far, level, fall, along;
+    float far, level, fall, along, at_camera;
 } scene_fog_numbers;
 
-// Those of given in the view of camera, whose matrix is view, each of its fields brought into its range first.
-scene_fog_numbers scene_make_fog_numbers(const cog_fog *given, const cog_camera *camera, const cog_mat4 *view);
+// Those of given in the view of camera, whose matrix is view, from position, each of its fields brought into its range
+// first.
+scene_fog_numbers scene_make_fog_numbers(const cog_fog *given, const cog_camera *camera, const cog_mat4 *view,
+                                         cog_vec3 position);
 
-// color, linear, in fog as what stands at the far plane straight ahead is in view, its alpha as it was.
-cog_vec4 scene_make_fogged_background(const scene_fog_numbers *fog, const cog_mat4 *view, cog_vec4 color);
+// color, linear, in fog as what stands at the far plane straight ahead of position, view's place, is in view, its alpha
+// as it was.
+cog_vec4 scene_make_fogged_background(const scene_fog_numbers *fog, const cog_mat4 *view, cog_vec3 position,
+                                      cog_vec4 color);
 
 // Lights (light.c; api.md, scene; architecture.md, Scene, Lights).
 
@@ -756,12 +761,12 @@ bool scene_find_receivers(cog_scene scene, const cog_scene_pass *pass, const sce
                           cog_vec3 side, cog_vec3 up, float *from, float *to);
 
 // Scene's embedded resources (api.md, Resources): "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite",
-// "cog:shaders/text", "cog:shaders/clear", "cog:shaders/debug", "cog:materials/default" and the meshes
-// "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call
-// that may need them: a scene's create, a mesh's get, or a material's create or get, which first embeds
-// "cog:wgsl/scene", "cog:wgsl/lighting", "cog:wgsl/shadows", "cog:wgsl/material", "cog:wgsl/moved",
-// "cog:wgsl/packed_normal", "cog:wgsl/morph", "cog:wgsl/skin", "cog:wgsl/face_camera", "cog:wgsl/fade",
-// "cog:wgsl/fog", "cog:wgsl/sprite" and "cog:wgsl/text" through gfx_api->embed_wgsl.
+// "cog:shaders/text", "cog:shaders/clear", "cog:shaders/fog_background", "cog:shaders/debug", "cog:materials/default"
+// and the meshes "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and "cog:meshes/sphere", made once, by the
+// first scene call that may need them: a scene's create, a mesh's get, or a material's create or get, which first
+// embeds "cog:wgsl/scene", "cog:wgsl/lighting", "cog:wgsl/shadows", "cog:wgsl/material", "cog:wgsl/moved",
+// "cog:wgsl/packed_normal", "cog:wgsl/morph", "cog:wgsl/skin", "cog:wgsl/face_camera", "cog:wgsl/fade", "cog:wgsl/fog",
+// "cog:wgsl/sprite" and "cog:wgsl/text" through gfx_api->embed_wgsl.
 COG_THREADSAFE void scene_embed(void);
 
 // A texture of group 1 that a built-in shader's material takes while it sets none of that name: an embedded one's id.
@@ -783,8 +788,9 @@ cog_bytes scene_struct_get_defaults(const char *type);
 // What a pass has its things drawn in, each by a flag of their shader. One whose variant is not ready is drawn by
 // another, with fewer (see scene_material_pipeline).
 typedef enum scene_effect : uint8_t {
-    SCENE_SHADOWED = 1, // IS_SHADOWED: it reads shadows
-    SCENE_FOGGED = 2,   // IS_FOGGED: its camera has fog
+    SCENE_SHADOWED = 1,         // IS_SHADOWED: it reads shadows
+    SCENE_FOGGED = 2,           // IS_FOGGED: its camera has fog
+    SCENE_FOGGED_BY_HEIGHT = 4, // IS_FOGGED_BY_HEIGHT, beside SCENE_FOGGED alone: that fog thins with height
 } scene_effect;
 
 // What a mesh and a material drawn have, and what was given with them, by which their shader's variant is chosen.
@@ -818,7 +824,7 @@ typedef struct scene_effect_kind {
     const char *name; // what a thing drawn without it lacks, in a log
 } scene_effect_kind;
 
-constexpr uint32_t scene_effect_count = 2;
+constexpr uint32_t scene_effect_count = 3;
 extern const scene_effect_kind scene_effect_kinds[scene_effect_count];
 
 // shader's variant for what is drawn of traits, made the first time it is asked for, PENDING until it has compiled,
@@ -911,6 +917,7 @@ static inline bool scene_is_drawn_in_depth(const cog_material_desc *desc) {
 typedef struct scene_mesh_pipeline {
     cog_gfx_pipeline pipeline; // 0 where nothing is drawn
     uint32_t zeros_slot;       // scene_no_zeros for a pipeline that reads none
+    bool is_depth_only;        // has no fragment stage
 } scene_mesh_pipeline;
 
 constexpr uint32_t scene_no_zeros = UINT32_MAX, scene_zeros_size = 16;
@@ -932,19 +939,20 @@ bool scene_is_depth_pass(const cog_scene_pass *pass);
 // with the entity's drawing, from its shader's variant for mesh, it and them. is_fading is for a level of what fades:
 // until the one for it is ready, and for good where that failed, the one that does not fade is given in its place.
 // Where pass reads shadows and the shader tests IS_SHADOWED, it is for a variant with them, and where view_effects, the
-// scene_effects of pass's view, have fog, its name is not "depth" and the shader tests IS_FOGGED, for one in fog. Until
-// that is ready the first that is of these is given in its place: the one in fog without shadows, the one with shadows
-// and no fog, and the one with neither. Each is asked for only once all before it failed, and until then given only
-// where it was asked for before, so where none was nothing is. What it is then drawn without is logged, once for the
-// material and each effect. In a view with no fog one in fog stands in too, with the same shadows or without, where
-// there is one, as it draws the same there. mirrored is for entities whose world transforms mirror mesh, turning its
-// triangles' winding around: their front faces are clockwise. Its fragment entry point is fs_<pass>, or none where the
-// shader has no fs_<pass>, drawing depth only and leaving any colour targets as they are. In the pass "depth" those of
-// "color" stand in for the ones the shader lacks, the fragment one only where the material has a cutoff or is_fading. 0
-// while the material or that variant is not ready, for 0 silently and a stale handle failing call, and where the
-// material is skipped in the pass: the variant failed, or has no vs_<pass>, or the pass is "depth" and the material is
-// blended or writes no depth, silently, or it reads a location mesh does not have, but for 5 and 6, logged once. The
-// render callback's.
+// scene_effects of pass's view, have fog, its name is not "depth" and the shader tests IS_FOGGED, for one in fog of
+// that kind, by height or not. Until that is ready the first that is of these is given in its place: the one with the
+// same shadows in the other kind of fog, those without shadows in the one kind and the other, the one with shadows and
+// no fog, and the one with neither. Each is asked for only once all before it failed, and until then given only where
+// it was asked for before, so where none was nothing is. What it is then drawn without is logged, once for the material
+// and each effect. In a view with no fog one in fog of either kind stands in too, with the same shadows or without,
+// where there is one, as it draws the same there. mirrored is for entities whose world transforms mirror mesh, turning
+// its triangles' winding around: their front faces are clockwise. Its fragment entry point is fs_<pass>, or none where
+// the shader has no fs_<pass>, drawing depth only and leaving any colour targets as they are. In the pass "depth" those
+// of "color" stand in for the ones the shader lacks, the fragment one only where the material has a cutoff or
+// is_fading. 0 while the material or that variant is not ready, for 0 silently and a stale handle failing call, and
+// where the material is skipped in the pass: the variant failed, or has no vs_<pass>, or the pass is "depth" and the
+// material is blended or writes no depth, silently, or it reads a location mesh does not have, but for 5 and 6, logged
+// once. The render callback's.
 scene_mesh_pipeline scene_material_pipeline(cog_material material, const cog_scene_pass *pass,
                                             const scene_mesh *mesh, bool mirrored, bool is_fading,
                                             uint8_t view_effects, scene_flag_names given,

@@ -2,12 +2,12 @@
 // "cog:wgsl/shadows", "cog:wgsl/material", "cog:wgsl/moved", "cog:wgsl/packed_normal", "cog:wgsl/morph",
 // "cog:wgsl/skin", "cog:wgsl/face_camera", "cog:wgsl/fade", "cog:wgsl/fog", "cog:wgsl/sprite" and "cog:wgsl/text",
 // embedded through gfx_api->embed_wgsl by scene's first call, so any shader created after it can include them; and the
-// shaders "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite", "cog:shaders/text", "cog:shaders/clear" and
-// "cog:shaders/debug", the material "cog:materials/default", and the meshes "cog:meshes/quad", "cog:meshes/plane",
-// "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call that may need them, as embedded ids
-// that core keeps loaded for good. The WGSL is the files beside this one, in src/scene/builtin/wgsl/, which build.zig
-// takes the comments out of. Debug text draws through debug's variant made with TEXT, a shader of scene's own, which no
-// id's reload makes again.
+// shaders "cog:shaders/unlit", "cog:shaders/lit", "cog:shaders/sprite", "cog:shaders/text", "cog:shaders/clear",
+// "cog:shaders/fog_background" and "cog:shaders/debug", the material "cog:materials/default", and the meshes
+// "cog:meshes/quad", "cog:meshes/plane", "cog:meshes/cube" and "cog:meshes/sphere", made once, by the first scene call
+// that may need them, as embedded ids that core keeps loaded for good. The WGSL is the files beside this one, in
+// src/scene/builtin/wgsl/, which build.zig takes the comments out of. Debug text draws through debug's variant made
+// with TEXT, a shader of scene's own, which no id's reload makes again.
 
 #include "gfx/api.h"
 #include "scene/builtin/scene.h"
@@ -83,6 +83,10 @@ static const char text_shader_wgsl[] = {
 
 static const char clear_wgsl[] = {
 #embed <scene/builtin/wgsl/clear.wgsl>
+    , 0};
+
+static const char fog_background_wgsl[] = {
+#embed <scene/builtin/wgsl/fog_background.wgsl>
     , 0};
 
 static const char debug_wgsl[] = {
@@ -259,6 +263,7 @@ static struct built_in {
     {"cog:shaders/sprite", sprite_shader_wgsl, nullptr, 0},
     {"cog:shaders/text", text_shader_wgsl, nullptr, 0},
     {"cog:shaders/clear", clear_wgsl, nullptr, 0},
+    {"cog:shaders/fog_background", fog_background_wgsl, nullptr, 0},
     {"cog:shaders/debug", debug_wgsl, nullptr, 0},
 };
 

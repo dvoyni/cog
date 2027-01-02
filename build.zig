@@ -124,7 +124,7 @@ const sources = [_]Sources{
 /// writes it.
 const wgsl_sources = [_]Sources{
     .{ .dir = "gfx/builtin/wgsl", .files = &.{"mips.wgsl"} },
-    .{ .dir = "scene/builtin/wgsl", .files = &.{ "clear.wgsl", "debug.wgsl", "face_camera.wgsl", "fade.wgsl", "fog.wgsl", "lighting.wgsl", "lit.wgsl", "material.wgsl", "morph.wgsl", "moved.wgsl", "no_shadows.wgsl", "packed_normal.wgsl", "scene.wgsl", "shadows.wgsl", "skin.wgsl", "sprite.wgsl", "sprite_shader.wgsl", "text.wgsl", "text_shader.wgsl", "unlit.wgsl" } },
+    .{ .dir = "scene/builtin/wgsl", .files = &.{ "clear.wgsl", "debug.wgsl", "face_camera.wgsl", "fade.wgsl", "fog.wgsl", "fog_background.wgsl", "lighting.wgsl", "lit.wgsl", "material.wgsl", "morph.wgsl", "moved.wgsl", "no_shadows.wgsl", "packed_normal.wgsl", "scene.wgsl", "shadows.wgsl", "skin.wgsl", "sprite.wgsl", "sprite_shader.wgsl", "text.wgsl", "text_shader.wgsl", "unlit.wgsl" } },
     .{ .dir = "mesh_anim/builtin/wgsl", .files = &.{"morph_dispatch.wgsl"} },
     .{ .dir = "terrain/builtin/wgsl", .files = &.{ "ground.wgsl", "terrain.wgsl", "terrain_shader.wgsl" } },
 };

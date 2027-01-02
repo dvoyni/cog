@@ -200,7 +200,8 @@ typedef struct cog_material_desc {
 //   fades to nothing in it and by COG_GFX_BLEND_MULTIPLY to white, all else to the fog's colour. It is made of two,
 //   cog_fog_get(world_position), how much fog there is, 0 to 1, in either stage, and cog_fog_mix(color, fog), the
 //   colour in so much, in the fragment stage: the first in the vertex stage costs far less, as sprites and texts do it.
-//   A shader that calls none of them stays clear.
+//   For a sky cog_fog_far(color, direction) gives the colour in the fog of what stands at the far plane that way from
+//   the camera. A shader that calls none of them stays clear.
 
 // Cameras: entities carrying cog_camera. The camera entity's world transform places it; it looks down its -Z axis, +Y up.
 // A zero-filled cog_camera is a perspective camera that clears to black. Aspect comes from the viewport's pixel size.
