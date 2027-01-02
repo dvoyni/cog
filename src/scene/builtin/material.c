@@ -22,7 +22,7 @@
 //
 // A var is a value within a uniform's data, found by its name in the reflection's fields and written into the
 // material's copy of that data, a uniform of its own as much as a struct's field. Each uniform nobody set has its
-// default for that, a built-in struct's values, else zeros, wherever cog knows how it lies. One set while the shader has
+// default for that, a struct's own values, else zeros, wherever cog knows how it lies. One set while the shader has
 // no reflection to give, as it compiles or the device was lost, waits with the material, and what is set after it waits
 // behind it.
 
@@ -228,7 +228,7 @@ static const char *const white_textures[] = {
 };
 
 // Binds the uniform that m's shader declares as declared to its default, unless m has a binding of its name: the values
-// of a built-in shader's struct, else zeros. None where cog cannot work out how it lies.
+// of its struct where it has any, else zeros. None where cog cannot work out how it lies.
 static void add_uniform_default(material *m, const cog_wgsl_reflection *reflection, const cog_wgsl_binding *declared) {
     if (binding_named(m, declared->name) < m->binding_count) return;
     uint32_t size = 0;

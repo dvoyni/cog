@@ -3773,7 +3773,7 @@ The research's figures, on a landscape of 4 × 4 km at 1 m, at 1080p, GPU time o
   |---|---|---|
   | Plain | 6.0 ms | 7.4 ms |
   | `HIDE_REPEATS` | 6.6 | 8.0 |
-  | `TRIPLANAR` | 7.9 | 9.9 |
+  | `TRIPLANAR` | 8.0 | 9.9 |
   | Both | 9.6 | 11.3 |
   | Plain, with 4 point lights that reach all of it | 10.4 | 12.0 |
   | with 8 | 14.8 | 16.7 |

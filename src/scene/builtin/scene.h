@@ -37,6 +37,7 @@ COG_THREADSAFE void scene_material_set_binding(cog_material material, const char
 COG_THREADSAFE void scene_material_set_var(cog_material material, const char *name, const float *values,
                                            uint32_t count);
 bool scene_material_get_binding(cog_material material, const char *name, cog_gfx_bind *bind);
+COG_THREADSAFE void scene_material_set_struct_defaults(const char *type, cog_bytes values);
 COG_THREADSAFE cog_material scene_material_get(const char *id);
 COG_THREADSAFE void scene_material_destroy(cog_material material);
 bool scene_camera_get_ray(cog_scene scene, cog_entity camera, cog_vec2 target_pixel, cog_ray *ray);
@@ -745,8 +746,9 @@ typedef struct scene_default_texture {
 // shader's group 1 textures' defaults (api.md, Resources), their count in *count: none for a shader not built in.
 const scene_default_texture *scene_shader_defaults(cog_gfx_shader shader, uint32_t *count);
 
-// What a uniform of the WGSL type named type holds while a material sets none of it: the bytes of a built-in shader's
-// struct, CogLitMaterial in a game's own shader too, and {} for any other type, whose uniforms are zeros.
+// What a uniform of the WGSL type named type holds while a material sets none of it, in a game's own shader too: what
+// scene_material_set_struct_defaults was given for it, or scene has for its own, CogLitMaterial's, and {} for any other
+// type, whose uniforms are zeros.
 cog_bytes scene_struct_get_defaults(const char *type);
 
 // Shaders' variants (architecture.md, Scene, Materials), for any shader whose source tests a flag: one for each set of
