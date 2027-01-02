@@ -25,7 +25,7 @@ static constexpr cog_color WHITE = {255, 255, 255, 255};
 
 typedef struct setting { const char *name; int count; const char *const *names; } setting;
 #define NAMES(...) COUNT_OF(((const char *const[]){__VA_ARGS__})), (const char *const[]){__VA_ARGS__}
-enum { LAYERS, SHAPES, FADE, LIT, NOISE, SOFT, LIGHT, SPARKS, AMOUNT, SET_SETTINGS };
+enum { LAYERS, SHAPES, FADE, LIT, NOISE, SOFT, LIGHT, SPARKS, AMOUNT, WHICH_FIRE, SET_SETTINGS };
 static const setting set_settings[SET_SETTINGS] = {
     [LAYERS] = {"Layers", NAMES("the main one and smoke", "all")},
     [SHAPES] = {"Images", NAMES("one soft dot", "drawn shapes")},
@@ -36,8 +36,9 @@ static const setting set_settings[SET_SETTINGS] = {
     [LIGHT] = {"Brings a light", NAMES("no", "yes")},
     [SPARKS] = {"Sparks", NAMES("dots", "stretched sprites", "with trails")},
     [AMOUNT] = {"Particles", NAMES("half", "as picked", "twice")},
+    [WHICH_FIRE] = {"Fire", NAMES("the first", "many soft puffs", "images that burn")},
 };
-static const int settled[SET_SETTINGS] = {1, 1, 1, 1, 1, 1, 1, 1, 1};
+static const int settled[SET_SETTINGS] = {[WHICH_FIRE] = 2, [LAYERS] = 1, 1, 1, 1, 1, 1, 1, 1, 1};
 static int sets[2][SET_SETTINGS];
 enum { SHOW, PLACE, SPEED, RATE, TIME, CAMERA, COMMON_SETTINGS };
 enum { SHOW_A, SHOW_B, SHOW_BOTH };
@@ -60,9 +61,9 @@ typedef struct step { const char *text; int place, show, speed, time; change a[4
 static const step steps[] = {
     {"All of it by night. Space: next step. C: the settings of A and B. T: slower. W A S D, Q, E and a drag fly.", ALL, SHOW_B, 0, NIGHT},
     {"All of it by day.", ALL, SHOW_B, 0, DAY},
-    {"Fire. A: one soft dot for every particle, as Defold's. B: drawn flames and smoke.", AT_FIRE, SHOW_BOTH, 0, NIGHT, .a = {{SHAPES + 1, 0}}},
-    {"Fire. A: with no light of its own. B: it lights what is round it.", AT_FIRE, SHOW_BOTH, 0, NIGHT, .a = {{LIGHT + 1, 0}}},
-    {"Fire. A: flames and smoke alone. B: a hot heart and embers too.", AT_FIRE, SHOW_BOTH, 0, NIGHT, .a = {{LAYERS + 1, 0}}},
+    {"The fire anew. A: as it was. B: flames whose images burn, from a small simulation.", AT_FIRE, SHOW_BOTH, 0, NIGHT, .a = {{WHICH_FIRE + 1, 0}}},
+    {"The fire anew. A: many soft puffs, with no new images. B: images that burn.", AT_FIRE, SHOW_BOTH, 0, NIGHT, .a = {{WHICH_FIRE + 1, 1}}},
+    {"The same by day.", AT_FIRE, SHOW_BOTH, 0, DAY, .a = {{WHICH_FIRE + 1, 1}}},
     {"Smoke by day. A: it only fades. B: its thin parts go first, so it breaks up.", AT_SMOKE, SHOW_BOTH, 0, DAY, .a = {{FADE + 1, 0}}},
     {"Smoke by day. A: no turbulence. B: turbulence.", AT_SMOKE, SHOW_BOTH, 0, DAY, .a = {{NOISE + 1, 0}}},
     {"Smoke by night, a fire beside it. A: one brightness. B: lit by what is round it, in the shade dark.", AT_SMOKE, SHOW_BOTH, 0, NIGHT, .a = {{LIT + 1, 0}}},
@@ -101,7 +102,7 @@ static const place places[PLACE_COUNT] = {
     [AT_MAGIC] = {{6.2f, 1.6f, 4.6f}, 0, -.1f}, [IN_RAIN] = {{0, 1.8f, 7}, 0, .02f}, [IN_SNOW] = {{-3, 1.8f, 6}, 0, .02f}, [TINTS] = {{8, 2.2f, 8.5f}, 0, -.02f}, [FLAT_2D] = {{0, 0, 0}, 0, 0}};
 static cog_world world, flat_world, ui_world; static cog_scene scene, flat_scene, ui_scene; static cog_ui ui; static cog_entity ui_camera, cameras[2], flat_cameras[2];
 static v3 eye; static float yaw, pitch; static double place_seconds; static bool is_ready, is_hidden;
-static cog_mesh ball, cube, quads; static cog_material metal, orange, dark, stone, ground, wood, fx_materials[2]; static cog_gfx_buffer fx_buffers[2]; static cog_gfx_texture images;
+static cog_mesh ball, cube, quads; static cog_material metal, orange, dark, stone, ground, wood, fx_materials[2]; static cog_gfx_buffer fx_buffers[2]; static cog_gfx_texture images, flames;
 static cog_entity sun, balls[2]; static cog_prefab prefabs[2];
 static void submit(cog_world w, cog_command_buffer buffer) { ecs_api->world_submit(w, buffer); ecs_api->world_drain_buffers(w); }
 static cog_entity put(cog_world w, const cog_component *components, const void *const *values, uint32_t count) { cog_entity e; const cog_command_buffer b = ecs_api->world_get_command_buffer(w); ecs_api->command_buffer_create_entities(b, 1, components, values, count, &e); submit(w, b); return e; }
@@ -136,7 +137,7 @@ static void build(void) {
     static v3 v[MOST_PARTICLES * 4]; static uint32_t x[MOST_PARTICLES * 6]; for (uint32_t i = 0; i < MOST_PARTICLES; i++) { for (uint32_t c = 0; c < 4; c++) v[i * 4 + c] = (v3){c & 1 ? 1 : -1, c >> 1 ? 1 : -1, (float)i}; const uint32_t q[6] = {0, 1, 2, 2, 1, 3}; for (uint32_t c = 0; c < 6; c++) x[i * 6 + c] = i * 4 + q[c]; }
     quads = scene_api->mesh_create(NEW, (cog_mesh_layout){{COG_GFX_VERTEX_FLOAT32X3}}, (cog_bytes){v, sizeof v}, (cog_bytes){x, sizeof x});
     const cog_gfx_shader shader = gfx_api->shader_create(NEW, fx_wgsl, nullptr, 0); const cog_transform none = at((v3){0}, 0, (v3)ONE); const cog_local_bounds bounds = {{{-900, -500, -900}, {900, 500, 900}}};
-    for (int set = 0; set < 2; set++) { fx_buffers[set] = gfx_api->buffer_create(NEW, COG_GFX_BUFFER_STORAGE, (cog_bytes){gpu, sizeof gpu}); fx_materials[set] = scene_api->material_create(NEW, &(cog_material_desc){.shader = shader, .blend = COG_GFX_BLEND_PREMULTIPLIED, .cull = COG_GFX_CULL_NONE, .no_depth_write = true}); scene_api->material_set_binding(fx_materials[set], "particles", (cog_gfx_bind){.buffer = fx_buffers[set]}); scene_api->material_set_binding(fx_materials[set], "images", (cog_gfx_bind){.texture = images});
+    for (int set = 0; set < 2; set++) { fx_buffers[set] = gfx_api->buffer_create(NEW, COG_GFX_BUFFER_STORAGE, (cog_bytes){gpu, sizeof gpu}); fx_materials[set] = scene_api->material_create(NEW, &(cog_material_desc){.shader = shader, .blend = COG_GFX_BLEND_PREMULTIPLIED, .cull = COG_GFX_CULL_NONE, .no_depth_write = true}); scene_api->material_set_binding(fx_materials[set], "particles", (cog_gfx_bind){.buffer = fx_buffers[set]}); scene_api->material_set_binding(fx_materials[set], "images", (cog_gfx_bind){.texture = images}); scene_api->material_set_binding(fx_materials[set], "flames", (cog_gfx_bind){.texture = flames});
         for (int w = 0; w < 2; w++) put(w ? flat_world : world, (cog_component[]){scene_api->transform_component(), scene_api->mesh_component(), scene_api->material_component(), scene_api->local_bounds_component(), scene_api->visibility_component(), scene_api->draw_order_component()}, (const void *[]){&none, &quads, &fx_materials[set], &bounds, &(cog_visibility){true, 2u << set}, &(cog_draw_order){w ? 5 : 0}}, 6); }
 }
 
@@ -152,7 +153,7 @@ static void forget(void) {   // everything begins again
 static void step_effects(float by, bool with_trails) {
     const int p = common[PLACE], w = p == FLAT_2D; now_ += by;
     for (int i = 0; i < 9 && items[p][i].scale; i++) { const item *m = &items[p][i]; bool is_due = false; if (waits[i] < 0) waits[i] = m->every ? m->late : 1e9f, is_due = !m->every; else if (m->every && (waits[i] -= by) <= 0) waits[i] += m->every, is_due = true; if (!is_due) continue;
-        for (int set = 0; set < 2; set++) { const choice c = choose(set); emitter *e = emit(&pools[w][set], &c, m->effect, m->p, cog_quat_from_euler(0, 0, m->lean), m->scale, m->tint); if (e) e->is_flat_world = w, e->is_recolored = m->is_recolored; } }
+        for (int set = 0; set < 2; set++) { const choice c = choose(set); emitter *e = emit(&pools[w][set], &c, m->effect != FIRE || sets[set][WHICH_FIRE] == 2 ? m->effect : sets[set][WHICH_FIRE] ? FIRE_PUFFS : FIRE_FIRST, m->p, cog_quat_from_euler(0, 0, m->lean), m->scale, m->tint); if (e) e->is_flat_world = w, e->is_recolored = m->is_recolored; } }
     for (int set = 0; set < 2; set++) { const choice c = choose(set); pool *l = &pools[w][set]; run_emitters(l, &c, by, now_);
         if (with_trails && c.sparks == WITH_TRAILS) for (uint32_t i = 0; i < l->count; i++) { particle *q = &l->particles[i]; if (!q->of->along || !q->of->burst) continue; const float s = q->scale; if (!q->trail) q->trail = trail_make(w ? flat_world : world, (look){.seconds = q->of->along * 1.2f, .width = q->size * 1.3f, .end_width = q->size * .2f, .least = .03f * s, .is_smoothed = true, .is_drawn_in = true, .is_rounded = true, .outlives = true, .image = LINE, .head = {1, .8f, .45f, 1}, .tail = {1, .3f, .05f, .2f}}, 2u << set, 6, 24); if (q->trail) trail_feed(q->trail, now_, q->p, (v3){0}); } }
 }
@@ -253,7 +254,7 @@ static void move_camera(float by) {
 static void step_world(float by) { step_effects(by, true); }
 static void update(void *) {
     static double last, smoothed, since; const double now = core_api->get_time(), by = last ? fmin(now - last, .1) : 0; last = now; smoothed += (by - smoothed) * .05, since += by; ui_api->input(ui);
-    if (!is_ready) { if (ecs_api->prefab_get_state(prefabs[0], true) == COG_RESOURCE_READY && ecs_api->prefab_get_state(prefabs[1], true) == COG_RESOURCE_READY && gfx_api->texture_get_state(images) == COG_RESOURCE_READY) build(), is_ready = true, take_step(0), core_api->log(COG_LOG_INFO, "loaded"); ui_api->update(ui), scene_api->update(ui_scene); return; }
+    if (!is_ready) { if (ecs_api->prefab_get_state(prefabs[0], true) == COG_RESOURCE_READY && ecs_api->prefab_get_state(prefabs[1], true) == COG_RESOURCE_READY && gfx_api->texture_get_state(images) == COG_RESOURCE_READY && gfx_api->texture_get_state(flames) == COG_RESOURCE_READY) build(), is_ready = true, take_step(getenv("LOOK_STEP") ? atoi(getenv("LOOK_STEP")) - 1 : 0), core_api->log(COG_LOG_INFO, "loaded"); ui_api->update(ui), scene_api->update(ui_scene); return; }
     answer_controls(); place_seconds += by; static double owed; const float rate = rates[common[RATE]], speed = speeds[common[SPEED]]; const float was = now_; double start = core_api->get_time();
     if (!rate) { if (speed) step_world((float)by * speed); } else { owed += by * (double)speed; while (owed >= 1 / (double)rate) owed -= 1 / (double)rate, step_world(1 / rate); }
     live_ms = (core_api->get_time() - start) * 1e3; move_camera((float)by); start = core_api->get_time(); if (common[PLACE] != FLAT_2D) bring_lights(); upload(now_ - was); fill_ms = (core_api->get_time() - start) * 1e3;
@@ -272,6 +273,6 @@ int main(void) {
     cog_plugin_register_builtins(); cog_plugin_register_builtins_3d(); cog_decoder_register_builtins();
     core_api = cog_core_api_get(), platform_api = cog_platform_api_get(), fs_api = cog_fs_api_get(), gfx_api = cog_gfx_api_get(), ecs_api = cog_ecs_api_get(), scene_api = cog_scene_api_get(), ui_api = cog_ui_api_get();
     platform_api->set_window_title("cog: PROTOTYPE, effects"); platform_api->set_window_size((cog_size){1600, 900}); fs_api->mount_read_only(fs_api->create_pack("data.pack"), "", 10);
-    ui_world = ecs_api->world_create(), ui_scene = scene_api->create(ui_world), ui = ui_api->create(ui_scene); prefabs[0] = ecs_api->prefab_get("figure.glb"), prefabs[1] = ecs_api->prefab_get("tree.glb"); ecs_api->prefabs_load(prefabs, 2, true); images = gfx_api->texture_get("effects.png");
+    ui_world = ecs_api->world_create(), ui_scene = scene_api->create(ui_world), ui = ui_api->create(ui_scene); prefabs[0] = ecs_api->prefab_get("figure.glb"), prefabs[1] = ecs_api->prefab_get("tree.glb"); ecs_api->prefabs_load(prefabs, 2, true); images = gfx_api->texture_get("effects.png"), flames = gfx_api->texture_get("flames.png");
     memcpy(sets[0], settled, sizeof settled), memcpy(sets[1], settled, sizeof settled); trails_start(); make_controls(); platform_api->on_update(update, nullptr); platform_api->on_render(render, nullptr); cog_run(); return 0;
 }

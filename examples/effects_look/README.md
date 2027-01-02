@@ -12,6 +12,8 @@ E and a drag fly.
 - `fx.h`: the effects, each a table of layers, by the functions that particlefx would have, and their shader.
 - `trails.h`: the trails of `prototype/particle-trails`.
 - `art.py`: makes `data/effects.png`, all the images, 512 by 512, from noise.
+- `flames.py`: makes `data/flames.png`, 32 images of a flame that burns on, from a small fluid simulation. The owner found
+  the first fire, four drawn flames that slide and shrink, too poor.
 
 What it fakes: particles are rows of an array and not entities, drawn by one sorted buffer; the soft edge is by the height
 over the ground, not by the picture's depth.

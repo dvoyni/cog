@@ -2,7 +2,7 @@
 // particlefx would have: one spawn function, fx_cone, and the life functions fx_forces, fx_over_life and fx_along; and
 // rain and snow by fx_weather, which fills a box about the camera. main.c has the stage and what is asked.
 
-enum { I_SMOKE = 0, I_FLAME = 4, I_DOT = 8, I_HARD, I_RING, I_STAR, I_FLAKE, I_BURST };
+enum { I_SMOKE = 0, I_FLAME = 4, I_DOT = 8, I_HARD, I_RING, I_STAR, I_FLAKE, I_BURST, I_BURNING = 100 };
 enum { MOST_PARTICLES = 6000, MOST_LAYERS = 8, MOST_EMITTERS = 64 };
 typedef struct key { float at, r, g, b, a; } key;       // a colour over life, linear
 typedef struct layer {
@@ -18,16 +18,33 @@ typedef struct layer {
     // fx_along
     float along; float trail;                            // seconds of flight that it is long by; seconds of a cog_trail in its place
     // its image and material
-    int image, images; float cover; bool is_lit; float dissolves; bool is_flat;
+    int image, images; int frames; float fps; float cover; bool is_lit; float dissolves; bool is_flat;
     // a cog_light
     v3 light; float light_range; float flicker;
 } layer;
 typedef struct effect { const char *name; layer layers[MOST_LAYERS]; } effect;
 
 #define UP {0, 1, 0}
-enum { FIRE, SMOKE_COLUMN, SPARKS_BURST, EXPLOSION, DUST, MAGIC, PICKUP, MUZZLE, EFFECT_COUNT };
+enum { FIRE, SMOKE_COLUMN, SPARKS_BURST, EXPLOSION, DUST, MAGIC, PICKUP, MUZZLE, FIRE_FIRST, FIRE_PUFFS, EFFECT_COUNT };
 static const effect effects[EFFECT_COUNT] = {
     [FIRE] = {"fire", {
+        {"flames", .rate = 5.5f, .prewarm = true, .lifetime = {.7f, 1.2f}, .from = {0, .58f, 0}, .box = {.17f, .03f, .17f}, .angle = .1f, .speed = {.05f, .25f}, .size = {1.0f, 1.6f}, .spin = {-.08f, .08f}, .grows = {.85f, 1.05f},
+         .keys = {{0, 1, 1, 1, 0}, {.25f, 1, 1, 1, .85f}, {.7f, 1, 1, 1, .8f}, {1, 1, .8f, .7f, 0}}, .image = I_BURNING, .images = 32, .frames = 32, .fps = 26, .cover = .45f},
+        {"glow", .rate = 3, .prewarm = true, .lifetime = {.5f, .8f}, .from = {0, .42f, 0}, .box = {.08f, .05f, .08f}, .size = {1.5f, 2.1f}, .grows = {1, 1}, .keys = {{0, 1, .3f, .05f, 0}, {.5f, 1, .32f, .06f, .16f}, {1, 1, .25f, .04f, 0}}, .image = I_DOT, .images = 1},
+        {"smoke", .rate = 6, .prewarm = true, .lifetime = {2.4f, 3.8f}, .from = {0, 1.25f, 0}, .box = {.15f, .1f, .15f}, .angle = .2f, .speed = {.7f, 1.1f}, .size = {.5f, .8f}, .spin = {-.5f, .5f}, .is_turned = true, .gravity = {.12f, .25f, 0}, .drag = .25f, .noise = .5f, .noise_size = 1.4f,
+         .grows = {.7f, 2.8f}, .keys = {{0, .06f, .055f, .05f, 0}, {.2f, .07f, .065f, .06f, .34f}, {1, .14f, .14f, .14f, 0}}, .image = I_SMOKE, .images = 4, .cover = 1, .is_lit = true, .dissolves = .7f},
+        {"embers", .rate = 16, .prewarm = true, .lifetime = {.8f, 1.9f}, .from = {0, .3f, 0}, .box = {.2f, .05f, .2f}, .angle = .5f, .speed = {.9f, 2.6f}, .size = {.018f, .036f}, .gravity = {.1f, .6f, 0}, .drag = .8f, .noise = 3.2f, .noise_size = .6f,
+         .grows = {1, .3f}, .keys = {{0, 1, .6f, .2f, 1}, {.6f, 1, .3f, .05f, 1}, {1, .6f, .05f, .01f, 0}}, .along = .02f, .image = I_DOT, .images = 1},
+        {"light", .light = {1, .48f, .16f}, .light_range = 7, .flicker = 1, .from = {0, .95f, 0}}}},
+    [FIRE_PUFFS] = {"fire of puffs", {
+        {"flames", .rate = 110, .prewarm = true, .lifetime = {.45f, 1.0f}, .from = {0, .12f, 0}, .box = {.24f, .04f, .24f}, .angle = .12f, .speed = {.7f, 1.5f}, .size = {.34f, .6f}, .spin = {-2, 2}, .is_turned = true, .gravity = {0, 1.2f, 0}, .drag = .5f, .noise = 1.8f, .noise_size = .6f,
+         .grows = {1, .25f}, .keys = {{0, 1, .36f, .07f, 0}, {.1f, 1, .40f, .08f, .5f}, {.5f, 1, .22f, .03f, .42f}, {1, .7f, .08f, .01f, 0}}, .image = I_SMOKE, .images = 4, .dissolves = .6f},
+        {"smoke", .rate = 6, .prewarm = true, .lifetime = {2.4f, 3.8f}, .from = {0, 1.25f, 0}, .box = {.15f, .1f, .15f}, .angle = .2f, .speed = {.7f, 1.1f}, .size = {.5f, .8f}, .spin = {-.5f, .5f}, .is_turned = true, .gravity = {.12f, .25f, 0}, .drag = .25f, .noise = .5f, .noise_size = 1.4f,
+         .grows = {.7f, 2.8f}, .keys = {{0, .06f, .055f, .05f, 0}, {.2f, .07f, .065f, .06f, .34f}, {1, .14f, .14f, .14f, 0}}, .image = I_SMOKE, .images = 4, .cover = 1, .is_lit = true, .dissolves = .7f},
+        {"embers", .rate = 16, .prewarm = true, .lifetime = {.8f, 1.9f}, .from = {0, .3f, 0}, .box = {.2f, .05f, .2f}, .angle = .5f, .speed = {.9f, 2.6f}, .size = {.018f, .036f}, .gravity = {.1f, .6f, 0}, .drag = .8f, .noise = 3.2f, .noise_size = .6f,
+         .grows = {1, .3f}, .keys = {{0, 1, .6f, .2f, 1}, {.6f, 1, .3f, .05f, 1}, {1, .6f, .05f, .01f, 0}}, .along = .02f, .image = I_DOT, .images = 1},
+        {"light", .light = {1, .48f, .16f}, .light_range = 7, .flicker = 1, .from = {0, .95f, 0}}}},
+    [FIRE_FIRST] = {"fire", {
         {"flames", .rate = 34, .prewarm = true, .lifetime = {.55f, 1.05f}, .from = {0, .22f, 0}, .box = {.26f, .05f, .26f}, .angle = .22f, .speed = {.5f, 1.1f}, .size = {.55f, .85f}, .spin = {-.5f, .5f}, .gravity = {0, 1.5f, 0}, .drag = .6f, .noise = 1.1f, .noise_size = .8f,
          .grows = {1, .35f}, .grow_ease = 1, .keys = {{0, 1, .30f, .05f, 0}, {.12f, 1, .50f, .12f, .55f}, {.5f, 1, .22f, .03f, .5f}, {1, .5f, .04f, .01f, 0}}, .image = I_FLAME, .images = 4, .dissolves = .5f},
         {"heart", .rate = 12, .prewarm = true, .lifetime = {.35f, .6f}, .from = {0, .2f, 0}, .box = {.14f, .03f, .14f}, .angle = .1f, .speed = {.3f, .6f}, .size = {.5f, .7f}, .grows = {1, .5f}, .grow_ease = 1, .keys = {{0, 1, .62f, .25f, 0}, {.3f, 1, .66f, .28f, .5f}, {1, 1, .3f, .06f, 0}}, .image = I_DOT, .images = 1},
@@ -74,13 +91,13 @@ static const effect effects[EFFECT_COUNT] = {
 typedef struct choice { bool has_shapes, is_dissolved, is_lit, has_noise, is_soft, has_lights, is_simple; int sparks; float amount; } choice;
 enum { AS_DOTS, STRETCHED_SPRITES, WITH_TRAILS };
 
-typedef struct particle { const layer *of; v3 p, v, middle; float age, lifetime, size, turn, spin, seed, scale; int image; v3 tint; trail *trail; uint8_t emitter; bool is_recolored; } particle;
+typedef struct particle { const layer *of; v3 p, v, middle; float age, lifetime, size, turn, spin, seed, scale; int image; v3 tint; trail *trail; uint8_t emitter; bool is_recolored, is_mirrored; } particle;
 typedef struct emitter { const effect *of; v3 p; cog_quat q; float scale; v3 tint; float time, owed[MOST_LAYERS]; bool is_used, is_ending, is_flat_world, is_recolored; cog_entity light; } emitter;
 typedef struct pool { particle particles[MOST_PARTICLES]; uint32_t count; emitter emitters[MOST_EMITTERS]; uint32_t state; int set; } pool;
 static pool pools[2][2];                                 // the yard's and the 2D place's, for A and for B
 typedef struct gpu_particle { v3 p; float size; float color[4]; v3 along; float turn; uint32_t image, flags; float cover, dissolve, z_soft, pad[3]; } gpu_particle;
 static_assert(sizeof(gpu_particle) == 80);
-enum { F_LIT = 1, F_SOFT = 2, F_FLAT = 4, F_NEAR = 8 };
+enum { F_LIT = 1, F_SOFT = 2, F_FLAT = 4, F_NEAR = 8, F_MIRRORED = 16 };
 static gpu_particle gpu[MOST_PARTICLES]; static float depths[MOST_PARTICLES]; static uint32_t places_[MOST_PARTICLES];
 
 static float pick(pool *l, float a, float b) { l->state ^= l->state << 13; l->state ^= l->state >> 17; l->state ^= l->state << 5; return a + (b - a) * (float)(l->state >> 8) / (float)(1u << 24); }
@@ -94,6 +111,7 @@ static void spawn(pool *l, const choice *c, emitter *e, int index, int which, fl
     *p = (particle){.of = y, .p = add(e->p, mul(cog_quat_rotate(e->q, add(y->from, e->is_flat_world ? (v3){in.x, in.y, 0} : in)), s)), .v = mul(cog_quat_rotate(e->q, way), s * pick(l, y->speed[0], y->speed[1])), .middle = e->p, .age = age, .lifetime = pick(l, y->lifetime[0], y->lifetime[1]), .size = s * pick(l, y->size[0], y->size[1]),
         .turn = y->is_turned ? pick(l, 0, 2 * PI) : 0, .spin = pick(l, y->spin[0], y->spin[1]), .seed = pick(l, 0, 100), .scale = s, .image = y->image + (c->has_shapes ? (int)pick(l, 0, (float)y->images - .001f) : 0), .tint = e->tint, .emitter = (uint8_t)index, .is_recolored = e->is_recolored};
     if (!c->has_shapes && y->images > 1) p->image = I_DOT;
+    p->is_mirrored = y->frames && pick(l, 0, 1) > .5f;
 }
 static v3 get_noise(v3 p, float t) {                     // a field that flows: sines of several lengths, no texture
     return (v3){sinf(p.y * 1.7f + t) + .6f * sinf(p.z * 2.9f - 1.3f * t + 1) + .4f * sinf(p.y * 5.1f + 2.1f * t), sinf(p.z * 1.9f + .8f * t) * .7f + .5f * sinf(p.x * 3.3f + 1.7f * t), sinf(p.x * 2.1f - t + 2) + .6f * sinf(p.y * 3.1f + 1.1f * t)};
@@ -148,10 +166,10 @@ static uint32_t fill_gpu(pool *l, const choice *c, v3 eye, bool is_flat, uint32_
         const particle *p = &l->particles[i]; const layer *y = p->of; const float u = p->age / p->lifetime; const bool is_spark = y->along > 0; if (is_spark && c->sparks == WITH_TRAILS && y->burst) continue; gpu_particle *g = &gpu[n]; float k[4]; color_at(y, u, k);
         const bool is_gone = c->is_dissolved && y->dissolves > 0; if (is_gone) k[3] = k[3] * .35f + .65f * fmaxf(k[3], (u > .15f ? y->keys[1].a : k[3]) * (1 - u * u));   // what goes by being eaten away fades less
         const float size = p->size * cog_lerp(y->grows[0], y->grows[1], ease_by(u, y->grow_ease)); const v3 o = cog_vec3_sub(p->p, eye);
-        *g = (gpu_particle){.p = p->p, .size = size, .color = {k[0] * p->tint.x, k[1] * p->tint.y, k[2] * p->tint.z, k[3]}, .along = is_spark && c->sparks == STRETCHED_SPRITES ? mul(p->v, y->along) : (v3){0}, .turn = p->turn, .image = (uint32_t)p->image, .flags = (y->is_lit && c->is_lit && !is_flat ? F_LIT : 0u) | (c->is_soft && !is_flat && !y->is_flat ? F_SOFT : 0u) | (y->is_flat && !is_flat ? F_FLAT : 0u) | (is_flat ? 0u : F_NEAR),
+        *g = (gpu_particle){.p = p->p, .size = size, .color = {k[0] * p->tint.x, k[1] * p->tint.y, k[2] * p->tint.z, k[3]}, .along = is_spark && c->sparks == STRETCHED_SPRITES ? mul(p->v, y->along) : (v3){0}, .turn = p->turn, .image = y->frames && p->image >= I_BURNING ? (uint32_t)(I_BURNING + (p->image - I_BURNING + (int)(p->age * y->fps)) % y->frames) : (uint32_t)p->image, .flags = (p->is_mirrored ? F_MIRRORED : 0u) | (y->is_lit && c->is_lit && !is_flat ? F_LIT : 0u) | (c->is_soft && !is_flat && !y->is_flat ? F_SOFT : 0u) | (y->is_flat && !is_flat ? F_FLAT : 0u) | (is_flat ? 0u : F_NEAR),
             .cover = y->cover, .dissolve = is_gone ? y->dissolves * u : 0, .z_soft = fminf(.5f, size * .5f)};
         if (!c->is_lit && y->is_lit && !is_flat) for (int j = 0; j < 3; j++) g->color[j] *= .55f;                 // a middling brightness, as a game would pick where nothing is lit
-        if (p->is_recolored && !y->cover) { const float most = fmaxf(k[0], fmaxf(k[1], k[2])), hot = k[1] / fmaxf(k[0], .01f) * .6f; g->color[0] = most * cog_lerp(p->tint.x, 1, hot), g->color[1] = most * cog_lerp(p->tint.y, 1, hot), g->color[2] = most * cog_lerp(p->tint.z, 1, hot); } else if (p->is_recolored) for (int j = 0; j < 3; j++) g->color[j] = k[j];
+        if (p->is_recolored && y->frames) g->flags |= 32; else if (p->is_recolored && !y->cover) { const float most = fmaxf(k[0], fmaxf(k[1], k[2])), hot = k[1] / fmaxf(k[0], .01f) * .6f; g->color[0] = most * cog_lerp(p->tint.x, 1, hot), g->color[1] = most * cog_lerp(p->tint.y, 1, hot), g->color[2] = most * cog_lerp(p->tint.z, 1, hot); } else if (p->is_recolored) for (int j = 0; j < 3; j++) g->color[j] = k[j];
         depths[n] = is_flat ? y->cover * 1000 + p->age : cog_vec3_dot(o, o); n++;
     }
     return n;
@@ -161,7 +179,7 @@ static const char fx_wgsl[] =
 "#include cog:wgsl/scene\n#include cog:wgsl/lighting\n"
 "struct Particle { p: vec3f, size: f32, color: vec4f, along: vec3f, turn: f32, image: u32, flags: u32, cover: f32, dissolve: f32, z_soft: f32, pad0: f32, pad1: f32, pad2: f32 }\n"
 "@group(0) @binding(2) var<storage> instances: array<vec4f>;\n"
-"@group(1) @binding(0) var<storage> particles: array<Particle>; @group(1) @binding(1) var images: texture_2d<f32>; @group(1) @binding(2) var images_sampler: sampler;\n"
+"@group(1) @binding(0) var<storage> particles: array<Particle>; @group(1) @binding(1) var images: texture_2d<f32>; @group(1) @binding(2) var images_sampler: sampler; @group(1) @binding(3) var flames: texture_2d<f32>;\n"
 "struct F { @builtin(position) position: vec4f, @location(0) uv: vec2f, @location(1) color: vec4f, @location(2) height: f32, @location(3) @interpolate(flat) i: u32 }\n"
 "fn to_viewer(p: vec3f) -> vec3f { if scene.projection[3][3] == 1.0 { return normalize(vec3f(scene.view[0][2], scene.view[1][2], scene.view[2][2])); } return normalize(scene.camera_position - p); }\n"
 "fn light_from_all_sides(p: vec3f, layers: u32) -> vec3f { var sum = scene.ambient_light; for (var i = 0u; i < scene.light_count; i++) { if (lights[i].layers & layers) == 0u { continue; } let l = cog_light_sample(lights[i], p); if all(l.radiance <= vec3f(0.0)) { continue; } sum += l.radiance / COG_PI * cog_shadow(i, p, l.direction); } return sum; }\n"
@@ -171,7 +189,7 @@ static const char fx_wgsl[] =
 " else if dot(q.along, q.along) > 0.0 { let a = q.along - v * dot(q.along, v); let l = length(a); if l > 1e-5 { up = a / l; } right = cross(up, v); size.y = max(size.x, l + size.x); }\n"
 " else { let c = cos(q.turn); let s = sin(q.turn); let r = right * c + up * s; up = up * c - right * s; right = r; }\n"
 " let p = q.p + (right * corner.x * size.x + up * corner.y * size.y) * 0.5; o.position = scene.projection * scene.view * vec4f(p, 1.0); o.height = p.y; o.i = k;\n"
-" o.uv = (vec2f(f32(q.image % 4u), f32(q.image / 4u)) + vec2f(corner.x * 0.49 + 0.5, 0.5 - corner.y * 0.49)) / 4.0; o.color = q.color; if (q.flags & 1u) != 0u { o.color = vec4f(o.color.rgb * light_from_all_sides(p, q.flags >> 8u), o.color.a); }\n"
+" o.uv = (vec2f(f32(q.image % 4u), f32(q.image / 4u)) + vec2f(corner.x * 0.49 + 0.5, 0.5 - corner.y * 0.49)) / 4.0; if q.image >= 100u { let m = q.image - 100u; let side = select(1.0, -1.0, (q.flags & 16u) != 0u); o.uv = (vec2f(f32(m % 8u), f32(m / 8u)) + vec2f(corner.x * side * 0.49 + 0.5, 0.5 - corner.y * 0.49)) / vec2f(8.0, 4.0); } o.color = q.color; if (q.flags & 1u) != 0u { o.color = vec4f(o.color.rgb * light_from_all_sides(p, q.flags >> 8u), o.color.a); }\n"
 " if (q.flags & 8u) != 0u { o.color.a *= smoothstep(0.15, 1.1, length(scene.camera_position - q.p)); } return o; }\n"
-"@fragment fn fs_color(in: F) -> @location(0) vec4f { let q = particles[in.i]; var a = textureSample(images, images_sampler, in.uv).a; if q.dissolve > 0.0 { a = smoothstep(q.dissolve, q.dissolve + 0.35, a) * mix(a, 1.0, 0.35); } a *= in.color.a;\n"
-" if (q.flags & 2u) != 0u { a *= smoothstep(0.0, 1.0, in.height / max(q.z_soft, 1e-4)); } a = saturate(a); return vec4f(in.color.rgb * a, a * q.cover); }\n";
+"@fragment fn fs_color(in: F) -> @location(0) vec4f { let q = particles[in.i]; var a = textureSample(images, images_sampler, in.uv).a; let burning = textureSample(flames, images_sampler, in.uv); var fire = vec3f(1.0); if q.image >= 100u { a = burning.a; fire = select(burning.rgb, burning.bgr + vec3f(0.0, 0.1, 0.0), (q.flags & 32u) != 0u); } if q.dissolve > 0.0 { a = smoothstep(q.dissolve, q.dissolve + 0.35, a) * mix(a, 1.0, 0.35); } a *= in.color.a;\n"
+" if (q.flags & 2u) != 0u { a *= smoothstep(0.0, 1.0, in.height / max(q.z_soft, 1e-4)); } a = saturate(a); return vec4f(in.color.rgb * fire * a, a * q.cover); }\n";
